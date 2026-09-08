@@ -57,16 +57,16 @@ const WeeklyGrid: React.FC<WeeklyGridProps> = ({ days, selectedDate, onSelectDat
                                     "text-xl font-bold font-mono tracking-tight",
                                     hasHours ? "text-slate-900" : "text-slate-300"
                                 )}>
-                                    {hasHours ? `${day.totalHours}h` : '-'}
+                                    {hasHours ? `${day.totalHours.toFixed(1)}h` : '-'}
                                 </span>
 
                                 {hasHours && (
                                     <div className="flex items-center space-x-1 mt-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
                                         {day.billableHours > 0 && (
-                                            <div className="h-1.5 w-1.5 rounded-full bg-emerald-500" title={`Billable: ${day.billableHours}h`} />
+                                            <div className="h-1.5 w-1.5 rounded-full bg-emerald-500" title={`Billable: ${day.billableHours.toFixed(1)}h`} />
                                         )}
                                         {day.nonBillableHours > 0 && (
-                                            <div className="h-1.5 w-1.5 rounded-full bg-slate-300" title={`Non-Billable: ${day.nonBillableHours}h`} />
+                                            <div className="h-1.5 w-1.5 rounded-full bg-slate-300" title={`Non-Billable: ${day.nonBillableHours.toFixed(1)}h`} />
                                         )}
                                     </div>
                                 )}

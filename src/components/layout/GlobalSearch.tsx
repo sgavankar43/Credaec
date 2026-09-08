@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, ArrowRight, User as UserIcon, Briefcase, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { mockBackend } from '../../services/mockBackend';
-import { useLanguage } from '../../context/LanguageContext';
+import { useLanguage } from '../../hooks/useLanguage';
 
 interface SearchResult {
     id: string;
@@ -23,13 +23,13 @@ const GlobalSearch: React.FC = () => {
     const containerRef = useRef<HTMLDivElement>(null);
 
     // Static Pages Map
-    const staticPages: SearchResult[] = [
+    const staticPages = useMemo<SearchResult[]>(() => [
         { id: 'page_dashboard', type: 'PAGE', title: t('Dashboard', 'Dashboard'), path: '/dashboard', icon: <FileText className="h-4 w-4" /> },
         { id: 'page_timer', type: 'PAGE', title: t('Time Tracker', 'Time Tracker'), path: '/employee/timer', icon: <FileText className="h-4 w-4" /> },
         { id: 'page_projects', type: 'PAGE', title: t('Projects', 'Projects'), path: '/projects', icon: <Briefcase className="h-4 w-4" /> },
         { id: 'page_team', type: 'PAGE', title: t('Team Management', 'Team Management'), path: '/team', icon: <UserIcon className="h-4 w-4" /> },
         { id: 'page_approvals', type: 'PAGE', title: t('Approvals', 'Approvals'), path: '/approvals', icon: <FileText className="h-4 w-4" /> },
-    ];
+    ], [t]);
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -89,7 +89,7 @@ const GlobalSearch: React.FC = () => {
         setIsOpen(true);
         setSelectedIndex(0);
 
-    }, [query]);
+    }, [query, staticPages]);
 
     const handleSelect = (result: SearchResult) => {
         setQuery('');

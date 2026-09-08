@@ -8,7 +8,7 @@ import EmptyState from '../../components/employee/projects/EmptyState';
 import type { Project } from '../../types/schema';
 import { mockBackend } from '../../services/mockBackend';
 
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../hooks/useAuth';
 
 const MyProjectsPage: React.FC = () => {
     const navigate = useNavigate();
@@ -51,15 +51,15 @@ const MyProjectsPage: React.FC = () => {
     };
 
     // Error Boundary (Inline)
-    class ErrorBoundary extends React.Component<{ name: string, children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
-        constructor(props: any) {
+    class ErrorBoundary extends React.Component<{ name: string; children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
+        constructor(props: { name: string; children: React.ReactNode }) {
             super(props);
             this.state = { hasError: false, error: null };
         }
         static getDerivedStateFromError(error: Error) {
             return { hasError: true, error };
         }
-        componentDidCatch(error: Error, errorInfo: any) {
+        componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
             console.error(`Error in ${this.props.name}:`, error, errorInfo);
         }
         render() {

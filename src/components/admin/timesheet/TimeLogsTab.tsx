@@ -1,27 +1,47 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Paperclip, MessageSquare, AlertCircle } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
-import { format, parseISO } from 'date-fns';
+import { format, parseISO, isWithinInterval } from 'date-fns';
+import { resolveDateRange } from '../../../utils/dateRange';
 
 interface TimeLogsTabProps {
     filterEmployeeId: string;
     filterProjectId: string;
     filterClientId: string;
     filterStatus: string;
+    dateRange: string;
+    proofFilter: string;
 }
 
 const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
     filterEmployeeId,
     filterProjectId,
     filterClientId,
-    filterStatus
+    filterStatus,
+    dateRange,
+    proofFilter
 }) => {
-    const [logs, setLogs] = useState<any[]>([]); // Using any for UI friendly enriched object
+    interface EnrichedLog {
+        id: string;
+        date: string;
+        employee: string;
+        project: string;
+        task: string;
+        duration: string;
+        billable: boolean;
+        proof: boolean;
+        status: string;
+        notes: string;
+    }
+
+    const [logs, setLogs] = useState<EnrichedLog[]>([]);
 
     useEffect(() => {
         let entries = mockBackend.getEntries();
         const users = mockBackend.getUsers();
         const projects = mockBackend.getProjects();
+        const categories = mockBackend.getTaskCategories();
+        const range = resolveDateRange(dateRange);
 
         // Apply Filters
         if (filterEmployeeId !== 'all') entries = entries.filter(e => e.userId === filterEmployeeId);
@@ -31,10 +51,16 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
             entries = entries.filter(e => clientProjects.includes(e.projectId));
         }
         if (filterStatus !== 'all') entries = entries.filter(e => e.status === filterStatus);
+        if (proofFilter === 'required') entries = entries.filter(e => e.isBillable);
+        if (proofFilter === 'missing') entries = entries.filter(e => e.isBillable && !e.proofUrl);
+        entries = entries.filter(e => isWithinInterval(parseISO(e.date), { start: range.start, end: range.end }));
+
+        entries = [...entries].sort((a, b) => b.date.localeCompare(a.date));
 
         const enrichedLogs = entries.map(entry => {
             const user = users.find(u => u.id === entry.userId);
             const project = projects.find(p => p.id === entry.projectId);
+            const category = categories.find(c => c.id === entry.categoryId);
 
             const hours = Math.floor(entry.durationMinutes / 60);
             const minutes = entry.durationMinutes % 60;
@@ -44,7 +70,7 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
                 date: format(parseISO(entry.date), 'MMM dd'),
                 employee: user ? user.name : 'Unknown User',
                 project: project ? project.name : 'Unknown Project',
-                task: entry.categoryId, // Using categoryId as task/category name
+                task: category ? category.name : entry.categoryId,
                 duration: `${hours}h ${minutes}m`,
                 billable: entry.isBillable,
                 proof: !!entry.proofUrl,
@@ -53,12 +79,8 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
             };
         });
 
-        enrichedLogs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()); // Sort by date descending (mock logic) - wait, a.date is formatted string 'MMM dd', so sorting might be weird. Ideally sort by original date.
-        // But for mock display it's fine or I should use original date in object for sorting.
-        // Let's keep existing logic or clean it. Existing logic used `new Date(b.date)` against formatted string? 'MMM dd' defaults to current year, so it "works".
-
         setLogs(enrichedLogs);
-    }, [filterEmployeeId, filterProjectId, filterClientId, filterStatus]);
+    }, [filterEmployeeId, filterProjectId, filterClientId, filterStatus, dateRange, proofFilter]);
 
     return (
         <div className="overflow-x-auto">
@@ -115,7 +137,7 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
                                     </span>
                                 </td>
                                 <td className="px-6 py-4 text-right">
-                                    {log.status === 'DRAFT' && <button className="text-blue-600 hover:text-blue-800 font-medium text-xs">Edit</button>}
+                                    {log.status === 'DRAFT' && <span className="text-xs text-slate-400">Editable by employee</span>}
                                 </td>
                             </tr>
                         ))

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Briefcase, TrendingUp } from 'lucide-react';
+import { Briefcase, TrendingUp, DollarSign } from 'lucide-react';
 
 export interface ProjectCosting {
     id: string;
@@ -13,17 +13,10 @@ export interface ProjectCosting {
 }
 
 interface ProjectCostingTabProps {
-    data?: ProjectCosting[];
+    data: ProjectCosting[];
 }
 
-const ProjectCostingTab: React.FC<ProjectCostingTabProps> = ({ data = [] }) => {
-
-    // Mock data
-    const displayData: ProjectCosting[] = data.length > 0 ? data : [
-        { id: 'p1', projectName: 'BCS Skylights', clientName: 'Boston Construction Services', budgetHours: 500, actualHours: 120, billableHours: 110, employeeCost: 6000, estBilling: 16500 },
-        { id: 'p2', projectName: 'Dr. Wade Residence', clientName: 'Dr. Emily Wade', budgetHours: 200, actualHours: 45, billableHours: 40, employeeCost: 2025, estBilling: 6000 },
-        { id: 'p3', projectName: 'Urban Apartment Complex', clientName: 'Urban Developers', budgetHours: 1000, actualHours: 300, billableHours: 280, employeeCost: 15000, estBilling: 42000 },
-    ];
+const ProjectCostingTab: React.FC<ProjectCostingTabProps> = ({ data }) => {
 
     const formatCurrency = (amount: number) => {
         return new Intl.NumberFormat('en-US', {
@@ -33,8 +26,8 @@ const ProjectCostingTab: React.FC<ProjectCostingTabProps> = ({ data = [] }) => {
         }).format(amount);
     };
 
-    const totalCost = displayData.reduce((acc, curr) => acc + curr.employeeCost, 0);
-    const totalBilling = displayData.reduce((acc, curr) => acc + curr.estBilling, 0);
+    const totalCost = data.reduce((acc, curr) => acc + curr.employeeCost, 0);
+    const totalBilling = data.reduce((acc, curr) => acc + curr.estBilling, 0);
 
     return (
         <div className="space-y-6">
@@ -47,7 +40,7 @@ const ProjectCostingTab: React.FC<ProjectCostingTabProps> = ({ data = [] }) => {
                     </div>
                     <div>
                         <p className="text-sm text-slate-500 font-medium">Total Projects</p>
-                        <p className="text-xl font-bold text-slate-900">{displayData.length}</p>
+                        <p className="text-xl font-bold text-slate-900">{data.length}</p>
                     </div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center">
@@ -87,32 +80,59 @@ const ProjectCostingTab: React.FC<ProjectCostingTabProps> = ({ data = [] }) => {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {displayData.map((item) => {
+                            {data.map((item) => {
                                 const profit = item.estBilling - item.employeeCost;
+                                const budgetUsage = item.budgetHours > 0 ? Math.round((item.actualHours / item.budgetHours) * 100) : 0;
                                 return (
                                     <tr key={item.id} className="hover:bg-slate-50 transition-colors">
                                         <td className="px-4 py-3 font-medium text-slate-900">{item.projectName}</td>
                                         <td className="px-4 py-3 text-slate-600">{item.clientName}</td>
-                                        <td className="px-4 py-3 text-center text-slate-500">{item.budgetHours}</td>
+                                        <td className="px-4 py-3 text-center text-slate-500">
+                                            {item.budgetHours || '—'}
+                                            {item.budgetHours > 0 && (
+                                                <span className="block text-xs text-slate-400">{budgetUsage}% used</span>
+                                            )}
+                                        </td>
                                         <td className="px-4 py-3 text-center font-medium text-slate-700">{item.actualHours}</td>
                                         <td className="px-4 py-3 text-center text-emerald-600 font-medium">{item.billableHours}</td>
                                         <td className="px-4 py-3 text-right text-slate-600">{formatCurrency(item.employeeCost)}</td>
                                         <td className="px-4 py-3 text-right text-slate-600">{formatCurrency(item.estBilling)}</td>
-                                        <td className="px-4 py-3 text-right font-bold text-emerald-600 bg-emerald-50/30">
-                                            {formatCurrency(profit)}
+                                        <td className="px-4 py-3 text-right font-bold bg-emerald-50/30">
+                                            <span className={profit >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                                                {formatCurrency(profit)}
+                                            </span>
                                         </td>
                                     </tr>
                                 );
                             })}
+                            {data.length === 0 && (
+                                <tr>
+                                    <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
+                                        <p>No projects match the current filters.</p>
+                                        <p className="text-sm mt-2">Adjust filters or log time against projects.</p>
+                                    </td>
+                                </tr>
+                            )}
                         </tbody>
+                        {data.length > 0 && (
+                            <tfoot className="bg-slate-50 border-t border-slate-200 font-semibold text-slate-900">
+                                <tr>
+                                    <td className="px-4 py-3" colSpan={5}>Totals</td>
+                                    <td className="px-4 py-3 text-right">{formatCurrency(totalCost)}</td>
+                                    <td className="px-4 py-3 text-right">{formatCurrency(totalBilling)}</td>
+                                    <td className="px-4 py-3 text-right">
+                                        <span className={totalBilling - totalCost >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
+                                            {formatCurrency(totalBilling - totalCost)}
+                                        </span>
+                                    </td>
+                                </tr>
+                            </tfoot>
+                        )}
                     </table>
                 </div>
             </div>
         </div>
     );
 };
-
-// DollarSign was missing in imports, adding it or using lucide-react directly
-import { DollarSign } from 'lucide-react';
 
 export default ProjectCostingTab;

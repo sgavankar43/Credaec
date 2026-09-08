@@ -9,7 +9,7 @@ interface TimesheetRulesProps {
 
 const TimesheetRules: React.FC<TimesheetRulesProps> = ({ data, onChange }) => {
 
-    const handleChange = (field: keyof TimesheetConfig, value: any) => {
+    const handleChange = <K extends keyof TimesheetConfig>(field: K, value: TimesheetConfig[K]) => {
         onChange({ [field]: value });
     };
 

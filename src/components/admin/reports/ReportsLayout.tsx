@@ -1,18 +1,22 @@
 import React from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
-    BarChart3, PieChart, Users, FileCheck, Layers, Download, Printer, RefreshCw, Save
+    BarChart3, PieChart, Users, FileCheck, Layers, Download, Printer, RefreshCw
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import ReportsFilterPanel from './ReportsFilterPanel';
 import ReportsKPIGrid from './ReportsKPIGrid';
-import type { ReportTabId } from '../../../pages/Admin/Reports/AdminReportsPage';
+import type { ReportDataset, ReportTabId, ReportsFilters } from '../../../services/reportData';
 
 interface ReportsLayoutProps {
     children: React.ReactNode;
     activeTab: ReportTabId;
     onTabChange: (tab: ReportTabId) => void;
-    filters: any;
-    onFilterChange: (filters: any) => void;
+    filters: ReportsFilters;
+    onFilterChange: (filters: ReportsFilters) => void;
+    dataset: ReportDataset;
+    onRefresh: () => void;
+    onExport: () => void;
 }
 
 const ReportsLayout: React.FC<ReportsLayoutProps> = ({
@@ -20,16 +24,23 @@ const ReportsLayout: React.FC<ReportsLayoutProps> = ({
     activeTab,
     onTabChange,
     filters,
-    onFilterChange
+    onFilterChange,
+    dataset,
+    onRefresh,
+    onExport
 }) => {
 
-    const tabs: { id: ReportTabId; label: string; icon: any }[] = [
+    const tabs: { id: ReportTabId; label: string; icon: LucideIcon }[] = [
         { id: 'productivity', label: 'Employee Productivity', icon: Users },
         { id: 'projects', label: 'Project Performance', icon: BarChart3 },
         { id: 'clients', label: 'Client Summary', icon: PieChart },
         { id: 'categories', label: 'Category Breakdown', icon: Layers },
         { id: 'approvals', label: 'Timesheet Approval', icon: FileCheck },
     ];
+
+    const handlePrint = () => {
+        window.print();
+    };
 
     return (
         <div className="min-h-screen bg-slate-50/50 pb-12 animate-in fade-in duration-500">
@@ -49,24 +60,36 @@ const ReportsLayout: React.FC<ReportsLayoutProps> = ({
                                     {tabs.find(t => t.id === activeTab)?.label}
                                 </span>
                             </div>
-                            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Analytics & Reports</h1>
+                            <div className="flex items-center gap-3">
+                                <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Analytics & Reports</h1>
+                                <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2 py-1 rounded-md">
+                                    {dataset.rangeLabel}
+                                </span>
+                            </div>
                         </div>
 
                         {/* Top Actions */}
                         <div className="flex items-center space-x-2">
-                            <button className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors tooltip" title="Refresh Data">
+                            <button
+                                onClick={onRefresh}
+                                className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors tooltip"
+                                title="Refresh Data"
+                            >
                                 <RefreshCw className="h-4 w-4" />
                             </button>
-                            <button className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors tooltip" title="Print Report">
+                            <button
+                                onClick={handlePrint}
+                                className="p-2 text-slate-500 hover:bg-slate-100 rounded-lg transition-colors tooltip"
+                                title="Print Report"
+                            >
                                 <Printer className="h-4 w-4" />
                             </button>
-                            <button className="flex items-center px-4 py-2 border border-slate-200 rounded-lg text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 transition-colors shadow-sm">
-                                <Save className="h-4 w-4 mr-2 text-slate-400" />
-                                Save Filter
-                            </button>
-                            <button className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shadow-sm shadow-blue-200">
+                            <button
+                                onClick={onExport}
+                                className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shadow-sm shadow-blue-200"
+                            >
                                 <Download className="h-4 w-4 mr-2" />
-                                Export
+                                Export CSV
                             </button>
                         </div>
                     </div>
@@ -105,7 +128,7 @@ const ReportsLayout: React.FC<ReportsLayoutProps> = ({
 
             {/* 3. Main Content Area */}
             <div className="max-w-[1920px] mx-auto px-6 py-8">
-                <ReportsKPIGrid reportType={activeTab} />
+                <ReportsKPIGrid reportType={activeTab} dataset={dataset} />
                 {children}
             </div>
         </div>

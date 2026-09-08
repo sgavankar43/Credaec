@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import SettingsSidebar, { type SettingsSection } from '../../../components/admin/settings/SettingsSidebar';
 import { Save, RotateCcw, History } from 'lucide-react';
 import { settingsService, type AppSettings } from '../../../services/settingsService';
+import { useToast } from '../../../hooks/useToast';
 
 // Imported components
 import CompanySetup from '../../../components/admin/settings/CompanySetup';
@@ -17,6 +18,7 @@ import AuditLogsSettings from '../../../components/admin/settings/AuditLogsSetti
 import IntegrationsSettings from '../../../components/admin/settings/IntegrationsSettings';
 
 const SettingsPage: React.FC = () => {
+    const { success } = useToast();
     const [activeSection, setActiveSection] = useState<SettingsSection>('COMPANY');
     const [settings, setSettings] = useState<AppSettings | null>(null);
     const [hasChanges, setHasChanges] = useState(false);
@@ -31,7 +33,12 @@ const SettingsPage: React.FC = () => {
         if (settings) {
             settingsService.updateSettings(settings);
         }
-        alert('Settings saved successfully!');
+        success('Settings saved successfully!');
+        setHasChanges(false);
+    };
+
+    const handleReset = () => {
+        setSettings(settingsService.getSettings());
         setHasChanges(false);
     };
 
@@ -51,9 +58,14 @@ const SettingsPage: React.FC = () => {
             case 'COMPANY':
                 return <CompanySetup data={settings.company} onChange={(d) => handleUpdateSection('company', d)} />;
             case 'USERS':
-                return <UserManagement />;
+                return (
+                    <UserManagement
+                        securityData={settings.security}
+                        onSecurityChange={(d) => handleUpdateSection('security', d)}
+                    />
+                );
             case 'PROJECTS':
-                return <ProjectClientSettings />;
+                return <ProjectClientSettings data={settings.projects} onChange={(d) => handleUpdateSection('projects', d)} />;
             case 'TIMESHEETS':
                 return <TimesheetRules data={settings.timesheet} onChange={(d) => handleUpdateSection('timesheet', d)} />;
             case 'BILLING':
@@ -88,12 +100,15 @@ const SettingsPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center space-x-3">
-                    <button className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium">
+                    <button
+                        onClick={() => setActiveSection('DATA')}
+                        className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium"
+                    >
                         <History className="h-4 w-4 mr-2" />
                         Audit History
                     </button>
                     <button
-                        onClick={() => window.location.reload()}
+                        onClick={handleReset}
                         className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium"
                     >
                         <RotateCcw className="h-4 w-4 mr-2" />

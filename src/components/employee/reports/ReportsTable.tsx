@@ -76,10 +76,15 @@ const ReportsTable: React.FC<ReportsTableProps> = ({ entries, searchQuery, onSea
                                 </td>
                                 <td className="px-6 py-4">
                                     <div className="flex items-center justify-center space-x-2">
-                                        {/* TODO: Add billable flag to TimeEntry if needed, assuming all project work is billable for now or based on category */}
-                                        <div className="text-emerald-500" title="Billable">
-                                            <DollarSign className="h-4 w-4" />
-                                        </div>
+                                        {entry.isBillable ? (
+                                            <div className="text-emerald-500" title="Billable">
+                                                <DollarSign className="h-4 w-4" />
+                                            </div>
+                                        ) : (
+                                            <div className="text-slate-300" title="Non-Billable">
+                                                <DollarSign className="h-4 w-4" />
+                                            </div>
+                                        )}
                                     </div>
                                 </td>
                                 <td className="px-6 py-4 text-center">
@@ -88,7 +93,7 @@ const ReportsTable: React.FC<ReportsTableProps> = ({ entries, searchQuery, onSea
                                         entry.status === 'APPROVED' ? "bg-emerald-50 text-emerald-700 border-emerald-100" :
                                             entry.status === 'REJECTED' ? "bg-red-50 text-red-700 border-red-100" :
                                                 entry.status === 'SUBMITTED' ? "bg-amber-50 text-amber-700 border-amber-100" :
-                                                    "bg-blue-50 text-blue-700 border-blue-100" // Running
+                                                    "bg-slate-100 text-slate-600 border-slate-200" // Draft
                                     )}>
                                         {entry.status}
                                     </span>

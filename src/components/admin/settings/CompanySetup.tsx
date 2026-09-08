@@ -11,7 +11,7 @@ const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
     // Let's use props + callback for "controlled" feel, but local validation if needed.
     // For simplicity, directly calling onChange on input.
 
-    const handleChange = (field: keyof CompanyConfig, value: any) => {
+    const handleChange = <K extends keyof CompanyConfig>(field: K, value: CompanyConfig[K]) => {
         onChange({ [field]: value });
     };
 
@@ -108,7 +108,7 @@ const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
                             <select
                                 className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                                 value={data.currency}
-                                onChange={(e) => handleChange('currency', e.target.value)}
+                                onChange={(e) => handleChange('currency', e.target.value as CompanyConfig['currency'])}
                             >
                                 <option value="USD">USD ($)</option>
                                 <option value="INR">INR (₹)</option>
@@ -121,7 +121,7 @@ const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
                             <select
                                 className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                                 value={data.weekStartDay}
-                                onChange={(e) => handleChange('weekStartDay', e.target.value)}
+                                onChange={(e) => handleChange('weekStartDay', e.target.value as CompanyConfig['weekStartDay'])}
                             >
                                 <option value="MONDAY">Monday</option>
                                 <option value="SUNDAY">Sunday</option>

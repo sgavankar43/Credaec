@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Clock, Calendar, User, Briefcase } from 'lucide-react';
 import { mockBackend } from '../../services/mockBackend';
+import { useToast } from '../../hooks/useToast';
 import { format, differenceInMinutes, parse } from 'date-fns';
 import type { User as UserType, Project, TaskCategory } from '../../types/schema';
 
@@ -12,8 +13,7 @@ interface ManualEntryModalProps {
 }
 
 const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, onSuccess }) => {
-    if (!isOpen) return null;
-
+    const { error, success } = useToast();
     const [loading, setLoading] = useState(false);
     const [employees, setEmployees] = useState<UserType[]>([]);
     const [projects, setProjects] = useState<Project[]>([]);
@@ -37,6 +37,8 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
         }
     }, [isOpen]);
 
+    if (!isOpen) return null;
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
@@ -47,7 +49,7 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
             const durationMinutes = differenceInMinutes(end, start);
 
             if (durationMinutes <= 0) {
-                alert("End time must be after start time");
+                error('End time must be after start time');
                 setLoading(false);
                 return;
             }
@@ -70,7 +72,7 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
                 setLoading(false);
                 onSuccess?.();
                 onClose();
-                // alert("Entry added successfully"); // Optional: replace with toast
+                success('Entry added successfully');
             }, 500);
         } catch (error) {
             console.error("Failed to add entry", error);

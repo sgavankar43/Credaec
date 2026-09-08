@@ -1,11 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Search, Filter, MoreHorizontal, Mail, Shield, User as UserIcon } from 'lucide-react';
+import { Plus, Search, Filter, MoreHorizontal, Mail, Shield, User as UserIcon, Trash2, UserCog, Power } from 'lucide-react';
 import { mockBackend, type User } from '../../services/mockBackend';
 import AddEmployeeModal from '../../components/admin/team/AddEmployeeModal';
+import { useToast } from '../../hooks/useToast';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 const TeamPage: React.FC = () => {
+    const { success } = useToast();
     const [users, setUsers] = useState<User[]>([]);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+    const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+    const [userToDelete, setUserToDelete] = useState<User | null>(null);
 
     const refreshUsers = () => {
         setUsers(mockBackend.getUsers());
@@ -30,6 +35,51 @@ const TeamPage: React.FC = () => {
                 EMPLOYEE
             </span>
         );
+    };
+
+    const getStatusBadge = (status: string) => {
+        if (status === 'ACTIVE') {
+            return (
+                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                    ACTIVE
+                </span>
+            );
+        }
+        return (
+            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                INACTIVE
+            </span>
+        );
+    };
+
+    const handleToggleRole = (user: User) => {
+        const newRole = user.role === 'ADMIN' ? 'EMPLOYEE' : 'ADMIN';
+        mockBackend.updateUserRole(user.id, newRole);
+        refreshUsers();
+        setActiveMenuId(null);
+        success(`${user.name} is now ${newRole.toLowerCase()}.`);
+    };
+
+    const handleToggleStatus = (user: User) => {
+        const newStatus = user.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+        mockBackend.updateUserStatus(user.id, newStatus);
+        refreshUsers();
+        setActiveMenuId(null);
+        success(`${user.name} is now ${newStatus.toLowerCase()}.`);
+    };
+
+    const handleDelete = (user: User) => {
+        setUserToDelete(user);
+        setActiveMenuId(null);
+    };
+
+    const confirmDelete = () => {
+        if (userToDelete) {
+            mockBackend.deleteUser(userToDelete.id);
+            refreshUsers();
+            success(`Employee "${userToDelete.name}" removed.`);
+        }
+        setUserToDelete(null);
     };
 
     return (
@@ -108,20 +158,59 @@ const TeamPage: React.FC = () => {
                                     {getRoleBadge(user.role)}
                                 </td>
                                 <td className="px-6 py-4 text-center">
-                                    <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                                        {user.status}
-                                    </span>
+                                    {getStatusBadge(user.status)}
                                 </td>
                                 <td className="px-6 py-4 text-right">
-                                    <button className="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 opacity-0 group-hover:opacity-100 transition-all">
-                                        <MoreHorizontal className="h-5 w-5" />
-                                    </button>
+                                    <div className="relative inline-block">
+                                        <button
+                                            onClick={() => setActiveMenuId(activeMenuId === user.id ? null : user.id)}
+                                            className="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 opacity-0 group-hover:opacity-100 transition-all"
+                                        >
+                                            <MoreHorizontal className="h-5 w-5" />
+                                        </button>
+                                        {activeMenuId === user.id && (
+                                            <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-10 animate-in fade-in duration-150">
+                                                <button
+                                                    onClick={() => handleToggleRole(user)}
+                                                    className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center"
+                                                >
+                                                    <UserCog className="h-4 w-4 mr-2 text-slate-400" />
+                                                    Make {user.role === 'ADMIN' ? 'Employee' : 'Admin'}
+                                                </button>
+                                                <button
+                                                    onClick={() => handleToggleStatus(user)}
+                                                    className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center"
+                                                >
+                                                    <Power className="h-4 w-4 mr-2 text-slate-400" />
+                                                    {user.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                                                </button>
+                                                <div className="h-px bg-slate-100 my-1"></div>
+                                                <button
+                                                    onClick={() => handleDelete(user)}
+                                                    className="w-full px-4 py-2 text-left text-sm text-red-600 hover:bg-red-50 flex items-center"
+                                                >
+                                                    <Trash2 className="h-4 w-4 mr-2" />
+                                                    Remove
+                                                </button>
+                                            </div>
+                                        )}
+                                    </div>
                                 </td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
             </div>
+
+            <ConfirmDialog
+                isOpen={!!userToDelete}
+                title="Remove Employee"
+                message={userToDelete ? `Are you sure you want to remove ${userToDelete.name}? This action cannot be undone.` : ''}
+                confirmLabel="Remove"
+                confirmVariant="danger"
+                onConfirm={confirmDelete}
+                onCancel={() => setUserToDelete(null)}
+            />
 
             <AddEmployeeModal
                 isOpen={isAddModalOpen}

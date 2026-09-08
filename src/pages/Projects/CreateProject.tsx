@@ -3,12 +3,25 @@ import {
     Calendar, Folder, Users, DollarSign, Settings, CheckCircle2, AlertCircle, FileText, UploadCloud, ChevronRight, Flag, Trash2, Plus
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import type { Project, User } from '../../types/schema';
+import type { Project, User, Client } from '../../types/schema';
 import { mockBackend } from '../../services/mockBackend';
+import { useToast } from '../../hooks/useToast';
 import { useNavigate } from 'react-router-dom';
 
-// Basic mock data call for clients
-const clients = mockBackend.getClients();
+type TeamMember = NonNullable<Project['teamMembers']>[number];
+
+const DEFAULT_ENTRY_RULES: Project['entryRules'] = {
+    notesRequired: false,
+    proofRequired: false,
+    minTimeUnit: 15,
+    allowFutureEntry: false,
+    allowBackdatedEntry: true
+};
+
+const DEFAULT_ALERTS: Project['alerts'] = {
+    budgetThresholdPct: 80,
+    deadlineAlertDays: 7
+};
 
 // Tabs Configuration
 const tabs = [
@@ -23,11 +36,13 @@ const tabs = [
 const CreateProjectPage: React.FC = () => {
     const [activeTab, setActiveTab] = useState('basic');
     const [availableEmployees, setAvailableEmployees] = useState<User[]>([]);
+    const [clients, setClients] = useState<Client[]>([]);
 
     useEffect(() => {
         // Fetch users who are EMPLOYEEs
         const users = mockBackend.getUsers().filter(u => u.role === 'EMPLOYEE');
         setAvailableEmployees(users);
+        setClients(mockBackend.getClients());
     }, []);
 
     // Comprehensive Form State
@@ -62,6 +77,7 @@ const CreateProjectPage: React.FC = () => {
     });
 
     const navigate = useNavigate();
+    const { success, error } = useToast();
 
     const handleNext = () => {
         const index = tabs.findIndex(t => t.id === activeTab);
@@ -89,7 +105,7 @@ const CreateProjectPage: React.FC = () => {
         }));
     };
 
-    const updateTeamMember = (index: number, field: string, value: any) => {
+    const updateTeamMember = <K extends keyof TeamMember>(index: number, field: K, value: TeamMember[K]) => {
         const updatedMembers = [...(formData.teamMembers || [])];
         updatedMembers[index] = { ...updatedMembers[index], [field]: value };
         setFormData({ ...formData, teamMembers: updatedMembers });
@@ -105,7 +121,7 @@ const CreateProjectPage: React.FC = () => {
         try {
             // Basic validation
             if (!formData.name || !formData.clientId) {
-                alert('Please fill in Project Name and Client.');
+                error('Please fill in Project Name and Client.');
                 return;
             }
 
@@ -133,11 +149,11 @@ const CreateProjectPage: React.FC = () => {
 
             const created = mockBackend.addProject(projectToSave);
             console.log('Project Created:', created);
-            alert(`Project "${created.name}" created successfully!\n\nEmail notifications sent to assigned team members.`);
+            success(`Project "${created.name}" created successfully. Email notifications sent to assigned team members.`);
             navigate('/admin/dashboard'); // Or project list
-        } catch (error) {
-            console.error(error);
-            alert('Failed to create project.');
+        } catch (err) {
+            console.error(err);
+            error('Failed to create project.');
         }
     };
 
@@ -210,7 +226,7 @@ const CreateProjectPage: React.FC = () => {
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 mb-1">Project Type</label>
                                 <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value as any })}
+                                    value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value as Project['type'] })}
                                 >
                                     <option value="HOURLY">Hourly Rate</option>
                                     <option value="FIXED">Fixed Fee</option>
@@ -222,7 +238,7 @@ const CreateProjectPage: React.FC = () => {
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 mb-1">Priority</label>
                                 <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.priority} onChange={e => setFormData({ ...formData, priority: e.target.value as any })}
+                                    value={formData.priority} onChange={e => setFormData({ ...formData, priority: e.target.value as Project['priority'] })}
                                 >
                                     <option value="LOW">Low</option>
                                     <option value="MEDIUM">Medium</option>
@@ -289,7 +305,7 @@ const CreateProjectPage: React.FC = () => {
                                 <div>
                                     <label className="block text-sm font-medium text-slate-700 mb-1">Billing Mode</label>
                                     <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                        value={formData.billingMode} onChange={e => setFormData({ ...formData, billingMode: e.target.value as any })}
+                                        value={formData.billingMode} onChange={e => setFormData({ ...formData, billingMode: e.target.value as Project['billingMode'] })}
                                     >
                                         <option value="HOURLY_RATE">Hourly Rate</option>
                                         <option value="FIXED_FEE">Fixed Fee</option>
@@ -301,7 +317,7 @@ const CreateProjectPage: React.FC = () => {
                                     <div>
                                         <label className="block text-sm font-medium text-slate-700 mb-1">Rate Logic</label>
                                         <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                            value={formData.rateLogic} onChange={e => setFormData({ ...formData, rateLogic: e.target.value as any })}
+                                            value={formData.rateLogic} onChange={e => setFormData({ ...formData, rateLogic: e.target.value as Project['rateLogic'] })}
                                         >
                                             <option value="GLOBAL_PROJECT_RATE">Global Project Rate</option>
                                             <option value="CATEGORY_BASED_RATE">Category-based Rates</option>
@@ -342,7 +358,7 @@ const CreateProjectPage: React.FC = () => {
                                 <div>
                                     <label className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
                                     <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                        value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as any })}
+                                        value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as Project['currency'] })}
                                     >
                                         <option value="USD">USD ($)</option>
                                         <option value="INR">INR (₹)</option>
@@ -410,7 +426,7 @@ const CreateProjectPage: React.FC = () => {
                                                 <select
                                                     className="rounded border-slate-200 text-sm py-1"
                                                     value={member.role}
-                                                    onChange={(e) => updateTeamMember(idx, 'role', e.target.value)}
+                                                    onChange={(e) => updateTeamMember(idx, 'role', e.target.value as TeamMember['role'])}
                                                 >
                                                     <option value="PROJECT_MANAGER">Project Manager</option>
                                                     <option value="ENGINEER">Engineer</option>
@@ -462,28 +478,28 @@ const CreateProjectPage: React.FC = () => {
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                                     <input type="checkbox" checked={formData.entryRules?.notesRequired}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...formData.entryRules as any, notesRequired: e.target.checked } })}
+                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), notesRequired: e.target.checked } })}
                                         className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
                                     />
                                     <span className="text-sm font-medium text-slate-700">Require Notes on Entry</span>
                                 </label>
                                 <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                                     <input type="checkbox" checked={formData.entryRules?.proofRequired}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...formData.entryRules as any, proofRequired: e.target.checked } })}
+                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), proofRequired: e.target.checked } })}
                                         className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
                                     />
                                     <span className="text-sm font-medium text-slate-700">Require Attachment / Proof</span>
                                 </label>
                                 <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                                     <input type="checkbox" checked={formData.entryRules?.allowBackdatedEntry}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...formData.entryRules as any, allowBackdatedEntry: e.target.checked } })}
+                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), allowBackdatedEntry: e.target.checked } })}
                                         className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
                                     />
                                     <span className="text-sm font-medium text-slate-700">Allow Backdated Entries</span>
                                 </label>
                                 <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                                     <input type="checkbox" checked={formData.entryRules?.allowFutureEntry}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...formData.entryRules as any, allowFutureEntry: e.target.checked } })}
+                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), allowFutureEntry: e.target.checked } })}
                                         className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
                                     />
                                     <span className="text-sm font-medium text-slate-700">Allow Future Entries</span>
@@ -493,7 +509,7 @@ const CreateProjectPage: React.FC = () => {
                             <div className="mt-4">
                                 <label className="block text-sm font-medium text-slate-700 mb-1">Minimum Time Unit (Minutes)</label>
                                 <select className="w-full max-w-xs rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.entryRules?.minTimeUnit} onChange={e => setFormData({ ...formData, entryRules: { ...formData.entryRules as any, minTimeUnit: Number(e.target.value) } })}
+                                    value={formData.entryRules?.minTimeUnit} onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), minTimeUnit: Number(e.target.value) as Project['entryRules']['minTimeUnit'] } })}
                                 >
                                     <option value="5">5 Minutes</option>
                                     <option value="10">10 Minutes</option>
@@ -511,7 +527,7 @@ const CreateProjectPage: React.FC = () => {
                                 <div>
                                     <label className="block text-sm font-medium text-slate-700 mb-1">Budget Alert Threshold (%)</label>
                                     <input type="number" className="w-full rounded-lg border-slate-200 focus:ring-blue-500" placeholder="e.g 80"
-                                        value={formData.alerts?.budgetThresholdPct} onChange={e => setFormData({ ...formData, alerts: { ...formData.alerts as any, budgetThresholdPct: Number(e.target.value) } })}
+                                        value={formData.alerts?.budgetThresholdPct} onChange={e => setFormData({ ...formData, alerts: { ...(formData.alerts || DEFAULT_ALERTS), budgetThresholdPct: Number(e.target.value) } })}
                                     />
                                     <p className="text-xs text-slate-500 mt-1">Notify admins when budget usage crosses 80%</p>
                                 </div>

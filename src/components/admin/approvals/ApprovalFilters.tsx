@@ -20,7 +20,7 @@ interface ApprovalFiltersProps {
 
 const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChange }) => {
 
-    const handleChange = (key: keyof ApprovalFilterState, value: any) => {
+    const handleChange = (key: keyof ApprovalFilterState, value: ApprovalFilterState[typeof key]) => {
         onFilterChange({ ...filters, [key]: value });
     };
 

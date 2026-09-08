@@ -1,9 +1,10 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext'; // Import Auth
+import { useAuth } from '../../hooks/useAuth';
 import { mockBackend } from '../../services/mockBackend';
-import type { Project } from '../../types/schema';
+import { useToast } from '../../hooks/useToast';
+import type { Project, TaskCategory, TimeEntry } from '../../types/schema';
 import TimerHeader from '../../components/employee/timer/TimerHeader';
 import LiveTimerCard from '../../components/employee/timer/LiveTimerCard';
 import TimerForm from '../../components/employee/timer/TimerForm';
@@ -14,9 +15,17 @@ import RecentHistoryCard from '../../components/employee/timer/RecentHistoryCard
 import StopTimerModal from '../../components/employee/timer/StopTimerModal';
 import ProofPendingCard from '../../components/employee/timer/ProofPendingCard';
 
+interface ActiveTimer extends TimeEntry {
+    status: 'RUNNING' | 'PAUSED';
+    accumulatedSeconds: number;
+    projectName?: string;
+    userName?: string;
+}
+
 const TimerPage: React.FC = () => {
     const location = useLocation();
-    const { user } = useAuth(); // Get current user
+    const { user } = useAuth();
+    const { error } = useToast();
 
     // 1. Timer State (Linked to Backend)
     const [isRunning, setIsRunning] = useState(false);
@@ -26,6 +35,7 @@ const TimerPage: React.FC = () => {
 
     // 2. Form State
     const [projects, setProjects] = useState<Project[]>([]);
+    const [categories, setCategories] = useState<TaskCategory[]>([]);
     const [selectedProject, setSelectedProject] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('');
     const [notes, setNotes] = useState('');
@@ -33,16 +43,16 @@ const TimerPage: React.FC = () => {
 
     // Load Projects and Check for Active Timer on Mount
     useEffect(() => {
-        // Load Projects
+        // Load Projects and Categories
         setProjects(mockBackend.getProjects());
+        setCategories(mockBackend.getTaskCategories());
 
         // Check for active timer for this user
         if (user) {
-            const activeTimer = mockBackend.getActiveTimer(user.id);
+            const activeTimer = mockBackend.getActiveTimer(user.id) as ActiveTimer | null;
             if (activeTimer) {
-                // @ts-ignore
                 const status = activeTimer.status;
-                const totalSeconds = (activeTimer as any).accumulatedSeconds || (activeTimer.durationMinutes * 60);
+                const totalSeconds = activeTimer.accumulatedSeconds || (activeTimer.durationMinutes * 60);
 
                 if (status === 'PAUSED') {
                     setIsRunning(false);
@@ -71,7 +81,7 @@ const TimerPage: React.FC = () => {
         const todayStr = new Date().toISOString().split('T')[0];
         const allEntries = mockBackend.getEntries(user.id);
         return allEntries.filter(e => e.date === todayStr);
-    }, [user, isRunning]);
+    }, [user]);
 
 
     // Initialize from location state
@@ -87,8 +97,7 @@ const TimerPage: React.FC = () => {
     // 4. Timer Interval Logic
     useEffect(() => {
         if (isRunning) {
-            // @ts-ignore
-            timerRef.current = setInterval(() => {
+            timerRef.current = window.setInterval(() => {
                 setElapsedSeconds(prev => prev + 1);
             }, 1000);
         } else if (timerRef.current) {
@@ -100,32 +109,37 @@ const TimerPage: React.FC = () => {
     }, [isRunning]);
 
     // 5. Actions
-    const handleStart = () => {
+    const handleStart = (projectId?: string, categoryId?: string) => {
         if (!user) return;
-        if (!selectedProject || !selectedCategory) {
-            alert("Please select a project and category first.");
+
+        const project = projectId || selectedProject;
+        const category = categoryId || selectedCategory;
+
+        if (!project || !category) {
+            error('Please select a project and category first.');
             return;
         }
 
-        if (isPaused) {
+        if (projectId) setSelectedProject(projectId);
+        if (categoryId) setSelectedCategory(categoryId);
+
+        if (isPaused && !projectId && !categoryId) {
             // RESUME
-            // @ts-ignore
             mockBackend.resumeTimer(user.id);
             setIsPaused(false);
             setIsRunning(true);
             // Do NOT reset elapsedSeconds here!
         } else {
             // NEW START
-            // Backend Call
-            mockBackend.startTimer(user.id, user.name, selectedProject, selectedCategory);
+            mockBackend.startTimer(user.id, user.name, project, category);
             setIsRunning(true);
+            setIsPaused(false);
             setElapsedSeconds(0);
         }
     };
 
     const handlePause = () => {
         if (!user) return;
-        // @ts-ignore
         mockBackend.pauseTimer(user.id);
         setIsRunning(false);
         setIsPaused(true);
@@ -150,11 +164,12 @@ const TimerPage: React.FC = () => {
         setShowStopModal(false);
     };
 
-    // Helper to check if category needs proof
-    const isProofRequired = selectedCategory === 'Drafting' || selectedCategory === 'Engineering'; // Mock logic
-
-    // ID to Name helper
+    // ID to Name helpers
     const getProjectName = (id: string) => projects.find(p => p.id === id)?.name || id;
+    const getCategoryName = (id: string) => categories.find(c => c.id === id)?.name || id;
+
+    // Helper to check if category needs proof
+    const isProofRequired = categories.find(c => c.id === selectedCategory)?.isProofRequired || false;
 
     return (
         <div className="max-w-[1600px] mx-auto pb-12">
@@ -174,7 +189,7 @@ const TimerPage: React.FC = () => {
                             isPaused={isPaused} // Assume we add this prop or just use styling
                             elapsedSeconds={elapsedSeconds}
                             project={selectedProject ? getProjectName(selectedProject) : undefined}
-                            task={selectedCategory || undefined}
+                            task={selectedCategory ? getCategoryName(selectedCategory) : undefined}
                             onStart={handleStart}
                             onPause={handlePause}
                             onStop={handleStopRequest}
@@ -182,12 +197,15 @@ const TimerPage: React.FC = () => {
                         />
                     ) : (
                         <TimerForm
+                            projects={projects}
+                            categories={categories}
                             selectedProject={selectedProject}
                             selectedCategory={selectedCategory}
                             notes={notes}
                             onProjectChange={setSelectedProject}
                             onCategoryChange={setSelectedCategory}
                             onNotesChange={setNotes}
+                            onStart={handleStart}
                             readOnly={false}
                         />
                     )}
@@ -208,14 +226,13 @@ const TimerPage: React.FC = () => {
                                 return {
                                     id: e.id,
                                     project: proj ? proj.name : 'Unknown',
-                                    category: e.categoryId,
+                                    category: getCategoryName(e.categoryId),
+                                    categoryId: e.categoryId,
                                     projectId: e.projectId
                                 };
                             })}
                             onQuickStart={(pid, cat) => {
-                                setSelectedProject(pid);
-                                setSelectedCategory(cat);
-                                handleStart();
+                                handleStart(pid, cat);
                             }}
                         />
                     )}
@@ -229,8 +246,20 @@ const TimerPage: React.FC = () => {
                         billable={dailyEntries.filter(e => e.isBillable).reduce((acc, curr) => acc + curr.durationMinutes, 0)}
                         nonBillable={dailyEntries.filter(e => !e.isBillable).reduce((acc, curr) => acc + curr.durationMinutes, 0)}
                     />
-                    <ProofPendingCard count={mockBackend.getPendingEntries().filter(e => e.isBillable && e.durationMinutes > 240).length} />
-                    <RecentHistoryCard entries={dailyEntries.slice(0, 5)} />
+                    <ProofPendingCard count={dailyEntries.filter(e => e.isBillable && !e.proofUrl).length} />
+                    <RecentHistoryCard
+                        entries={dailyEntries.slice(0, 5).map(e => {
+                            const proj = projects.find(p => p.id === e.projectId);
+                            return {
+                                id: e.id,
+                                projectName: proj?.name || 'Unknown Project',
+                                category: getCategoryName(e.categoryId),
+                                durationMinutes: e.durationMinutes,
+                                status: e.status,
+                                proof: !!e.proofUrl
+                            };
+                        })}
+                    />
                 </div>
 
             </div>

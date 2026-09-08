@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     Download,
     RefreshCcw,
@@ -10,10 +11,14 @@ import {
 interface PayrollHeaderProps {
     onGenerate: () => void;
     onLock: () => void;
+    onRefresh: () => void;
+    onExport: () => void;
     isLocked: boolean;
 }
 
-const PayrollHeader: React.FC<PayrollHeaderProps> = ({ onGenerate, onLock, isLocked }) => {
+const PayrollHeader: React.FC<PayrollHeaderProps> = ({ onGenerate, onLock, onRefresh, onExport, isLocked }) => {
+    const navigate = useNavigate();
+
     return (
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
             <div>
@@ -28,11 +33,19 @@ const PayrollHeader: React.FC<PayrollHeaderProps> = ({ onGenerate, onLock, isLoc
             </div>
 
             <div className="flex items-center space-x-3">
-                <button className="flex items-center px-3 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium">
+                <button
+                    onClick={onRefresh}
+                    title="Refresh payroll data"
+                    className="flex items-center px-3 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium"
+                >
                     <RefreshCcw className="h-4 w-4 mr-2" />
                     Refresh
                 </button>
-                <button className="flex items-center px-3 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium">
+                <button
+                    onClick={onExport}
+                    title="Export payroll records as CSV"
+                    className="flex items-center px-3 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium"
+                >
                     <Download className="h-4 w-4 mr-2" />
                     Export
                 </button>
@@ -63,7 +76,11 @@ const PayrollHeader: React.FC<PayrollHeaderProps> = ({ onGenerate, onLock, isLoc
                     </button>
                 )}
 
-                <button className="p-2 text-slate-400 hover:text-slate-600 transition-colors">
+                <button
+                    onClick={() => navigate('/admin/settings')}
+                    className="p-2 text-slate-400 hover:text-slate-600 transition-colors"
+                    title="Open settings"
+                >
                     <Settings className="h-5 w-5" />
                 </button>
             </div>

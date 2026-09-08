@@ -4,10 +4,20 @@ import { mockBackend } from '../../services/mockBackend';
 import { startOfMonth, endOfMonth, isWithinInterval, parseISO } from 'date-fns';
 import { X, ExternalLink } from 'lucide-react';
 
+interface UtilizationData {
+    name: string;
+    shortName: string;
+    utilization: number;
+    rawUtilization: number;
+    billableHours: number;
+    totalCapacity: number;
+    designation?: string;
+}
+
 const EmployeeUtilizationChart: React.FC = () => {
-    const [chartData, setChartData] = useState<any[]>([]);
+    const [chartData, setChartData] = useState<UtilizationData[]>([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
-    const [fullData, setFullData] = useState<any[]>([]);
+    const [fullData, setFullData] = useState<UtilizationData[]>([]);
 
     useEffect(() => {
         const loadData = () => {

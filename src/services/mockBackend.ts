@@ -127,114 +127,95 @@ export interface PayrollRun {
     isLocked: boolean;
 }
 
+export interface Notification {
+    id: string;
+    userId: string;
+    title: string;
+    message: string;
+    isRead: boolean;
+    createdAt: string;
+}
 
+
+// "Sep 2026" -> "2026-09"; empty string when unparseable (falls back to all entries)
+export const parsePeriod = (period: string): string => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const [mon, year] = period.trim().split(/\s+/);
+    const idx = months.indexOf(mon);
+    if (idx === -1 || !/^\d{4}$/.test(year)) return '';
+    return `${year}-${String(idx + 1).padStart(2, '0')}`;
+};
 
 // --- Mock Data Constants ---
+
+const relativeDate = (daysFromNow: number): string => {
+    const d = new Date();
+    d.setDate(d.getDate() + daysFromNow);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
 
 const MOCK_AVAILABILITY_EVENTS: AvailabilityEvent[] = [
     {
         id: 'h1',
         type: 'HOLIDAY',
-        subType: 'NATIONAL',
-        title: 'Republic Day',
-        startDate: '2026-01-26',
-        endDate: '2026-01-26',
-        notes: 'National Holiday',
+        subType: 'COMPANY',
+        title: 'Company Foundation Day',
+        startDate: relativeDate(25),
+        endDate: relativeDate(25),
+        notes: 'Company-wide holiday',
         createdBy: 'Admin',
-        createdAt: '2025-12-01'
+        createdAt: relativeDate(-30)
     },
     {
         id: 'l1',
         type: 'LEAVE',
         subType: 'CASUAL',
-        title: 'Rahul Sharma', // In real app, derived from resourceId
-        resourceId: 'emp_rahul',
-        startDate: '2026-01-22',
-        endDate: '2026-01-24',
+        title: 'NARESH PRAJAPATI',
+        resourceId: 'CRED004/08-22',
+        startDate: relativeDate(-1),
+        endDate: relativeDate(1),
         notes: 'Personal work',
         createdBy: 'Admin',
-        createdAt: '2026-01-10'
+        createdAt: relativeDate(-10)
     },
     {
         id: 'l2',
         type: 'LEAVE',
         subType: 'SICK',
-        title: 'Sarah Jenkins',
-        resourceId: 'emp_sarah',
-        startDate: '2026-01-28',
-        endDate: '2026-01-28',
+        title: 'SWANAND PATIL',
+        resourceId: 'CRED008/10-24',
+        startDate: relativeDate(5),
+        endDate: relativeDate(5),
         notes: 'Doctor appointment',
         createdBy: 'System',
-        createdAt: '2026-01-12'
+        createdAt: relativeDate(-5)
+    },
+    {
+        id: 'l3',
+        type: 'LEAVE',
+        subType: 'CASUAL',
+        title: 'RAJNANDINI LAD',
+        resourceId: 'CRED007/05-24',
+        startDate: relativeDate(20),
+        endDate: relativeDate(22),
+        notes: 'Family function',
+        createdBy: 'Admin',
+        createdAt: relativeDate(-3)
     }
 ];
 
 const MOCK_EMPLOYEE_RATES: EmployeeRate[] = [
-    { id: 'rate_1', employeeId: 'CRED001', employeeName: 'John Doe', hourlyRate: 50, currency: 'USD', effectiveFrom: '2025-01-01' },
-    { id: 'rate_2', employeeId: 'CRED002', employeeName: 'Jane Smith', hourlyRate: 45, currency: 'USD', effectiveFrom: '2025-01-01' },
-    { id: 'rate_3', employeeId: 'CRED023', employeeName: 'Ajith Ravirekhala', hourlyRate: 2000, currency: 'INR', effectiveFrom: '2025-01-01' }
+    { id: 'rate_1', employeeId: 'CRED004/08-22', employeeName: 'NARESH PRAJAPATI', hourlyRate: 50, currency: 'USD', effectiveFrom: '2025-01-01' },
+    { id: 'rate_2', employeeId: 'CRED006/02-24', employeeName: 'ABHISHEK JONDHALEKAR', hourlyRate: 40, currency: 'USD', effectiveFrom: '2025-01-01' },
+    { id: 'rate_3', employeeId: 'CRED007/05-24', employeeName: 'RAJNANDINI LAD', hourlyRate: 30, currency: 'USD', effectiveFrom: '2025-01-01' },
+    { id: 'rate_4', employeeId: 'CRED008/10-24', employeeName: 'SWANAND PATIL', hourlyRate: 30, currency: 'USD', effectiveFrom: '2025-01-01' },
+    { id: 'rate_5', employeeId: 'CRED023/02-26', employeeName: 'AJITH RAVIREKHALA', hourlyRate: 25, currency: 'USD', effectiveFrom: '2025-01-01' }
 ];
 
-const MOCK_PAYROLL_RUNS: PayrollRun[] = [
-    {
-        id: 'run_jan_2026',
-        period: 'Jan 2026',
-        status: 'DRAFT',
-        totalEmployees: 12,
-        totalPayable: 45000,
-        totalApprovedHours: 1200,
-        generatedAt: '2026-02-01T10:00:00Z',
-        generatedBy: 'Admin',
-        isLocked: false
-    }
-];
+const MOCK_PAYROLL_RUNS: PayrollRun[] = [];
 
-const MOCK_PAYROLL_RECORDS: PayrollRecord[] = [
-    {
-        id: 'pr_001',
-        payrollRunId: 'run_jan_2026',
-        employeeId: 'CRED001',
-        employeeName: 'John Doe',
-        designation: 'Senior Engineer',
-        department: 'Engineering',
-        joinDate: '2024-03-15',
-        totalHours: 168,
-        approvedHours: 160,
-        billableHours: 120,
-        nonBillableHours: 40,
-        rateType: 'HOURLY',
-        hourlyRate: 50,
-        basePay: 8000,
-        overtimeHours: 8,
-        overtimeAmount: 600, // 1.5x
-        deductions: 0,
-        bonus: 0,
-        totalPayable: 8600,
-        status: 'DRAFT'
-    },
-    {
-        id: 'pr_002',
-        payrollRunId: 'run_jan_2026',
-        employeeId: 'CRED023',
-        employeeName: 'Ajith Ravirekhala',
-        designation: 'Architect',
-        department: 'Design',
-        joinDate: '2023-01-10',
-        totalHours: 150,
-        approvedHours: 140,
-        billableHours: 100,
-        nonBillableHours: 40,
-        rateType: 'HOURLY',
-        hourlyRate: 2000,
-        basePay: 280000,
-        overtimeHours: 0,
-        overtimeAmount: 0,
-        deductions: 5000, // Tax example
-        bonus: 10000,
-        totalPayable: 285000,
-        status: 'DRAFT'
-    }
-];
+const MOCK_PAYROLL_RECORDS: PayrollRecord[] = [];
 
 const DEFAULT_ENTRY_RULES = {
     notesRequired: false,
@@ -265,7 +246,12 @@ const MOCK_PROJECTS: Project[] = [
         billingMode: 'HOURLY_RATE',
         rateLogic: 'GLOBAL_PROJECT_RATE',
         globalRate: 85,
-        teamMembers: [],
+        teamMembers: [
+            { userId: 'CRED001/06-22', role: 'PROJECT_MANAGER', accessLevel: { canLogTime: false, canEditEntries: true, canApproveTime: true }, billableRate: 120 },
+            { userId: 'CRED004/08-22', role: 'ENGINEER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false }, billableRate: 85 },
+            { userId: 'CRED006/02-24', role: 'DRAFTER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false }, billableRate: 60 },
+            { userId: 'CRED007/05-24', role: 'REVIEWER', accessLevel: { canLogTime: true, canEditEntries: false, canApproveTime: false }, billableRate: 70 }
+        ],
         entryRules: DEFAULT_ENTRY_RULES,
         alerts: DEFAULT_ALERTS,
         usedHours: 120,
@@ -286,7 +272,11 @@ const MOCK_PROJECTS: Project[] = [
         billingMode: 'FIXED_FEE',
         budgetAmount: 15000,
         rateLogic: 'GLOBAL_PROJECT_RATE',
-        teamMembers: [],
+        teamMembers: [
+            { userId: 'CRED001/06-22', role: 'PROJECT_MANAGER', accessLevel: { canLogTime: false, canEditEntries: true, canApproveTime: true }, billableRate: 120 },
+            { userId: 'CRED004/08-22', role: 'ENGINEER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false }, billableRate: 90 },
+            { userId: 'CRED008/10-24', role: 'ENGINEER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false }, billableRate: 55 }
+        ],
         entryRules: DEFAULT_ENTRY_RULES,
         alerts: DEFAULT_ALERTS,
         usedHours: 45,
@@ -306,7 +296,12 @@ const MOCK_PROJECTS: Project[] = [
         estimatedHours: 1000,
         billingMode: 'HOURLY_RATE',
         rateLogic: 'CATEGORY_BASED_RATE',
-        teamMembers: [],
+        teamMembers: [
+            { userId: 'CRED004/08-22', role: 'ENGINEER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false } },
+            { userId: 'CRED006/02-24', role: 'DRAFTER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false } },
+            { userId: 'CRED007/05-24', role: 'REVIEWER', accessLevel: { canLogTime: true, canEditEntries: false, canApproveTime: false } },
+            { userId: 'CRED008/10-24', role: 'ENGINEER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false } }
+        ],
         entryRules: DEFAULT_ENTRY_RULES,
         alerts: DEFAULT_ALERTS,
         usedHours: 350,
@@ -327,7 +322,10 @@ const MOCK_PROJECTS: Project[] = [
         estimatedHours: 2000,
         billingMode: 'HOURLY_RATE',
         rateLogic: 'EMPLOYEE_BASED_RATE',
-        teamMembers: [],
+        teamMembers: [
+            { userId: 'CRED002/06-22', role: 'PROJECT_MANAGER', accessLevel: { canLogTime: false, canEditEntries: true, canApproveTime: true }, billableRate: 110 },
+            { userId: 'CRED006/02-24', role: 'DRAFTER', accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false }, billableRate: 50 }
+        ],
         entryRules: DEFAULT_ENTRY_RULES,
         alerts: DEFAULT_ALERTS,
         usedHours: 1980,
@@ -342,6 +340,9 @@ const STORAGE_KEYS = {
     PROJECTS: 'credence_projects_v1',
     CLIENTS: 'credence_clients_v1',
     TASKS: 'credence_tasks_v1',
+    PAYROLL_RUNS: 'credence_payroll_runs_v2',
+    PAYROLL_RECORDS: 'credence_payroll_records_v2',
+    AVAILABILITY: 'credence_availability_v2'
 };
 
 // --- Mock Data Constants ---
@@ -362,6 +363,15 @@ const MOCK_CLIENTS: Client[] = [
         email: 'emily@wade.com',
         status: 'ACTIVE',
         currency: 'USD',
+        totalProjects: 1
+    },
+    {
+        id: 'c3',
+        name: 'Urban Developers',
+        companyName: 'Urban Developers LLC',
+        email: 'accounts@urbandev.com',
+        status: 'ACTIVE',
+        currency: 'INR',
         totalProjects: 1
     }
 ];
@@ -394,6 +404,21 @@ const MOCK_TASK_CATEGORIES: TaskCategory[] = [
     { id: '6', name: 'Internal Meeting', isBillable: false, isProofRequired: false, isNotesRequired: false, restrictedToProjects: [] },
     { id: '7', name: 'Training', isBillable: false, isProofRequired: false, isNotesRequired: false, restrictedToProjects: [] },
     { id: '8', name: 'Rework / Revisions', isBillable: false, defaultRate: 0, isProofRequired: true, isNotesRequired: true, restrictedToProjects: [] },
+];
+
+const MOCK_ENTRIES: TimeEntry[] = [
+    // Current week
+    { id: 'ent_101', userId: 'CRED004/08-22', projectId: 'p1', categoryId: '1', date: relativeDate(0), startTime: '09:00', durationMinutes: 240, description: 'Skylight frame load calculations', isBillable: true, status: 'SUBMITTED' },
+    { id: 'ent_102', userId: 'CRED004/08-22', projectId: 'p2', categoryId: '1', date: relativeDate(0), startTime: '14:00', durationMinutes: 120, description: 'Residence beam sizing revision', isBillable: true, status: 'SUBMITTED' },
+    { id: 'ent_103', userId: 'CRED006/02-24', projectId: 'p1', categoryId: '2', date: relativeDate(0), startTime: '09:30', durationMinutes: 180, description: 'Drafted skylight connection details', isBillable: true, status: 'SUBMITTED' },
+    { id: 'ent_104', userId: 'CRED007/05-24', projectId: 'p1', categoryId: '4', date: relativeDate(0), startTime: '11:00', durationMinutes: 90, description: 'Reviewed drafting package', isBillable: true, status: 'APPROVED', proofUrl: 'https://example.com/proof/review-log.pdf' },
+    { id: 'ent_105', userId: 'CRED008/10-24', projectId: 'p3', categoryId: '7', date: relativeDate(0), startTime: '10:00', durationMinutes: 60, description: 'RISA training session', isBillable: false, status: 'APPROVED' },
+    // Last week
+    { id: 'ent_106', userId: 'CRED004/08-22', projectId: 'p1', categoryId: '1', date: relativeDate(-4), startTime: '09:00', durationMinutes: 480, description: 'Full-day design workshop', isBillable: true, status: 'APPROVED', proofUrl: 'https://example.com/proof/workshop.pdf' },
+    { id: 'ent_107', userId: 'CRED006/02-24', projectId: 'p1', categoryId: '2', date: relativeDate(-4), startTime: '09:00', durationMinutes: 420, description: 'Drafting production sheets', isBillable: true, status: 'APPROVED' },
+    { id: 'ent_108', userId: 'CRED006/02-24', projectId: 'p4', categoryId: '2', date: relativeDate(-5), startTime: '10:00', durationMinutes: 300, description: 'Mall expansion as-built drafting', isBillable: true, status: 'LOCKED' },
+    { id: 'ent_109', userId: 'CRED007/05-24', projectId: 'p3', categoryId: '6', date: relativeDate(-3), startTime: '16:00', durationMinutes: 120, description: 'Weekly internal coordination', isBillable: false, status: 'APPROVED' },
+    { id: 'ent_110', userId: 'CRED008/10-24', projectId: 'p2', categoryId: '1', date: relativeDate(-3), startTime: '09:30', durationMinutes: 360, description: 'Foundation inspection analysis', isBillable: true, status: 'REJECTED' }
 ];
 const MOCK_USERS: User[] = [
     {
@@ -624,17 +649,17 @@ export const mockBackend = {
     },
 
     // 1.d Notifications (New)
-    getNotifications: (userId: string) => {
+    getNotifications: (userId: string): Notification[] => {
         const stored = localStorage.getItem('credence_notifications');
-        const all: any[] = stored ? JSON.parse(stored) : [];
-        return all.filter(n => n.userId === userId).sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        const all: Notification[] = stored ? JSON.parse(stored) : [];
+        return all.filter(n => n.userId === userId).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     },
 
-    addNotification: (userId: string, title: string, message: string) => {
+    addNotification: (userId: string, title: string, message: string): Notification => {
         const stored = localStorage.getItem('credence_notifications');
-        const all: any[] = stored ? JSON.parse(stored) : [];
+        const all: Notification[] = stored ? JSON.parse(stored) : [];
 
-        const newNotification = {
+        const newNotification: Notification = {
             id: `notif_${Date.now()}_${Math.random()}`,
             userId,
             title,
@@ -651,8 +676,8 @@ export const mockBackend = {
     markNotificationRead: (id: string) => {
         const stored = localStorage.getItem('credence_notifications');
         if (!stored) return;
-        const all: any[] = JSON.parse(stored);
-        const index = all.findIndex((n: any) => n.id === id);
+        const all: Notification[] = JSON.parse(stored);
+        const index = all.findIndex(n => n.id === id);
         if (index > -1) {
             all[index].isRead = true;
             localStorage.setItem('credence_notifications', JSON.stringify(all));
@@ -721,7 +746,7 @@ export const mockBackend = {
         return MOCK_INVOICES;
     },
 
-    addInvoice: (invoice: Partial<Invoice> & { amount: number, items: any[] }): Invoice => {
+    addInvoice: (invoice: Partial<Invoice> & { amount: number, items: InvoiceItem[] }): Invoice => {
         const invoices = mockBackend.getInvoices();
         const newInvoice: Invoice = {
             id: `inv_${Date.now()}`,
@@ -730,22 +755,22 @@ export const mockBackend = {
             clientName: invoice.clientName || '',
             projectId: invoice.projectId || '',
             projectName: invoice.projectName || '',
-            date: invoice.date || new Date().toISOString(),
+            date: invoice.date || new Date().toISOString().split('T')[0],
             dueDate: invoice.dueDate || '',
             currency: invoice.currency || 'USD',
             status: invoice.status || 'DRAFT',
-            items: invoice.items.map((i: any, idx: number) => ({
+            items: invoice.items.map((i, idx) => ({
                 id: i.id || `item_${Date.now()}_${idx}`,
                 description: i.description,
                 quantity: i.quantity || 1,
                 unitPrice: i.unitPrice || 0,
                 amount: i.amount
             })),
-            subtotal: invoice.amount,
-            taxAmount: 0,
-            totalAmount: invoice.amount,
+            subtotal: invoice.subtotal ?? invoice.amount,
+            taxAmount: invoice.taxAmount ?? 0,
+            totalAmount: invoice.totalAmount ?? invoice.amount,
             paidAmount: 0,
-            balanceAmount: invoice.amount,
+            balanceAmount: invoice.totalAmount ?? invoice.amount,
             createdBy: 'Admin',
             createdAt: new Date().toISOString(),
             payments: [],
@@ -764,6 +789,14 @@ export const mockBackend = {
             invoices[index].status = status;
             localStorage.setItem('credence_invoices_v1', JSON.stringify(invoices));
         }
+    },
+
+    deleteInvoice: (id: string): boolean => {
+        const invoices = mockBackend.getInvoices();
+        const filtered = invoices.filter(i => i.id !== id);
+        if (filtered.length === invoices.length) return false;
+        localStorage.setItem('credence_invoices_v1', JSON.stringify(filtered));
+        return true;
     },
 
     // 1.a Clients (New)
@@ -795,6 +828,14 @@ export const mockBackend = {
         clients[index] = { ...clients[index], ...updates };
         localStorage.setItem(STORAGE_KEYS.CLIENTS, JSON.stringify(clients));
         return clients[index];
+    },
+
+    deleteClient: (id: string): boolean => {
+        const clients = mockBackend.getClients();
+        const filtered = clients.filter(c => c.id !== id);
+        if (filtered.length === clients.length) return false;
+        localStorage.setItem(STORAGE_KEYS.CLIENTS, JSON.stringify(filtered));
+        return true;
     },
 
     // 1.b Tasks (New)
@@ -837,10 +878,29 @@ export const mockBackend = {
         return newCategory;
     },
 
+    deleteTaskCategory: (id: string): void => {
+        const categories = mockBackend.getTaskCategories();
+        localStorage.setItem('credence_task_categories_v1', JSON.stringify(categories.filter(c => c.id !== id)));
+    },
+
+    updateTaskCategory: (id: string, updates: Partial<Omit<TaskCategory, 'id'>>): TaskCategory | null => {
+        const categories = mockBackend.getTaskCategories();
+        const index = categories.findIndex(c => c.id === id);
+        if (index === -1) return null;
+        categories[index] = { ...categories[index], ...updates };
+        localStorage.setItem('credence_task_categories_v1', JSON.stringify(categories));
+        return categories[index];
+    },
+
     // 2. Time Entries (History)
     getEntries: (userId?: string): TimeEntry[] => {
         const stored = localStorage.getItem(STORAGE_KEYS.ENTRIES);
-        const entries: TimeEntry[] = stored ? JSON.parse(stored) : [];
+        if (!stored) {
+            localStorage.setItem(STORAGE_KEYS.ENTRIES, JSON.stringify(MOCK_ENTRIES));
+            const seeded = userId ? MOCK_ENTRIES.filter(e => e.userId === userId) : MOCK_ENTRIES;
+            return seeded;
+        }
+        const entries: TimeEntry[] = JSON.parse(stored);
         if (userId) {
             return entries.filter(e => e.userId === userId);
         }
@@ -864,7 +924,7 @@ export const mockBackend = {
         return newEntry;
     },
 
-    updateEntryStatus: (entryId: string, status: 'APPROVED' | 'REJECTED') => {
+    updateEntryStatus: (entryId: string, status: 'APPROVED' | 'REJECTED' | 'LOCKED') => {
         const entries = mockBackend.getEntries();
         const index = entries.findIndex(e => e.id === entryId);
         if (index !== -1) {
@@ -905,7 +965,7 @@ export const mockBackend = {
             date: new Date().toISOString().split('T')[0],
             isBillable: true, // Defaulting
             description: '',
-        } as any; // Casting because schema might differ slightly (userName etc missing from schema)
+        };
 
         // Store custom object that mimics TimeEntry + extra fields for UI if needed
         localStorage.setItem(`${STORAGE_KEYS.ACTIVE_TIMER}_${userId}`, JSON.stringify({
@@ -975,7 +1035,7 @@ export const mockBackend = {
             endTime: endTime.toISOString(),
             durationMinutes,
             description: notes || activeTimer.description,
-            status: 'SUBMITTED',
+            status: 'DRAFT',
             isBillable: activeTimer.isBillable !== undefined ? activeTimer.isBillable : true
         });
 
@@ -1056,6 +1116,25 @@ export const mockBackend = {
             return true;
         }
         return false;
+    },
+
+    updateUserStatus: (userId: string, status: 'ACTIVE' | 'INACTIVE') => {
+        const users = mockBackend.getUsers();
+        const index = users.findIndex(u => u.id === userId);
+        if (index !== -1) {
+            users[index].status = status;
+            localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+            return true;
+        }
+        return false;
+    },
+
+    deleteUser: (userId: string) => {
+        const users = mockBackend.getUsers();
+        const filtered = users.filter(u => u.id !== userId);
+        if (filtered.length === users.length) return false;
+        localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(filtered));
+        return true;
     },
 
     // 6. Approval Workflow (New)
@@ -1235,48 +1314,137 @@ export const mockBackend = {
 
     // 8. Payroll & Costing (New)
     getPayrollRuns: (): PayrollRun[] => {
-        const stored = localStorage.getItem('credence_payroll_runs_v1');
-        return stored ? JSON.parse(stored) : MOCK_PAYROLL_RUNS;
+        const stored = localStorage.getItem(STORAGE_KEYS.PAYROLL_RUNS);
+        return stored ? JSON.parse(stored) : [...MOCK_PAYROLL_RUNS];
     },
 
     getPayrollRecords: (runId: string): PayrollRecord[] => {
-        // In real app, fetch from DB where runId matches
-        // For mock, just return static list if runId is match, else empty or generate dynamic
-        return MOCK_PAYROLL_RECORDS.filter(r => r.payrollRunId === runId || runId === 'current');
+        const stored = localStorage.getItem(STORAGE_KEYS.PAYROLL_RECORDS);
+        const records: PayrollRecord[] = stored ? JSON.parse(stored) : MOCK_PAYROLL_RECORDS;
+        return records.filter(r => r.payrollRunId === runId);
     },
 
     getEmployeeRates: (): EmployeeRate[] => {
         return MOCK_EMPLOYEE_RATES;
     },
 
-    calculatePayroll: (period: string, _options: any): PayrollRun => {
-        // Mock calculation logic
-        // 1. Fetch all approved time entries for the period
-        // 2. Map to employees and apply rates
-        // 3. Generate records
+    calculatePayroll: (period: string, _options: Record<string, unknown>): PayrollRun => {
+        void _options;
+        const runs = mockBackend.getPayrollRuns();
+        const existing = runs.find(r => r.period === period);
+        if (existing) return existing;
+
+        // Derive one payroll record per employee from real timesheet data
         const runId = `run_${period.replace(/\s/g, '_').toLowerCase()}`;
+        const periodKey = parsePeriod(period);
+        const entries = mockBackend.getEntries().filter(e => !periodKey || e.date.startsWith(periodKey));
+        const users = mockBackend.getUsers();
+        const rates = mockBackend.getEmployeeRates();
+        const roundHours = (minutes: number) => Math.round(minutes / 6) / 10;
+        // Employee IDs encode the join date, e.g. 'CRED004/08-22' -> Aug 2022
+        const joinDateFromId = (userId: string): string => {
+            const match = userId.match(/\/(\d{2})-(\d{2})$/);
+            return match ? `20${match[2]}-${match[1]}-01` : '2026-01-01';
+        };
+
+        const newRecords: PayrollRecord[] = users
+            .filter(u => entries.some(e => e.userId === u.id))
+            .map(user => {
+                const userEntries = entries.filter(e => e.userId === user.id);
+                const approvedEntries = userEntries.filter(e => e.status === 'APPROVED' || e.status === 'LOCKED');
+                const totalMinutes = userEntries.reduce((sum, e) => sum + e.durationMinutes, 0);
+                const approvedMinutes = approvedEntries.reduce((sum, e) => sum + e.durationMinutes, 0);
+                const billableMinutes = approvedEntries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
+                const rate = rates.find(r => r.employeeId === user.id)?.hourlyRate ?? 0;
+                const approvedHours = roundHours(approvedMinutes);
+                const basePay = Math.round(approvedHours * rate);
+                return {
+                    id: `pr_${user.id}_${runId}`,
+                    payrollRunId: runId,
+                    employeeId: user.id,
+                    employeeName: user.name,
+                    designation: user.designation,
+                    department: user.department,
+                    joinDate: joinDateFromId(user.id),
+                    totalHours: roundHours(totalMinutes),
+                    approvedHours,
+                    billableHours: roundHours(billableMinutes),
+                    nonBillableHours: roundHours(approvedMinutes - billableMinutes),
+                    rateType: 'HOURLY' as const,
+                    hourlyRate: rate,
+                    basePay,
+                    overtimeHours: 0,
+                    overtimeAmount: 0,
+                    deductions: 0,
+                    bonus: 0,
+                    totalPayable: basePay,
+                    status: 'DRAFT' as const
+                };
+            });
+
         const newRun: PayrollRun = {
             id: runId,
             period: period,
             status: 'DRAFT',
-            totalEmployees: 2,
-            totalPayable: 293600, // Sum of mock records
-            totalApprovedHours: 300,
+            totalEmployees: newRecords.length,
+            totalPayable: newRecords.reduce((sum, r) => sum + r.totalPayable, 0),
+            totalApprovedHours: newRecords.reduce((sum, r) => sum + r.approvedHours, 0),
             generatedAt: new Date().toISOString(),
             generatedBy: 'Admin',
             isLocked: false
         };
+
+        const storedRecords = localStorage.getItem(STORAGE_KEYS.PAYROLL_RECORDS);
+        const records: PayrollRecord[] = storedRecords ? JSON.parse(storedRecords) : MOCK_PAYROLL_RECORDS;
+        localStorage.setItem(STORAGE_KEYS.PAYROLL_RECORDS, JSON.stringify([...records, ...newRecords]));
+        localStorage.setItem(STORAGE_KEYS.PAYROLL_RUNS, JSON.stringify([...runs, newRun]));
         return newRun;
     },
 
-    lockPayroll: (_runId: string) => {
-        // Find run and set status = LOCKED
+    lockPayroll: (runId: string): boolean => {
+        const runs = mockBackend.getPayrollRuns();
+        const index = runs.findIndex(r => r.id === runId);
+        if (index === -1) return false;
+        runs[index] = { ...runs[index], status: 'LOCKED', isLocked: true };
+        localStorage.setItem(STORAGE_KEYS.PAYROLL_RUNS, JSON.stringify(runs));
         return true;
+    },
+
+    updatePayrollRecord: (recordId: string, patch: Partial<Pick<PayrollRecord, 'status' | 'overtimeHours' | 'overtimeAmount' | 'bonus' | 'deductions'>>): PayrollRecord | null => {
+        const stored = localStorage.getItem(STORAGE_KEYS.PAYROLL_RECORDS);
+        const records: PayrollRecord[] = stored ? JSON.parse(stored) : [...MOCK_PAYROLL_RECORDS];
+        const index = records.findIndex(r => r.id === recordId);
+        if (index === -1) return null;
+
+        const current = records[index];
+        const updated: PayrollRecord = {
+            ...current,
+            ...patch,
+            totalPayable: current.basePay + (patch.overtimeAmount ?? current.overtimeAmount) + (patch.bonus ?? current.bonus) - (patch.deductions ?? current.deductions)
+        };
+        records[index] = updated;
+        localStorage.setItem(STORAGE_KEYS.PAYROLL_RECORDS, JSON.stringify(records));
+
+        // Keep run totals in sync
+        const runId = updated.payrollRunId;
+        const runs = mockBackend.getPayrollRuns();
+        const runIndex = runs.findIndex(r => r.id === runId);
+        if (runIndex > -1) {
+            const runRecords = records.filter(r => r.payrollRunId === runId);
+            runs[runIndex] = {
+                ...runs[runIndex],
+                totalPayable: runRecords.reduce((sum, r) => sum + r.totalPayable, 0),
+                totalApprovedHours: runRecords.reduce((sum, r) => sum + r.approvedHours, 0),
+                totalEmployees: runRecords.length
+            };
+            localStorage.setItem(STORAGE_KEYS.PAYROLL_RUNS, JSON.stringify(runs));
+        }
+        return updated;
     },
 
     // 9. Team Availability (New)
     getAvailabilityEvents: (): AvailabilityEvent[] => {
-        const stored = localStorage.getItem('credence_availability_v1');
+        const stored = localStorage.getItem(STORAGE_KEYS.AVAILABILITY);
         return stored ? JSON.parse(stored) : MOCK_AVAILABILITY_EVENTS;
     },
 
@@ -1289,14 +1457,24 @@ export const mockBackend = {
 
         const current = mockBackend.getAvailabilityEvents();
         const updated = [...current, newEvent];
-        localStorage.setItem('credence_availability_v1', JSON.stringify(updated));
+        localStorage.setItem(STORAGE_KEYS.AVAILABILITY, JSON.stringify(updated));
 
         return newEvent;
+    },
+
+    updateAvailabilityEvent: (id: string, patch: Partial<Omit<AvailabilityEvent, 'id' | 'createdAt'>>): AvailabilityEvent | null => {
+        const current = mockBackend.getAvailabilityEvents();
+        const index = current.findIndex(e => e.id === id);
+        if (index === -1) return null;
+
+        current[index] = { ...current[index], ...patch };
+        localStorage.setItem(STORAGE_KEYS.AVAILABILITY, JSON.stringify(current));
+        return current[index];
     },
 
     deleteAvailabilityEvent: (id: string) => {
         const current = mockBackend.getAvailabilityEvents();
         const updated = current.filter(e => e.id !== id);
-        localStorage.setItem('credence_availability_v1', JSON.stringify(updated));
+        localStorage.setItem(STORAGE_KEYS.AVAILABILITY, JSON.stringify(updated));
     }
 };

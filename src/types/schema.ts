@@ -127,7 +127,7 @@ export interface Task {
     dueDate?: string;
 }
 
-export type TimeEntryStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'LOCKED' | 'PAUSED';
+export type TimeEntryStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'LOCKED' | 'PAUSED' | 'RUNNING';
 
 export interface TimeEntry {
     id: string;

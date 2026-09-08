@@ -2,8 +2,8 @@ import React from 'react';
 import { ArrowRight } from 'lucide-react';
 
 interface QuickStartCardProps {
-    recents: { id: string, project: string, category: string, projectId: string }[];
-    onQuickStart: (projectId: string, category: string) => void;
+    recents: { id: string, project: string, category: string, categoryId: string, projectId: string }[];
+    onQuickStart: (projectId: string, categoryId: string) => void;
 }
 
 const QuickStartCard: React.FC<QuickStartCardProps> = ({ recents, onQuickStart }) => {
@@ -14,7 +14,7 @@ const QuickStartCard: React.FC<QuickStartCardProps> = ({ recents, onQuickStart }
                 {recents.map(item => (
                     <button
                         key={item.id}
-                        onClick={() => onQuickStart(item.projectId, item.category)}
+                        onClick={() => onQuickStart(item.projectId, item.categoryId)}
                         className="w-full flex items-center justify-between p-3 rounded-lg border border-slate-100 hover:border-blue-200 hover:bg-blue-50 transition-all group text-left"
                     >
                         <div>

@@ -1,9 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, CheckCircle2, AlertCircle, PieChart, Briefcase } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
-import { startOfWeek, endOfWeek, isWithinInterval, subWeeks, parseISO } from 'date-fns';
+import { isWithinInterval, parseISO } from 'date-fns';
+import { resolveDateRange } from '../../../utils/dateRange';
 
-const TimesheetSummaryCards: React.FC = () => {
+interface TimesheetSummaryCardsProps {
+    dateRange: string;
+}
+
+const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange }) => {
     const [stats, setStats] = useState({
         totalHours: 0,
         billableHours: 0,
@@ -11,21 +16,16 @@ const TimesheetSummaryCards: React.FC = () => {
         billablePercentage: 0,
         pendingApproval: 0,
         proofMissing: 0,
-        weekOverWeekTrend: 0
+        weekOverWeekTrend: 0,
+        trendLabel: 'previous week'
     });
 
     useEffect(() => {
         const calculateStats = () => {
             const allEntries = mockBackend.getEntries();
 
-            // Current Week Range
-            const now = new Date();
-            const startCurrent = startOfWeek(now, { weekStartsOn: 1 });
-            const endCurrent = endOfWeek(now, { weekStartsOn: 1 });
-
-            // Last Week Range for Trend
-            const startLast = startOfWeek(subWeeks(now, 1), { weekStartsOn: 1 });
-            const endLast = endOfWeek(subWeeks(now, 1), { weekStartsOn: 1 });
+            const current = resolveDateRange(dateRange);
+            const previous = resolveDateRange(dateRange, 1);
 
             let currentTotalMinutes = 0;
             let lastTotalMinutes = 0;
@@ -36,8 +36,7 @@ const TimesheetSummaryCards: React.FC = () => {
             allEntries.forEach(entry => {
                 const entryDate = parseISO(entry.date);
 
-                // Check if entry is in current week
-                if (isWithinInterval(entryDate, { start: startCurrent, end: endCurrent })) {
+                if (isWithinInterval(entryDate, { start: current.start, end: current.end })) {
                     currentTotalMinutes += entry.durationMinutes;
                     if (entry.isBillable) currentBillableMinutes += entry.durationMinutes;
 
@@ -51,8 +50,7 @@ const TimesheetSummaryCards: React.FC = () => {
                     }
                 }
 
-                // Check if entry is in last week
-                if (isWithinInterval(entryDate, { start: startLast, end: endLast })) {
+                if (isWithinInterval(entryDate, { start: previous.start, end: previous.end })) {
                     lastTotalMinutes += entry.durationMinutes;
                 }
             });
@@ -62,7 +60,6 @@ const TimesheetSummaryCards: React.FC = () => {
             const nonBillableHours = totalHours - billableHours;
             const percentage = totalHours > 0 ? (billableHours / totalHours) * 100 : 0;
 
-            // Simplified trend calculation
             const trend = lastTotalMinutes > 0
                 ? ((currentTotalMinutes - lastTotalMinutes) / lastTotalMinutes) * 100
                 : 0;
@@ -74,18 +71,16 @@ const TimesheetSummaryCards: React.FC = () => {
                 billablePercentage: percentage,
                 pendingApproval: currentPending,
                 proofMissing: currentProofMissing,
-                weekOverWeekTrend: trend
+                weekOverWeekTrend: trend,
+                trendLabel: current.trendLabel
             });
         };
 
         calculateStats();
-        // Set up an interval or listener if we had a real backend, but for now re-calc on mount 
-        // effectively works. To handle updates from other components (like Add Entry), 
-        // we might rely on parent re-renders or short polling.
         const interval = setInterval(calculateStats, 2000);
         return () => clearInterval(interval);
 
-    }, []);
+    }, [dateRange]);
 
     return (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
@@ -98,7 +93,7 @@ const TimesheetSummaryCards: React.FC = () => {
                 <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider mb-1">Total Hours</p>
                 <h3 className="text-2xl font-bold text-slate-900">{stats.totalHours.toFixed(1)} <span className="text-sm font-normal text-slate-400">h</span></h3>
                 <div className={`mt-2 flex items-center text-xs font-medium ${stats.weekOverWeekTrend >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                    {stats.weekOverWeekTrend >= 0 ? '+' : ''}{stats.weekOverWeekTrend.toFixed(0)}% <span className="text-slate-400 ml-1 font-normal">vs last week</span>
+                    {stats.weekOverWeekTrend >= 0 ? '+' : ''}{stats.weekOverWeekTrend.toFixed(0)}% <span className="text-slate-400 ml-1 font-normal">vs {stats.trendLabel}</span>
                 </div>
             </div>
 

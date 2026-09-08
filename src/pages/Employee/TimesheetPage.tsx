@@ -9,8 +9,9 @@ import DailyEntriesTable from '../../components/employee/timesheet/DailyEntriesT
 import type { TimeEntryRow } from '../../components/employee/timesheet/DailyEntriesTable';
 import { WeeklySummaryCard, ProofPendingTimesheetCard, ValidationChecklist } from '../../components/employee/timesheet/TimesheetSidebar';
 import SubmitModal from '../../components/employee/timesheet/SubmitModal';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../hooks/useAuth';
 import { mockBackend } from '../../services/mockBackend';
+import type { TimeEntry, TaskCategory } from '../../types/schema';
 import { useLocation } from 'react-router-dom';
 import { format, startOfWeek, addDays, isSameDay, parseISO } from 'date-fns';
 
@@ -22,7 +23,8 @@ const TimesheetPage: React.FC = () => {
     const [selectedDate, setSelectedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
     const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
     const [isAddEntryModalOpen, setIsAddEntryModalOpen] = useState(false);
-    const [entries, setEntries] = useState<any[]>([]);
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
+    const [categories, setCategories] = useState<TaskCategory[]>([]);
 
     const location = useLocation();
 
@@ -31,12 +33,13 @@ const TimesheetPage: React.FC = () => {
         if (user) {
             const userEntries = mockBackend.getEntries(user.id);
             setEntries(userEntries);
+            setCategories(mockBackend.getTaskCategories());
         }
     }, [user]);
 
     // Handle incoming navigation state for "Manual Entry"
     useEffect(() => {
-        if (location.state && (location.state as any).openAddEntry) {
+        if (location.state?.openAddEntry) {
             // Check if we have an AddEntryModal, if not, just log or show alert for now
             // Ideally toggle a state: setIsAddEntryModalOpen(true);
             console.log("Auto-opening Add Entry Modal");
@@ -66,35 +69,48 @@ const TimesheetPage: React.FC = () => {
                 isToday: isSameDay(date, new Date())
             };
         });
-    }, [entries, selectedDate]); // Re-calc when entries or selected week changes
+    }, [entries, weekStart]); // Re-calc when entries or selected week changes
 
     // 4. Get Current Day Entries for Table
     const currentDayEntries: TimeEntryRow[] = useMemo(() => {
         const dayEntries = entries.filter(e => e.date === selectedDate);
+        const formatTime = (iso?: string) => {
+            if (!iso) return '--:--';
+            try {
+                return format(parseISO(iso), 'hh:mm a');
+            } catch {
+                return '--:--';
+            }
+        };
         return dayEntries.map(e => ({
             id: e.id,
-            startTime: '09:00 AM', // Mock start/end for now if not tracked
-            endTime: '05:00 PM',
+            startTime: formatTime(e.startTime),
+            endTime: formatTime(e.endTime),
             duration: `${Math.floor(e.durationMinutes / 60)}h ${e.durationMinutes % 60}m`,
             project: mockBackend.getProjectById(e.projectId)?.name || 'Unknown Project',
-            category: e.categoryId,
+            category: categories.find(c => c.id === e.categoryId)?.name || e.categoryId,
             notes: e.description,
             isBillable: e.isBillable,
             hasProof: e.proofUrl ? true : false,
             status: e.status
         }));
-    }, [entries, selectedDate]);
+    }, [entries, selectedDate, categories]);
 
     // 5. Logic
     const isLocked = status === 'SUBMITTED' || status === 'APPROVED' || status === 'LOCKED';
+    const weekDates = weekStats.map(d => d.date);
+    const totalWeekHours = weekStats.reduce((acc, curr) => acc + curr.totalHours, 0);
+    const billableWeekHours = weekStats.reduce((acc, curr) => acc + curr.billableHours, 0);
+    const weekMissingProof = entries.filter(e => weekDates.includes(e.date) && e.isBillable && !e.proofUrl).length;
 
     const getValidationErrors = () => {
-        // Simple validation: check if any billable entry on selected day is missing proof
-        // Real app would check whole week
-        return currentDayEntries
-            .filter(e => e.isBillable && !e.hasProof)
-            .map(e => `Proof required for ${e.project}`);
+        return entries
+            .filter(e => weekDates.includes(e.date) && e.isBillable && !e.proofUrl)
+            .map(e => `Proof required for ${mockBackend.getProjectById(e.projectId)?.name || e.projectId}`);
     };
+
+    const validationErrors = getValidationErrors();
+    const canSubmit = status === 'DRAFT' && totalWeekHours > 0 && validationErrors.length === 0;
 
     const handleSubmit = () => {
         setIsSubmitModalOpen(true);
@@ -103,7 +119,17 @@ const TimesheetPage: React.FC = () => {
     const confirmSubmit = () => {
         setStatus('SUBMITTED');
         setIsSubmitModalOpen(false);
-        // Here we would call mockBackend.submitTimesheet(weekId)
+        // Mark all draft entries for this week as submitted
+        if (user) {
+            const updated = mockBackend.getEntries(user.id).map(entry => {
+                if (weekDates.includes(entry.date) && entry.status === 'DRAFT') {
+                    return { ...entry, status: 'SUBMITTED' as const };
+                }
+                return entry;
+            });
+            localStorage.setItem('credence_entries_v1', JSON.stringify(updated));
+            setEntries(updated);
+        }
     };
 
     const handlePrevWeek = () => {
@@ -136,7 +162,7 @@ const TimesheetPage: React.FC = () => {
         <div className="max-w-7xl mx-auto p-8 animate-in fade-in duration-500 pb-24">
             <TimesheetHeader
                 weekRange={weekRangeLabel}
-                canSubmit={status === 'DRAFT' && weekStats.reduce((acc, curr) => acc + curr.totalHours, 0) > 0}
+                canSubmit={canSubmit}
                 onSubmit={handleSubmit}
                 onAddEntry={handleAddEntry}
                 onPrevWeek={handlePrevWeek}
@@ -183,10 +209,10 @@ const TimesheetPage: React.FC = () => {
                         <div className="p-0">
                             {currentDayEntries.length > 0 ? (
                                 <DailyEntriesTable
-                                    entries={currentDayEntries as any} // Cast to satisfy mismatched interface if any, ideally fix interface
+                                    entries={currentDayEntries}
                                     isLocked={isLocked}
                                     dateDisplay={new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
-                                    totalHours={entries.filter(e => e.date === selectedDate).reduce((acc, curr) => acc + curr.durationMinutes / 60, 0)}
+                                    totalHours={Number(entries.filter(e => e.date === selectedDate).reduce((acc, curr) => acc + curr.durationMinutes / 60, 0).toFixed(1))}
                                     // Todo: Implement these handlers
                                     onEdit={(id) => console.log('Edit', id)}
                                     onDelete={(id) => {
@@ -209,25 +235,26 @@ const TimesheetPage: React.FC = () => {
                 {/* Right: Sidebar Widgets (1 col) */}
                 <div className="space-y-6">
                     <WeeklySummaryCard
-                        totalHours={weekStats.reduce((acc, curr) => acc + curr.totalHours, 0)}
-                        billableHours={weekStats.reduce((acc, curr) => acc + curr.billableHours, 0)}
-                        expectedHours={40} // Mock expected
+                        totalHours={totalWeekHours}
+                        billableHours={billableWeekHours}
+                        expectedHours={40}
                     />
 
                     <ValidationChecklist
-                        errors={getValidationErrors()}
+                        errors={validationErrors}
                         warnings={[]}
                     />
 
                     <ProofPendingTimesheetCard
-                        missingCount={currentDayEntries.filter(e => e.isBillable && !e.hasProof).length}
+                        missingCount={weekMissingProof}
                     />
 
                     {!isLocked && (
                         <div className="pt-4">
                             <button
                                 onClick={handleSubmit}
-                                className="w-full py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 shadow-lg shadow-blue-200 transition-all flex items-center justify-center group"
+                                disabled={!canSubmit}
+                                className="w-full py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed shadow-lg shadow-blue-200 transition-all flex items-center justify-center group"
                             >
                                 <span>Submit Timesheet</span>
                                 <span className="ml-2 group-hover:translate-x-1 transition-transform">→</span>
@@ -245,8 +272,8 @@ const TimesheetPage: React.FC = () => {
                 onClose={() => setIsSubmitModalOpen(false)}
                 onConfirm={confirmSubmit}
                 weekRange={weekRangeLabel}
-                totalHours={weekStats.reduce((acc, curr) => acc + curr.totalHours, 0)}
-                validationErrors={getValidationErrors()}
+                totalHours={totalWeekHours}
+                validationErrors={validationErrors}
             />
 
             <AddEntryModal

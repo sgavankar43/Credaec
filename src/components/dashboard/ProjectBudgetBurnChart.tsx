@@ -2,8 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { mockBackend } from '../../services/mockBackend';
 
+interface BudgetBurnData {
+    name: string;
+    planned: number;
+    actual: number;
+}
+
 const ProjectBudgetBurnChart: React.FC = () => {
-    const [chartData, setChartData] = useState<any[]>([]);
+    const [chartData, setChartData] = useState<BudgetBurnData[]>([]);
 
     useEffect(() => {
         const loadData = () => {

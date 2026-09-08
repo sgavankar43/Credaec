@@ -1,23 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { Calendar as CalendarIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../hooks/useAuth';
 import { mockBackend } from '../../services/mockBackend';
+import type { TimeEntry } from '../../types/schema';
 import TimerBanner from '../../components/employee/dashboard/TimerBanner';
 import KPIStats from '../../components/employee/dashboard/KPIStats';
 import TimesheetSnapshot from '../../components/employee/dashboard/TimesheetSnapshot';
 import RecentEntries from '../../components/employee/dashboard/RecentEntries';
 import { ProofPendingCard, MyProjectsCard, NotificationsCard } from '../../components/employee/dashboard/RightSidebarComponents';
 
+interface ActiveTimer extends TimeEntry {
+    status: 'RUNNING' | 'PAUSED';
+    accumulatedSeconds?: number;
+    projectName?: string;
+    userName?: string;
+}
+
 const EmployeeDashboard: React.FC = () => {
     const { user } = useAuth();
     const navigate = useNavigate();
-    const [activeTimer, setActiveTimer] = useState<any>(null); // Using any or TimeEntry
+    const [activeTimer, setActiveTimer] = useState<ActiveTimer | null>(null);
 
     // Check for active timer
     useEffect(() => {
         if (user) {
-            const timer = mockBackend.getActiveTimer(user.id);
+            const timer = mockBackend.getActiveTimer(user.id) as ActiveTimer | null;
             setActiveTimer(timer);
         }
     }, [user]);

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import ReactDOM from 'react-dom';
 import { X, User, Settings, Mail, Shield, Smartphone, Globe, Moon, Bell, Sun } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../hooks/useTheme';
+import { useLanguage } from '../../hooks/useLanguage';
+import { useToast } from '../../hooks/useToast';
+import type { Language } from '../../context/LanguageContext';
 
 interface ProfileSettingsModalProps {
     isOpen: boolean;
@@ -15,6 +17,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
     const { user } = useAuth();
     const { isDarkMode, toggleTheme } = useTheme();
     const { language, setLanguage, t } = useLanguage();
+    const { success } = useToast();
     const [activeTab, setActiveTab] = useState<'PROFILE' | 'SETTINGS'>(initialTab);
 
     // Mock Settings State
@@ -157,7 +160,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
                                         </div>
                                         <select
                                             value={language}
-                                            onChange={(e) => setLanguage(e.target.value as any)}
+                                            onChange={(e) => setLanguage(e.target.value as Language)}
                                             className="block w-40 pl-3 pr-10 py-2 text-base border-gray-300 dark:border-slate-600 dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md"
                                         >
                                             <option>English (US)</option>
@@ -186,7 +189,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
                             className="ml-3 px-4 py-2 bg-blue-600 border border-transparent rounded-lg text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
                             onClick={() => {
                                 // Mock Save
-                                alert("Settings Saved!");
+                                success('Settings Saved!');
                                 onClose();
                             }}
                         >

@@ -69,7 +69,7 @@ const ApprovalKPICards: React.FC<ApprovalKPICardsProps> = ({ approvals, onStatus
                 return (
                     <div
                         key={card.title}
-                        onClick={() => onStatusFilter(isActive ? 'ALL' : card.statusKey as any)}
+                        onClick={() => onStatusFilter(isActive ? 'ALL' : card.statusKey as ApprovalRequest['status'])}
                         className={cn(
                             "p-4 bg-white rounded-xl shadow-sm border cursor-pointer transition-all hover:shadow-md",
                             isActive ? `ring-2 ring-offset-1 ${card.border.replace('border-', 'ring-')}` : "border-slate-100",

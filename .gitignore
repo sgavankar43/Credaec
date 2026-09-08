@@ -12,6 +12,15 @@ dist
 dist-ssr
 *.local
 
+# Local deployment files
+server.cjs
+start-timesheet.bat
+
+# Tooling outputs
+eslint-report.json
+eslint-summary.cjs
+.freebuff/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

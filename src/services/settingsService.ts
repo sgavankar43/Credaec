@@ -32,6 +32,15 @@ export interface BillingConfig {
     blockInvoicingForPending: boolean;
 }
 
+export interface ProjectClientConfig {
+    requireClientContact: boolean;
+    enableClientCategories: boolean;
+    defaultProjectStatus: 'ACTIVE' | 'PLANNING' | 'ON_HOLD';
+    defaultBudgetType: 'HOURS' | 'FEES' | 'NONE';
+    allowMultiProjectAssignment: boolean;
+    requireProjectManager: boolean;
+}
+
 export interface PayrollConfig {
     defaultRateType: 'HOURLY' | 'MONTHLY';
     payrollCycle: 'MONTHLY' | 'BI_WEEKLY';
@@ -50,6 +59,7 @@ export interface AppSettings {
     company: CompanyConfig;
     timesheet: TimesheetConfig;
     billing: BillingConfig;
+    projects: ProjectClientConfig;
     payroll: PayrollConfig;
     security: SecurityConfig;
     notifications: {
@@ -87,6 +97,14 @@ const DEFAULT_SETTINGS: AppSettings = {
         defaultTaxPercentage: 0,
         invoiceNotesTemplate: 'Thank you for your business.',
         blockInvoicingForPending: true
+    },
+    projects: {
+        requireClientContact: true,
+        enableClientCategories: false,
+        defaultProjectStatus: 'ACTIVE',
+        defaultBudgetType: 'HOURS',
+        allowMultiProjectAssignment: true,
+        requireProjectManager: false
     },
     payroll: {
         defaultRateType: 'HOURLY',

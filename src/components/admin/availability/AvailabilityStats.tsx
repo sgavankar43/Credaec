@@ -1,21 +1,24 @@
 import React from 'react';
 import { Users, Calendar, Clock, Palmtree } from 'lucide-react';
 import type { AvailabilityEvent } from '../../../types/schema';
-import { isSameDay, parseISO, isWithinInterval, addDays } from 'date-fns';
+import { format, parseISO, isWithinInterval, addDays } from 'date-fns';
 
 interface AvailabilityStatsProps {
     events: AvailabilityEvent[];
+    totalEmployees?: number;
 }
 
-const AvailabilityStats: React.FC<AvailabilityStatsProps> = ({ events }) => {
+const AvailabilityStats: React.FC<AvailabilityStatsProps> = ({ events, totalEmployees }) => {
 
     const today = new Date();
+    const todayStr = format(today, 'yyyy-MM-dd');
     const next30Days = { start: today, end: addDays(today, 30) };
 
-    // 1. Employees on Leave Today
+    // 1. Employees on Leave Today (leave spans today: startDate <= today <= endDate)
     const employeesOnLeaveToday = events.filter(e =>
         e.type === 'LEAVE' &&
-        isSameDay(today, parseISO(e.startDate)) // Simplified: assumes single day or checks start. Ideally use isWithinInterval
+        e.startDate <= todayStr &&
+        todayStr <= e.endDate
     ).length;
 
     // 2. Upcoming Holidays (Next 30 Days)
@@ -29,6 +32,10 @@ const AvailabilityStats: React.FC<AvailabilityStatsProps> = ({ events }) => {
         e.type === 'LEAVE' &&
         isWithinInterval(parseISO(e.startDate), next30Days)
     ).length;
+
+    const availability = totalEmployees && totalEmployees > 0
+        ? Math.round(((totalEmployees - employeesOnLeaveToday) / totalEmployees) * 100)
+        : 100;
 
     return (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -80,7 +87,7 @@ const AvailabilityStats: React.FC<AvailabilityStatsProps> = ({ events }) => {
                     </div>
                 </div>
                 <div>
-                    <span className="text-2xl font-bold text-slate-900">92%</span>
+                    <span className="text-2xl font-bold text-slate-900">{availability}%</span>
                     <p className="text-xs text-slate-500 mt-1">Working capacity this week</p>
                 </div>
             </div>

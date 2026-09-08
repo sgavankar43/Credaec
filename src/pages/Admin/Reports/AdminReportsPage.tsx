@@ -1,48 +1,55 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import ReportsLayout from '../../../components/admin/reports/ReportsLayout';
 import EmployeeProductivityReport from '../../../components/admin/reports/tabs/EmployeeProductivityReport';
 import ProjectPerformanceReport from '../../../components/admin/reports/tabs/ProjectPerformanceReport';
 import ClientSummaryReport from '../../../components/admin/reports/tabs/ClientSummaryReport';
 import CategoryBreakdownReport from '../../../components/admin/reports/tabs/CategoryBreakdownReport';
 import TimesheetApprovalReport from '../../../components/admin/reports/tabs/TimesheetApprovalReport';
-
-
-export type ReportTabId = 'productivity' | 'projects' | 'clients' | 'categories' | 'approvals';
+import {
+    buildReportDataset,
+    buildReportCsv,
+    downloadCsv,
+    DEFAULT_REPORT_FILTERS,
+} from '../../../services/reportData';
+import type { ReportTabId, ReportsFilters } from '../../../services/reportData';
+import { useToast } from '../../../hooks/useToast';
 
 const AdminReportsPage: React.FC = () => {
     const [activeTab, setActiveTab] = useState<ReportTabId>('productivity');
-    const [filters, setFilters] = useState<any>({
-        dateRange: 'this-month', // 'today', 'this-week', 'this-month', 'custom'
-        startDate: '',
-        endDate: '',
-        clients: [],
-        projects: [],
-        employees: [],
-        categories: [],
-        status: 'all',
-    });
+    const [filters, setFilters] = useState<ReportsFilters>(DEFAULT_REPORT_FILTERS);
+    const [dataVersion, setDataVersion] = useState(0);
+    const { success, info } = useToast();
 
-    // Handle filter updates from the global panel
-    const handleFilterChange = (newFilters: any) => {
-        setFilters(newFilters);
-        // In a real app, this would trigger a data refetch or refine the data passed to tabs
-        console.log('Filters applied:', newFilters);
+    const dataset = useMemo(
+        () => buildReportDataset(filters),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [filters, dataVersion]
+    );
+
+    const refreshData = () => {
+        setDataVersion(v => v + 1);
+        info('Report data refreshed.');
+    };
+
+    const handleExport = () => {
+        const { filename, csv } = buildReportCsv(activeTab, dataset);
+        downloadCsv(filename, csv);
+        success(`Exported ${filename}.`);
     };
 
     const renderActiveTab = () => {
         switch (activeTab) {
-            case 'productivity':
-                return <EmployeeProductivityReport filters={filters} />;
             case 'projects':
-                return <ProjectPerformanceReport filters={filters} />;
+                return <ProjectPerformanceReport dataset={dataset} />;
             case 'clients':
-                return <ClientSummaryReport filters={filters} />;
+                return <ClientSummaryReport dataset={dataset} />;
             case 'categories':
-                return <CategoryBreakdownReport filters={filters} />;
+                return <CategoryBreakdownReport dataset={dataset} />;
             case 'approvals':
-                return <TimesheetApprovalReport />;
+                return <TimesheetApprovalReport dataset={dataset} onDataChange={() => setDataVersion(v => v + 1)} />;
+            case 'productivity':
             default:
-                return <EmployeeProductivityReport filters={filters} />;
+                return <EmployeeProductivityReport dataset={dataset} />;
         }
     };
 
@@ -51,7 +58,10 @@ const AdminReportsPage: React.FC = () => {
             activeTab={activeTab}
             onTabChange={setActiveTab}
             filters={filters}
-            onFilterChange={handleFilterChange}
+            onFilterChange={setFilters}
+            dataset={dataset}
+            onRefresh={refreshData}
+            onExport={handleExport}
         >
             {renderActiveTab()}
         </ReportsLayout>

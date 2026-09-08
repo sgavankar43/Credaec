@@ -8,7 +8,7 @@ import ProofComplianceCard from '../../components/employee/reports/ProofComplian
 import ReportsTable from '../../components/employee/reports/ReportsTable';
 import { mockBackend } from '../../services/mockBackend';
 import type { TimeEntry, Project } from '../../types/schema';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../hooks/useAuth';
 import { format, startOfMonth, endOfMonth, parseISO, isWithinInterval, startOfDay, endOfDay } from 'date-fns';
 
 const MyReportsPage: React.FC = () => {
@@ -27,6 +27,7 @@ const MyReportsPage: React.FC = () => {
     // Data State
     const [allEntries, setAllEntries] = useState<TimeEntry[]>([]);
     const [projects, setProjects] = useState<Project[]>([]);
+    const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
     const [loading, setLoading] = useState(true);
 
     // Fetch Data
@@ -38,10 +39,10 @@ const MyReportsPage: React.FC = () => {
             }
             const projs = mockBackend.getProjects();
             setProjects(projs);
+            setCategories(mockBackend.getTaskCategories());
             setLoading(false);
         };
         fetchData();
-        // Poll for updates if needed, or just fetch once
     }, [user]);
 
     // Derived/Filtered Data
@@ -61,16 +62,13 @@ const MyReportsPage: React.FC = () => {
             // Status
             if (selectedStatus !== 'ALL' && entry.status !== selectedStatus) return false;
 
-            // Billable (Lookup project to get client)
-            const project = projects.find(p => p.id === entry.projectId);
-            const isBillable = project ? project.clientName !== 'Credence Internal' : true; // Default to billable if not found
-
-            if (selectedBillable === 'BILLABLE' && !isBillable) return false;
-            if (selectedBillable === 'NON_BILLABLE' && isBillable) return false;
+            // Billable filter uses the entry's own flag
+            if (selectedBillable === 'BILLABLE' && !entry.isBillable) return false;
+            if (selectedBillable === 'NON_BILLABLE' && entry.isBillable) return false;
 
             return true;
         });
-    }, [allEntries, projects, startDate, endDate, selectedProject, selectedStatus, selectedBillable]);
+    }, [allEntries, startDate, endDate, selectedProject, selectedStatus, selectedBillable]);
 
     // Calculate Statistics
     const stats = useMemo(() => {
@@ -81,10 +79,7 @@ const MyReportsPage: React.FC = () => {
         filteredEntries.forEach(e => {
             totalSeconds += e.durationMinutes * 60;
 
-            const project = projects.find(p => p.id === e.projectId);
-            const isBillable = project ? project.clientName !== 'Credence Internal' : true;
-
-            if (isBillable) billableSeconds += e.durationMinutes * 60;
+            if (e.isBillable) billableSeconds += e.durationMinutes * 60;
             else nonBillableSeconds += e.durationMinutes * 60;
         });
 
@@ -100,20 +95,21 @@ const MyReportsPage: React.FC = () => {
             billablePercentage,
             productivity: 94 // Mock for now
         };
-    }, [filteredEntries, projects]);
+    }, [filteredEntries]);
 
     // Enrich entries for ReportsTable
     const enrichedEntries = useMemo(() => {
         return filteredEntries.map(entry => {
             const project = projects.find(p => p.id === entry.projectId);
+            const category = categories.find(c => c.id === entry.categoryId);
             return {
                 ...entry,
                 projectName: project?.name || 'Unknown Project',
-                taskCategory: entry.categoryId,
+                taskCategory: category?.name || entry.categoryId,
                 durationSeconds: entry.durationMinutes * 60
             };
         });
-    }, [filteredEntries, projects]);
+    }, [filteredEntries, projects, categories]);
 
     // Chart Data Preparation
     const trendData = useMemo(() => {
@@ -144,15 +140,15 @@ const MyReportsPage: React.FC = () => {
     };
 
     // Error Boundary (Inline) - Keeping existing
-    class ErrorBoundary extends React.Component<{ name: string, children: React.ReactNode }, { hasError: boolean, error: Error | null }> {
-        constructor(props: any) {
+    class ErrorBoundary extends React.Component<{ name: string; children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
+        constructor(props: { name: string; children: React.ReactNode }) {
             super(props);
             this.state = { hasError: false, error: null };
         }
         static getDerivedStateFromError(error: Error) {
             return { hasError: true, error };
         }
-        componentDidCatch(error: Error, errorInfo: any) {
+        componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
             console.error(`Error in ${this.props.name}:`, error, errorInfo);
         }
         render() {

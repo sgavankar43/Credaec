@@ -1,20 +1,26 @@
 import React from 'react';
-import { Eye, Edit3, MoreVertical, Download, CheckCircle, PauseCircle } from 'lucide-react';
+import { Edit3, MoreVertical, Download, CheckCircle, PauseCircle, Lock } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import type { PayrollRecord } from '../../../services/mockBackend';
 
 interface PayrollSummaryTabProps {
     data: PayrollRecord[];
     selectedIds: string[];
+    isLocked: boolean;
     onSelectionChange: (ids: string[]) => void;
-    onViewQuery: (id: string) => void;
+    onStatusChange: (recordId: string, status: PayrollRecord['status']) => void;
+    onEditAdjustments: (record: PayrollRecord) => void;
+    onDownloadSlip: (record: PayrollRecord) => void;
 }
 
 const PayrollSummaryTab: React.FC<PayrollSummaryTabProps> = ({
     data,
     selectedIds,
+    isLocked,
     onSelectionChange,
-    onViewQuery
+    onStatusChange,
+    onEditAdjustments,
+    onDownloadSlip
 }) => {
 
     const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -133,37 +139,49 @@ const PayrollSummaryTab: React.FC<PayrollSummaryTabProps> = ({
                                 </td>
                                 <td className="px-4 py-4 text-center">
                                     <div className="flex items-center justify-center space-x-1">
-                                        <button
-                                            onClick={() => onViewQuery(item.id)}
-                                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
-                                            title="View Details"
-                                        >
-                                            <Eye className="h-4 w-4" />
-                                        </button>
-                                        {/* Actions for drafted/approved items */}
-                                        {item.status !== 'PAID' && (
+                                        {isLocked && item.status !== 'PAID' && (
+                                            <span className="inline-flex items-center text-slate-300 p-1.5" title="Payroll period is locked">
+                                                <Lock className="h-4 w-4" />
+                                            </span>
+                                        )}
+                                        {!isLocked && item.status !== 'PAID' && (
                                             <>
-                                                <button className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded" title="Edit Adjustments">
+                                                <button
+                                                    onClick={() => onEditAdjustments(item)}
+                                                    className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                                                    title="Edit Adjustments"
+                                                >
                                                     <Edit3 className="h-4 w-4" />
                                                 </button>
                                                 <div className="relative group">
-                                                    <button className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded">
+                                                    <button className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded" title="More Actions">
                                                         <MoreVertical className="h-4 w-4" />
                                                     </button>
-                                                    {/* Quick Actions Dropdown (Mock-up) */}
                                                     <div className="absolute right-0 top-full mt-1 w-32 bg-white border border-slate-100 shadow-lg rounded-lg hidden group-hover:block z-10 p-1">
-                                                        <button className="w-full text-left px-3 py-1.5 text-xs text-emerald-600 hover:bg-emerald-50 rounded flex items-center">
+                                                        <button
+                                                            onClick={() => onStatusChange(item.id, 'PAID')}
+                                                            className="w-full text-left px-3 py-1.5 text-xs text-emerald-600 hover:bg-emerald-50 rounded flex items-center"
+                                                        >
                                                             <CheckCircle className="h-3 w-3 mr-2" /> Mark Paid
                                                         </button>
-                                                        <button className="w-full text-left px-3 py-1.5 text-xs text-amber-600 hover:bg-amber-50 rounded flex items-center">
-                                                            <PauseCircle className="h-3 w-3 mr-2" /> Hold
-                                                        </button>
+                                                        {item.status !== 'HOLD' && (
+                                                            <button
+                                                                onClick={() => onStatusChange(item.id, 'HOLD')}
+                                                                className="w-full text-left px-3 py-1.5 text-xs text-amber-600 hover:bg-amber-50 rounded flex items-center"
+                                                            >
+                                                                <PauseCircle className="h-3 w-3 mr-2" /> Hold
+                                                            </button>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </>
                                         )}
                                         {item.status === 'PAID' && (
-                                            <button className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded" title="Download Slip">
+                                            <button
+                                                onClick={() => onDownloadSlip(item)}
+                                                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded"
+                                                title="Download Slip"
+                                            >
                                                 <Download className="h-4 w-4" />
                                             </button>
                                         )}

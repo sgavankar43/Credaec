@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, Mail, UserCircle, ShieldCheck, ArrowRight } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../hooks/useToast';
 
 // Mock Microsoft Icon
 const MicrosoftIcon = () => (
@@ -15,6 +16,7 @@ const MicrosoftIcon = () => (
 
 const LoginPage: React.FC = () => {
     const navigate = useNavigate();
+    const { error, info } = useToast();
     const { login, user } = useAuth();
 
     // Local form state
@@ -27,7 +29,7 @@ const LoginPage: React.FC = () => {
     // Determine redirect path
     useEffect(() => {
         if (user) {
-            if (user.role === 'ADMIN') navigate('/dashboard');
+            if (user.role === 'ADMIN') navigate('/admin/dashboard');
             else navigate('/employee/dashboard');
         }
     }, [user, navigate]);
@@ -51,14 +53,14 @@ const LoginPage: React.FC = () => {
         try {
             await login(email, role);
             // Navigation handled by useEffect
-        } catch (error) {
-            alert('Login failed: Invalid credentials or role. Please check your email and role selection.');
+        } catch {
+            error('Login failed: Invalid credentials or role. Please check your email and role selection.');
             setLoading(false);
         }
     };
 
     const handleMicrosoftLogin = () => {
-        alert("Microsoft Logic not implemented yet. Please use Standard Login.");
+        info('Microsoft Logic not implemented yet. Please use Standard Login.');
     };
 
     return (

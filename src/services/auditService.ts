@@ -65,6 +65,28 @@ export interface AuditStats {
     settingsChanges: number;
 }
 
+export type AuditDateRange = 'ALL' | '7D' | '30D' | 'MONTH' | 'CUSTOM';
+
+export interface AuditFilters {
+    dateRange: AuditDateRange;
+    dateFrom: string;
+    dateTo: string;
+    module: '' | AuditModule;
+    action: '' | AuditAction;
+    performedBy: string;
+    search: string;
+}
+
+export const EMPTY_AUDIT_FILTERS: AuditFilters = {
+    dateRange: 'ALL',
+    dateFrom: '',
+    dateTo: '',
+    module: '',
+    action: '',
+    performedBy: '',
+    search: ''
+};
+
 // --- Mock Data Generator ---
 
 const LOGS: AuditLog[] = [
@@ -146,8 +168,9 @@ const LOGS: AuditLog[] = [
 ];
 
 export const auditService = {
-    getLogs: (_filters?: any): AuditLog[] => {
+    getLogs: (_filters?: Record<string, unknown>): AuditLog[] => {
         // Just return all for now, filter logic handled in UI for mock simplicity
+        void _filters;
         return LOGS;
     },
 

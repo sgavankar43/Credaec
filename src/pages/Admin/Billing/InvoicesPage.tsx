@@ -5,12 +5,16 @@ import InvoiceKPICards from '../../../components/admin/billing/InvoiceKPICards';
 import InvoiceFilters, { type InvoiceFilterState } from '../../../components/admin/billing/InvoiceFilters';
 import InvoicesTable from '../../../components/admin/billing/InvoicesTable';
 import { mockBackend, type Invoice } from '../../../services/mockBackend';
+import { useToast } from '../../../hooks/useToast';
+import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 
 const InvoicesPage: React.FC = () => {
     const navigate = useNavigate();
+    const { success } = useToast();
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [filteredInvoices, setFilteredInvoices] = useState<Invoice[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [invoiceToDelete, setInvoiceToDelete] = useState<Invoice | null>(null);
 
     // Filter State
     const [filters, setFilters] = useState<InvoiceFilterState>({
@@ -91,7 +95,8 @@ const InvoicesPage: React.FC = () => {
         mockBackend.updateInvoiceStatus(id, 'SENT');
         const updated = mockBackend.getInvoices();
         setInvoices(updated);
-        // Toast notification
+        const sent = updated.find(i => i.id === id);
+        success(`Invoice ${sent?.invoiceNo || id} marked as sent.`);
     };
 
     const handleMarkPayment = (id: string) => {
@@ -99,8 +104,18 @@ const InvoicesPage: React.FC = () => {
         navigate(`/admin/billing/invoices/${id}?tab=payments`);
     };
 
-    const handleDeleteInvoice = () => {
-        // Logic to delete using mockBackend (not implemented in mockBackend yet, assuming just frontend remove for demo)
+    const handleDeleteInvoice = (id: string) => {
+        const invoice = invoices.find(i => i.id === id);
+        if (invoice) setInvoiceToDelete(invoice);
+    };
+
+    const confirmDeleteInvoice = () => {
+        if (!invoiceToDelete) return;
+        mockBackend.deleteInvoice(invoiceToDelete.id);
+        setInvoices(mockBackend.getInvoices());
+        setSelectedIds(prev => prev.filter(id => id !== invoiceToDelete.id));
+        success(`Invoice ${invoiceToDelete.invoiceNo} deleted.`);
+        setInvoiceToDelete(null);
     };
 
     return (
@@ -149,6 +164,16 @@ const InvoicesPage: React.FC = () => {
                 onSend={handleSendInvoice}
                 onMarkPayment={handleMarkPayment}
                 onDelete={handleDeleteInvoice}
+            />
+
+            <ConfirmDialog
+                isOpen={!!invoiceToDelete}
+                title="Delete Invoice"
+                message={<>Are you sure you want to delete invoice <strong>{invoiceToDelete?.invoiceNo}</strong>? This action cannot be undone.</>}
+                confirmLabel="Delete"
+                confirmVariant="danger"
+                onConfirm={confirmDeleteInvoice}
+                onCancel={() => setInvoiceToDelete(null)}
             />
         </div>
     );

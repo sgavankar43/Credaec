@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import { Plus, Search, Check, X, Tag, DollarSign, FileText, AlertCircle, Trash2 } from 'lucide-react';
 import { mockBackend } from '../../services/mockBackend';
+import { useToast } from '../../hooks/useToast';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import type { TaskCategory } from '../../types/schema';
 
 const TaskListPage: React.FC = () => {
+    const { success } = useToast();
     const [categories, setCategories] = useState<TaskCategory[]>(mockBackend.getTaskCategories());
     const [searchTerm, setSearchTerm] = useState('');
     const [showAddModal, setShowAddModal] = useState(false);
+    const [categoryToDelete, setCategoryToDelete] = useState<TaskCategory | null>(null);
 
     // Add Form State
     const [newCategory, setNewCategory] = useState<Partial<TaskCategory>>({
@@ -26,20 +30,26 @@ const TaskListPage: React.FC = () => {
             isNotesRequired: newCategory.isNotesRequired || false,
             defaultRate: newCategory.defaultRate,
             restrictedToProjects: []
-        } as any); // Type assertion needed if schema doesn't exactly match Omit defaults
+        });
 
         // Refresh from source to be sure
         setCategories(mockBackend.getTaskCategories());
         setShowAddModal(false);
         setNewCategory({ name: '', isBillable: true, isProofRequired: false, isNotesRequired: false });
+        success(`Category "${newCategory.name}" created successfully.`);
     };
 
-    const handleDelete = (id: string) => {
-        if (confirm('Are you sure you want to delete this category? (This is a mock action)')) {
-            // Mock backend doesn't implement delete yet, but let's update local state
-            setCategories(categories.filter(c => c.id !== id));
-        }
-    }
+    const handleDelete = (category: TaskCategory) => {
+        setCategoryToDelete(category);
+    };
+
+    const confirmDelete = () => {
+        if (!categoryToDelete) return;
+        mockBackend.deleteTaskCategory(categoryToDelete.id);
+        setCategories(categories.filter(c => c.id !== categoryToDelete.id));
+        setCategoryToDelete(null);
+        success(`Category "${categoryToDelete.name}" removed.`);
+    };
 
     return (
         <div className="space-y-6 animate-in fade-in duration-500">
@@ -81,7 +91,7 @@ const TaskListPage: React.FC = () => {
                             <div className="p-3 bg-slate-50 rounded-lg text-slate-600">
                                 <Tag className="h-6 w-6" />
                             </div>
-                            <button onClick={() => handleDelete(category.id)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100">
+                            <button onClick={() => handleDelete(category)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100">
                                 <Trash2 className="h-4 w-4" />
                             </button>
                         </div>
@@ -129,6 +139,17 @@ const TaskListPage: React.FC = () => {
                     <span className="font-medium text-slate-600 group-hover:text-blue-700">Create New Category</span>
                 </button>
             </div>
+
+            {/* Delete Confirmation */}
+            <ConfirmDialog
+                isOpen={!!categoryToDelete}
+                title="Delete Category"
+                message={<>Are you sure you want to delete <strong>{categoryToDelete?.name}</strong>? This action cannot be undone.</>}
+                confirmLabel="Delete"
+                confirmVariant="danger"
+                onConfirm={confirmDelete}
+                onCancel={() => setCategoryToDelete(null)}
+            />
 
             {/* Simple Modal */}
             {showAddModal && (

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Search, SlidersHorizontal, Calendar, X } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
 import type { Client } from '../../../types/schema';
+import { resolveDateRange } from '../../../utils/dateRange';
 
 interface TimesheetFiltersProps {
     dateRange: string;
@@ -15,6 +16,8 @@ interface TimesheetFiltersProps {
     onClientChange: (id: string) => void;
     statusFilter: string;
     onStatusChange: (status: string) => void;
+    proofFilter: string;
+    onProofFilterChange: (filter: string) => void;
 }
 
 const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
@@ -27,7 +30,9 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
     clientId,
     onClientChange,
     statusFilter,
-    onStatusChange
+    onStatusChange,
+    proofFilter,
+    onProofFilterChange
 }) => {
     const [clients, setClients] = useState<Client[]>([]);
     const [proofMissingCount, setProofMissingCount] = useState(0);
@@ -51,6 +56,7 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
         onProjectChange('all');
         onClientChange('all');
         onStatusChange('all');
+        onProofFilterChange('all');
     };
 
     return (
@@ -68,11 +74,10 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
                             onChange={(e) => onDateRangeChange(e.target.value)}
                             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all appearance-none"
                         >
-                            <option value="this_week">This Week (Jan 13 - Jan 19)</option>
-                            <option value="last_week">Last Week (Jan 06 - Jan 12)</option>
-                            <option value="this_month">This Month (Jan 2026)</option>
-                            <option value="last_month">Last Month (Dec 2025)</option>
-                            <option value="custom">Custom Range</option>
+                            <option value="this_week">This Week ({resolveDateRange('this_week').label})</option>
+                            <option value="last_week">Last Week ({resolveDateRange('last_week').label})</option>
+                            <option value="this_month">This Month ({resolveDateRange('this_month').label})</option>
+                            <option value="last_month">Last Month ({resolveDateRange('last_month').label})</option>
                         </select>
                     </div>
                 </div>
@@ -133,7 +138,7 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
                 </span>
 
                 {/* Status Chips */}
-                {['DRAFT', 'SUBMITTED', 'APPROVED'].map(status => (
+                {['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'LOCKED'].map(status => (
                     <button
                         key={status}
                         onClick={() => onStatusChange(statusFilter === status ? 'all' : status)}
@@ -142,13 +147,13 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
                             : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
                             }`}
                     >
-                        {status === 'DRAFT' ? 'Draft' : status === 'SUBMITTED' ? 'Submitted' : 'Approved'}
+                        {status.charAt(0) + status.slice(1).toLowerCase()}
                     </button>
                 ))}
 
                 <button
-                    onClick={() => onStatusChange(statusFilter === 'PENDING' ? 'all' : 'PENDING')}
-                    className={`px-3 py-1 rounded-full text-xs font-medium border ${statusFilter === 'PENDING'
+                    onClick={() => onStatusChange(statusFilter === 'SUBMITTED' ? 'all' : 'SUBMITTED')}
+                    className={`px-3 py-1 rounded-full text-xs font-medium border ${statusFilter === 'SUBMITTED'
                         ? 'bg-blue-100 text-blue-700 border-blue-300'
                         : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
                         }`}
@@ -159,10 +164,22 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
                 <div className="h-4 w-px bg-slate-200 mx-2"></div>
 
                 {/* Proof Chips */}
-                <button className="px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-600 hover:bg-slate-200 transition-colors border border-slate-200">
+                <button
+                    onClick={() => onProofFilterChange(proofFilter === 'required' ? 'all' : 'required')}
+                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors border ${proofFilter === 'required'
+                        ? 'bg-blue-100 text-blue-700 border-blue-300'
+                        : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
+                        }`}
+                >
                     Proof Required
                 </button>
-                <button className="px-3 py-1 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors flex items-center gap-1">
+                <button
+                    onClick={() => onProofFilterChange(proofFilter === 'missing' ? 'all' : 'missing')}
+                    className={`px-3 py-1 rounded-full text-xs font-medium border ${proofFilter === 'missing'
+                        ? 'bg-rose-100 text-rose-700 border-rose-300'
+                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                        } flex items-center gap-1`}
+                >
                     Proof Missing
                     {proofMissingCount > 0 && (
                         <span className="bg-rose-200 text-rose-800 text-[10px] w-4 h-4 rounded-full inline-flex items-center justify-center">

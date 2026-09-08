@@ -1,18 +1,19 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import type { AvailabilityEvent } from '../../../types/schema';
 
 interface AddHolidayModalProps {
     isOpen: boolean;
     onClose: () => void;
-    onSave: (data: any) => void;
+    onSave: (data: Omit<AvailabilityEvent, 'id' | 'createdAt'>) => void;
+    initialEvent?: AvailabilityEvent | null;
 }
 
-const AddHolidayModal: React.FC<AddHolidayModalProps> = ({ isOpen, onClose, onSave }) => {
-    const [name, setName] = useState('');
-    const [date, setDate] = useState('');
-    const [type, setType] = useState('NATIONAL');
-    const [repeat, setRepeat] = useState(false);
-    const [notes, setNotes] = useState('');
+const AddHolidayModal: React.FC<AddHolidayModalProps> = ({ isOpen, onClose, onSave, initialEvent }) => {
+    const [name, setName] = useState(initialEvent?.title || '');
+    const [date, setDate] = useState(initialEvent?.startDate || '');
+    const [type, setType] = useState<AvailabilityEvent['subType']>(initialEvent?.subType || 'NATIONAL');
+    const [notes, setNotes] = useState(initialEvent?.notes || '');
 
     if (!isOpen) return null;
 
@@ -26,9 +27,13 @@ const AddHolidayModal: React.FC<AddHolidayModalProps> = ({ isOpen, onClose, onSa
             subType: type,
             notes: notes
         });
-        // Reset and close
+        handleClose();
+    };
+
+    const handleClose = () => {
         setName('');
         setDate('');
+        setType('NATIONAL');
         setNotes('');
         onClose();
     };
@@ -37,8 +42,8 @@ const AddHolidayModal: React.FC<AddHolidayModalProps> = ({ isOpen, onClose, onSa
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
             <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
                 <div className="flex justify-between items-center p-4 border-b border-slate-100 bg-slate-50/50">
-                    <h3 className="font-semibold text-slate-900">Add New Holiday</h3>
-                    <button onClick={onClose} className="p-1 hover:bg-slate-200/50 rounded-lg transition-colors">
+                    <h3 className="font-semibold text-slate-900">{initialEvent ? 'Edit Holiday' : 'Add New Holiday'}</h3>
+                    <button onClick={handleClose} className="p-1 hover:bg-slate-200/50 rounded-lg transition-colors">
                         <X className="h-5 w-5 text-slate-500" />
                     </button>
                 </div>
@@ -72,24 +77,13 @@ const AddHolidayModal: React.FC<AddHolidayModalProps> = ({ isOpen, onClose, onSa
                             <select
                                 className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                                 value={type}
-                                onChange={(e) => setType(e.target.value)}
+                                onChange={(e) => setType(e.target.value as AvailabilityEvent['subType'])}
                             >
                                 <option value="NATIONAL">National Holiday</option>
                                 <option value="COMPANY">Company Holiday</option>
-                                <option value="OPTIONAL">Optional/Regional</option>
+                                <option value="OTHER">Optional/Regional</option>
                             </select>
                         </div>
-                    </div>
-
-                    <div className="flex items-center space-x-2">
-                        <input
-                            type="checkbox"
-                            id="repeat"
-                            className="w-4 h-4 text-blue-600 border-slate-300 rounded focus:ring-blue-500"
-                            checked={repeat}
-                            onChange={(e) => setRepeat(e.target.checked)}
-                        />
-                        <label htmlFor="repeat" className="text-sm text-slate-600">Repeat Annually</label>
                     </div>
 
                     <div>
@@ -105,7 +99,7 @@ const AddHolidayModal: React.FC<AddHolidayModalProps> = ({ isOpen, onClose, onSa
                     <div className="flex justify-end space-x-3 pt-2">
                         <button
                             type="button"
-                            onClick={onClose}
+                            onClick={handleClose}
                             className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
                         >
                             Cancel
@@ -114,7 +108,7 @@ const AddHolidayModal: React.FC<AddHolidayModalProps> = ({ isOpen, onClose, onSa
                             type="submit"
                             className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700"
                         >
-                            Save Holiday
+                            {initialEvent ? 'Update Holiday' : 'Save Holiday'}
                         </button>
                     </div>
                 </form>

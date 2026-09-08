@@ -107,7 +107,7 @@ const InvoiceKPICards: React.FC<InvoiceKPICardsProps> = ({ invoices, onFilterSta
                     return (
                         <div
                             key={card.title}
-                            onClick={() => onFilterStatus(isActive ? 'ALL' : card.status as any)}
+                            onClick={() => onFilterStatus(isActive ? 'ALL' : card.status as Invoice['status'])}
                             className={cn(
                                 "p-4 bg-white rounded-xl shadow-sm border cursor-pointer transition-all hover:shadow-md",
                                 isActive ? "ring-2 ring-blue-500 border-blue-500" : "border-slate-100"

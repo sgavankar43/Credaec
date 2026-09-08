@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Bell, ChevronDown, Info, LogOut, Settings } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import ProfileSettingsModal from './ProfileSettingsModal';
-import { useLanguage } from '../../context/LanguageContext';
+import { useLanguage } from '../../hooks/useLanguage';
 import GlobalSearch from './GlobalSearch';
 
 const Header: React.FC = () => {

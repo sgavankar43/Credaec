@@ -1,56 +1,91 @@
 import React, { useState } from 'react';
-import {
-    CheckCircle2, XCircle, AlertCircle, Clock, Check, X, Bell
-} from 'lucide-react';
+import { Check, X, Bell, Inbox } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import KPICard from '../../../dashboard/KPICard';
-
-const mockApprovalData = [
-    { id: 1, employee: 'Alice Johnson', week: 'Jan 8 - Jan 14', submittedOn: 'Jan 15', hours: 40, status: 'Approved', approvedBy: 'John Doe', remarks: '-' },
-    { id: 2, employee: 'Bob Smith', week: 'Jan 8 - Jan 14', submittedOn: 'Jan 15', hours: 38, status: 'Pending', approvedBy: '-', remarks: 'Missing proof for OT' },
-    { id: 3, employee: 'Charlie Brown', week: 'Jan 8 - Jan 14', submittedOn: 'Jan 16', hours: 42, status: 'Pending', approvedBy: '-', remarks: '-' },
-    { id: 4, employee: 'Diana Prince', week: 'Jan 1 - Jan 7', submittedOn: 'Jan 8', hours: 35, status: 'Rejected', approvedBy: 'John Doe', remarks: 'Client mismatch' },
-    { id: 5, employee: 'Ethan Hunt', week: 'Jan 8 - Jan 14', submittedOn: '-', hours: 0, status: 'Overdue', approvedBy: '-', remarks: 'Not submitted yet' },
-];
+import { mockBackend } from '../../../../services/mockBackend';
+import type { ReportDataset, EntryGroupStatus } from '../../../../services/reportData';
+import { useToast } from '../../../../hooks/useToast';
 
 interface TimesheetApprovalReportProps {
-    dateRange?: { from: Date; to: Date } | null;
-    data?: typeof mockApprovalData;
+    dataset: ReportDataset;
+    onDataChange: () => void;
 }
 
-const TimesheetApprovalReport: React.FC<TimesheetApprovalReportProps> = ({ dateRange: _dateRange, data: _data }) => {
-    // Default to mock data if not provided
-    const data = _data || mockApprovalData;
-    const [selectedIds, setSelectedIds] = useState<number[]>([]);
+type StatusFilter = 'all' | 'submitted' | 'rejected' | 'draft';
 
-    const toggleSelection = (id: number) => {
+const STATUS_STYLES: Record<EntryGroupStatus, { label: string; className: string }> = {
+    APPROVED: { label: 'Approved', className: 'bg-emerald-50 text-emerald-700' },
+    LOCKED: { label: 'Locked', className: 'bg-slate-100 text-slate-600' },
+    SUBMITTED: { label: 'Pending', className: 'bg-amber-50 text-amber-700' },
+    REJECTED: { label: 'Rejected', className: 'bg-red-50 text-red-700' },
+    DRAFT: { label: 'Draft', className: 'bg-slate-100 text-slate-500' },
+    NO_ENTRIES: { label: 'No Entries', className: 'bg-slate-100 text-slate-400' },
+};
+
+const FILTER_BUTTONS: { id: StatusFilter; label: string }[] = [
+    { id: 'all', label: 'All' },
+    { id: 'submitted', label: 'Pending Only' },
+    { id: 'rejected', label: 'Rejected Only' },
+    { id: 'draft', label: 'Not Submitted' },
+];
+
+const TimesheetApprovalReport: React.FC<TimesheetApprovalReportProps> = ({ dataset, onDataChange }) => {
+    const { success, info } = useToast();
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+    const rows = statusFilter === 'all'
+        ? dataset.approvals
+        : dataset.approvals.filter(a => a.status === (statusFilter.toUpperCase() as EntryGroupStatus));
+
+    const actionableRows = rows.filter(r => r.openEntryIds.length > 0);
+    const selectedActionable = selectedIds
+        .map(id => dataset.approvals.find(a => a.employeeId === id))
+        .filter((a): a is (typeof dataset.approvals)[number] => !!a && a.openEntryIds.length > 0);
+
+    const toggleSelection = (id: string) => {
         setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
     };
 
     const toggleAll = () => {
-        if (selectedIds.length === mockApprovalData.length) {
-            setSelectedIds([]);
-        } else {
-            setSelectedIds(mockApprovalData.map(d => d.id));
-        }
+        const selectableIds = actionableRows.map(r => r.employeeId);
+        const allSelected = selectableIds.length > 0 && selectableIds.every(id => selectedIds.includes(id));
+        setSelectedIds(allSelected ? [] : selectableIds);
     };
+
+    const clearSelection = () => setSelectedIds([]);
+
+    const handleBulk = (status: 'APPROVED' | 'REJECTED') => {
+        if (selectedActionable.length === 0) {
+            info('Select rows with open entries first.');
+            return;
+        }
+        let entryCount = 0;
+        selectedActionable.forEach(row => {
+            row.openEntryIds.forEach(entryId => {
+                mockBackend.updateEntryStatus(entryId, status);
+                entryCount++;
+            });
+        });
+        clearSelection();
+        onDataChange();
+        success(`${status === 'APPROVED' ? 'Approved' : 'Rejected'} ${entryCount} ${entryCount === 1 ? 'entry' : 'entries'} from ${selectedActionable.length} ${selectedActionable.length === 1 ? 'employee' : 'employees'}.`);
+    };
+
+    const handleRemind = () => {
+        info(`Reminder sent to ${selectedActionable.length} ${selectedActionable.length === 1 ? 'employee' : 'employees'}.`);
+    };
+
+    const selectableIds = actionableRows.map(r => r.employeeId);
+    const allSelected = selectableIds.length > 0 && selectableIds.every(id => selectedIds.includes(id));
 
     return (
         <div className="space-y-6">
-
-            {/* Top Section: KPI Cards (Custom for this report) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                <KPICard title="Submitted" value="12" subValue="This Week" icon={CheckCircle2} trendUp={true} />
-                <KPICard title="Pending Approval" value="5" subValue="Action Required" icon={Clock} className="border-l-4 border-l-amber-500" />
-                <KPICard title="Rejected" value="2" subValue="Needs Correction" icon={XCircle} className="border-l-4 border-l-red-500" />
-                <KPICard title="Overdue" value="3" subValue="Not Submitted" icon={AlertCircle} trendUp={false} />
-            </div>
-
-            {/* Bottom Section: Approval Table */}
+            {/* Approval Table */}
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-                <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+                <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
                     <div className="flex items-center space-x-4">
                         <h3 className="text-lg font-semibold text-slate-800">Timesheet Status</h3>
+                        <span className="text-xs text-slate-400">{dataset.rangeLabel}</span>
                         {selectedIds.length > 0 && (
                             <span className="text-sm font-medium text-blue-600 bg-blue-50 px-2 py-1 rounded-md">
                                 {selectedIds.length} Selected
@@ -58,24 +93,49 @@ const TimesheetApprovalReport: React.FC<TimesheetApprovalReportProps> = ({ dateR
                         )}
                     </div>
 
-                    {/* Bulk Actions */}
-                    <div className="flex space-x-2">
+                    {/* Bulk Actions / Filters */}
+                    <div className="flex flex-wrap items-center space-x-2">
                         {selectedIds.length > 0 ? (
                             <>
-                                <button className="flex items-center px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-medium hover:bg-emerald-700 transition-colors">
+                                <button
+                                    onClick={() => handleBulk('APPROVED')}
+                                    className="flex items-center px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-medium hover:bg-emerald-700 transition-colors"
+                                >
                                     <Check className="h-3 w-3 mr-1.5" /> Approve Selected
                                 </button>
-                                <button className="flex items-center px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 transition-colors">
+                                <button
+                                    onClick={() => handleBulk('REJECTED')}
+                                    className="flex items-center px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-medium hover:bg-red-700 transition-colors"
+                                >
                                     <X className="h-3 w-3 mr-1.5" /> Reject Selected
                                 </button>
-                                <button className="flex items-center px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-200 transition-colors">
+                                <button
+                                    onClick={handleRemind}
+                                    className="flex items-center px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-medium hover:bg-slate-200 transition-colors"
+                                >
                                     <Bell className="h-3 w-3 mr-1.5" /> Remind
+                                </button>
+                                <button
+                                    onClick={clearSelection}
+                                    className="px-3 py-1.5 text-slate-500 hover:text-slate-700 text-xs font-medium"
+                                >
+                                    Clear
                                 </button>
                             </>
                         ) : (
-                            <div className="flex space-x-2">
-                                <button className="text-sm text-slate-500 hover:text-blue-600 font-medium px-2">Pending Only</button>
-                                <button className="text-sm text-slate-500 hover:text-blue-600 font-medium px-2">Overdue Only</button>
+                            <div className="flex space-x-1 bg-slate-50 rounded-lg p-1">
+                                {FILTER_BUTTONS.map(btn => (
+                                    <button
+                                        key={btn.id}
+                                        onClick={() => setStatusFilter(btn.id)}
+                                        className={cn("px-3 py-1 rounded text-xs font-medium transition-colors",
+                                            statusFilter === btn.id
+                                                ? "bg-white shadow-sm text-slate-800"
+                                                : "text-slate-500 hover:text-slate-800")}
+                                    >
+                                        {btn.label}
+                                    </button>
+                                ))}
                             </div>
                         )}
                     </div>
@@ -89,48 +149,71 @@ const TimesheetApprovalReport: React.FC<TimesheetApprovalReportProps> = ({ dateR
                                     <input
                                         type="checkbox"
                                         className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                        checked={selectedIds.length === data.length}
+                                        checked={allSelected}
                                         onChange={toggleAll}
+                                        disabled={actionableRows.length === 0}
                                     />
                                 </th>
                                 <th className="px-6 py-4">Employee</th>
-                                <th className="px-6 py-4">Week Range</th>
+                                <th className="px-6 py-4">Period</th>
                                 <th className="px-6 py-4">Submitted On</th>
                                 <th className="px-6 py-4 text-center">Hours</th>
+                                <th className="px-6 py-4 text-center">Entries</th>
                                 <th className="px-6 py-4 text-center">Status</th>
                                 <th className="px-6 py-4">Approved By</th>
                                 <th className="px-6 py-4">Remarks</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                            {data.map((row) => (
-                                <tr key={row.id} className={cn("hover:bg-slate-50 transition-colors", selectedIds.includes(row.id) && "bg-blue-50/50")}>
-                                    <td className="px-6 py-4 text-center">
-                                        <input
-                                            type="checkbox"
-                                            className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                            checked={selectedIds.includes(row.id)}
-                                            onChange={() => toggleSelection(row.id)}
-                                        />
+                            {rows.map((row) => {
+                                const status = STATUS_STYLES[row.status] || STATUS_STYLES.NO_ENTRIES;
+                                const isSelectable = row.openEntryIds.length > 0;
+                                return (
+                                    <tr
+                                        key={row.employeeId}
+                                        className={cn("transition-colors",
+                                            selectedIds.includes(row.employeeId) && "bg-blue-50/50",
+                                            !selectedIds.includes(row.employeeId) && "hover:bg-slate-50")}
+                                    >
+                                        <td className="px-6 py-4 text-center">
+                                            <input
+                                                type="checkbox"
+                                                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-30"
+                                                checked={selectedIds.includes(row.employeeId)}
+                                                disabled={!isSelectable}
+                                                onChange={() => toggleSelection(row.employeeId)}
+                                            />
+                                        </td>
+                                        <td className="px-6 py-4">
+                                            <div className="flex items-center">
+                                                <div className="h-8 w-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mr-3 text-xs font-bold">
+                                                    {row.initials}
+                                                </div>
+                                                <span className="font-medium text-slate-900">{row.employeeName}</span>
+                                            </div>
+                                        </td>
+                                        <td className="px-6 py-4 text-slate-600">{row.rangeLabel}</td>
+                                        <td className="px-6 py-4 text-slate-600">{row.submittedOn}</td>
+                                        <td className="px-6 py-4 text-center font-mono text-slate-700">{row.hours > 0 ? `${row.hours}h` : '-'}</td>
+                                        <td className="px-6 py-4 text-center text-slate-600">{row.entryCount}</td>
+                                        <td className="px-6 py-4 text-center">
+                                            <span className={cn("inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium", status.className)}>
+                                                {status.label}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4 text-slate-500">{row.approvedBy}</td>
+                                        <td className="px-6 py-4 text-slate-500 italic max-w-xs truncate" title={row.remarks}>{row.remarks}</td>
+                                    </tr>
+                                );
+                            })}
+                            {rows.length === 0 && (
+                                <tr>
+                                    <td colSpan={9} className="px-6 py-12 text-center">
+                                        <Inbox className="h-8 w-8 text-slate-300 mx-auto mb-2" />
+                                        <p className="text-slate-500">No timesheets match the current filters for {dataset.rangeLabel}.</p>
                                     </td>
-                                    <td className="px-6 py-4 font-medium text-slate-900">{row.employee}</td>
-                                    <td className="px-6 py-4 text-slate-600">{row.week}</td>
-                                    <td className="px-6 py-4 text-slate-600">{row.submittedOn}</td>
-                                    <td className="px-6 py-4 text-center font-mono">{row.hours > 0 ? `${row.hours}h` : '-'}</td>
-                                    <td className="px-6 py-4 text-center">
-                                        <span className={cn("inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium",
-                                            row.status === 'Approved' ? "bg-emerald-50 text-emerald-700" :
-                                                row.status === 'Rejected' ? "bg-red-50 text-red-700" :
-                                                    row.status === 'Overdue' ? "bg-slate-100 text-slate-600" :
-                                                        "bg-amber-50 text-amber-700"
-                                        )}>
-                                            {row.status}
-                                        </span>
-                                    </td>
-                                    <td className="px-6 py-4 text-slate-500">{row.approvedBy}</td>
-                                    <td className="px-6 py-4 text-slate-500 italic max-w-xs truncate">{row.remarks}</td>
                                 </tr>
-                            ))}
+                            )}
                         </tbody>
                     </table>
                 </div>

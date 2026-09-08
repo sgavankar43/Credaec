@@ -60,7 +60,7 @@ const LiveTimerCard: React.FC<LiveTimerCardProps> = ({
                     {!isRunning ? (
                         // Start / Resume Button
                         <button
-                            onClick={onStart}
+                            onClick={() => onStart()}
                             disabled={disabled}
                             className={cn(
                                 "h-16 w-16 rounded-full flex items-center justify-center text-white shadow-lg transition-all active:scale-95",

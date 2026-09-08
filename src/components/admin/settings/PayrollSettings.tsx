@@ -9,7 +9,7 @@ interface PayrollSettingsProps {
 
 const PayrollSettings: React.FC<PayrollSettingsProps> = ({ data, onChange }) => {
 
-    const handleChange = (field: keyof PayrollConfig, value: any) => {
+    const handleChange = <K extends keyof PayrollConfig>(field: K, value: PayrollConfig[K]) => {
         onChange({ [field]: value });
     };
 
@@ -30,7 +30,7 @@ const PayrollSettings: React.FC<PayrollSettingsProps> = ({ data, onChange }) => 
                         <select
                             className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                             value={data.defaultRateType}
-                            onChange={(e) => handleChange('defaultRateType', e.target.value)}
+                            onChange={(e) => handleChange('defaultRateType', e.target.value as PayrollConfig['defaultRateType'])}
                         >
                             <option value="HOURLY">Hourly Rate (Pro-rated)</option>
                             <option value="MONTHLY">Monthly Salary (Fixed)</option>
@@ -43,7 +43,7 @@ const PayrollSettings: React.FC<PayrollSettingsProps> = ({ data, onChange }) => 
                         <select
                             className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                             value={data.payrollCycle}
-                            onChange={(e) => handleChange('payrollCycle', e.target.value)}
+                            onChange={(e) => handleChange('payrollCycle', e.target.value as PayrollConfig['payrollCycle'])}
                         >
                             <option value="MONTHLY">Monthly</option>
                             <option value="BI_WEEKLY">Bi-Weekly</option>

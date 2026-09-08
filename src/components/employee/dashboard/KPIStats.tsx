@@ -1,6 +1,6 @@
 import React from 'react';
 import { Clock, TrendingUp, DollarSign, CalendarCheck } from 'lucide-react';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth } from '../../../hooks/useAuth';
 import { mockBackend } from '../../../services/mockBackend';
 import { isSameDay, startOfWeek, endOfWeek, isWithinInterval, parseISO } from 'date-fns';
 
@@ -24,6 +24,10 @@ const KPIStats: React.FC = () => {
     const weekSeconds = weekEntries.reduce((acc, e) => acc + (e.durationMinutes * 60 || 0), 0);
     const weekHours = Math.floor(weekSeconds / 3600);
     const weekMins = Math.floor((weekSeconds % 3600) / 60);
+
+    // Billable %
+    const billableSeconds = weekEntries.reduce((acc, e) => acc + (e.isBillable ? e.durationMinutes * 60 : 0), 0);
+    const billablePercentage = weekSeconds > 0 ? Math.round((billableSeconds / weekSeconds) * 100) : 0;
 
     return (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
@@ -56,7 +60,7 @@ const KPIStats: React.FC = () => {
             <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center justify-between">
                 <div>
                     <p className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">Billable %</p>
-                    <div className="text-2xl font-bold text-slate-900">--%</div>
+                    <div className="text-2xl font-bold text-slate-900">{weekSeconds > 0 ? `${billablePercentage}%` : '--%'}</div>
                     <p className="text-xs text-slate-400 mt-1">Billable vs Total</p>
                 </div>
                 <div className="h-10 w-10 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600">

@@ -1,6 +1,18 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { X, ExternalLink, ShieldCheck, Monitor, MapPin } from 'lucide-react';
 import type { AuditLog } from '../../../services/auditService';
+
+const RECORD_ROUTES: Record<string, string> = {
+    TIMESHEET: '/admin/timesheets',
+    PROJECTS: '/admin/projects',
+    BILLING: '/admin/billing/invoices',
+    PAYROLL: '/admin/payroll',
+    SETTINGS: '/admin/settings',
+    SECURITY: '/admin/settings',
+    USERS: '/admin/team',
+    SYSTEM: '/admin/settings'
+};
 
 interface AuditLogDrawerProps {
     log: AuditLog | null;
@@ -8,7 +20,11 @@ interface AuditLogDrawerProps {
 }
 
 const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ log, onClose }) => {
+    const navigate = useNavigate();
+
     if (!log) return null;
+
+    const targetRoute = RECORD_ROUTES[log.module];
 
     return (
         <div className="fixed inset-0 z-50 overflow-hidden">
@@ -68,9 +84,18 @@ const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({ log, onClose }) => {
                                 <div className="text-base font-semibold text-slate-900">{log.target.name}</div>
                                 <div className="text-xs font-mono text-slate-400 mt-1">{log.target.id}</div>
                             </div>
-                            <button className="flex items-center px-3 py-1.5 bg-slate-50 text-slate-600 rounded-lg border border-slate-100 hover:bg-white hover:border-slate-300 transition-all text-xs font-medium">
-                                View Record <ExternalLink className="h-3 w-3 ml-1.5" />
-                            </button>
+                            {targetRoute && (
+                                <button
+                                    onClick={() => {
+                                        onClose();
+                                        navigate(targetRoute);
+                                    }}
+                                    className="flex items-center px-3 py-1.5 bg-slate-50 text-slate-600 rounded-lg border border-slate-100 hover:bg-white hover:border-slate-300 transition-all text-xs font-medium"
+                                    title={`Open the ${log.module} module`}
+                                >
+                                    View Record <ExternalLink className="h-3 w-3 ml-1.5" />
+                                </button>
+                            )}
                         </div>
                     </div>
 

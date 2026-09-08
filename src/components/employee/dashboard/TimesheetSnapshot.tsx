@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { cn } from '../../../lib/utils';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth } from '../../../hooks/useAuth';
 import { mockBackend } from '../../../services/mockBackend';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, isSameDay, parseISO, isWithinInterval } from 'date-fns';
 

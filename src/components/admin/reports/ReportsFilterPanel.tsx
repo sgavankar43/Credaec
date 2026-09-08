@@ -1,18 +1,27 @@
 import React from 'react';
 import { Calendar, Filter, Search, X } from 'lucide-react';
-// import { cn } from '../../../lib/utils';
+import { mockBackend } from '../../../services/mockBackend';
+import { DEFAULT_REPORT_FILTERS } from '../../../services/reportData';
+import type { ReportsFilters } from '../../../services/reportData';
 
 interface ReportsFilterPanelProps {
-    filters: any;
-    onFilterChange: (filters: any) => void;
+    filters: ReportsFilters;
+    onFilterChange: (filters: ReportsFilters) => void;
 }
 
 const ReportsFilterPanel: React.FC<ReportsFilterPanelProps> = ({ filters, onFilterChange }) => {
 
+    const clients = mockBackend.getClients();
+    const projects = mockBackend.getProjects();
+    const employees = [...mockBackend.getUsers()].sort((a, b) => a.name.localeCompare(b.name));
+    const categories = mockBackend.getTaskCategories();
+
     // Helper to update a single filter
-    const updateFilter = (key: string, value: any) => {
+    const updateFilter = <K extends keyof ReportsFilters>(key: K, value: ReportsFilters[K]) => {
         onFilterChange({ ...filters, [key]: value });
     };
+
+    const isCustom = filters.dateRange === 'custom';
 
     return (
         <div className="space-y-4">
@@ -33,6 +42,7 @@ const ReportsFilterPanel: React.FC<ReportsFilterPanelProps> = ({ filters, onFilt
                         >
                             <option value="today">Today</option>
                             <option value="this-week">This Week</option>
+                            <option value="last-week">Last Week</option>
                             <option value="this-month">This Month</option>
                             <option value="last-month">Last Month</option>
                             <option value="custom">Custom Range</option>
@@ -42,10 +52,15 @@ const ReportsFilterPanel: React.FC<ReportsFilterPanelProps> = ({ filters, onFilt
                     {/* Client Filter */}
                     <div className="relative">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                        <select className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none cursor-pointer">
+                        <select
+                            className="w-full pl-9 pr-8 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none cursor-pointer"
+                            value={filters.clientId}
+                            onChange={(e) => updateFilter('clientId', e.target.value)}
+                        >
                             <option value="">All Clients</option>
-                            <option value="1">Apex Constructors</option>
-                            <option value="2">Urban Developers</option>
+                            {clients.map(c => (
+                                <option key={c.id} value={c.id}>{c.name}</option>
+                            ))}
                         </select>
                         <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                             <Filter className="h-3 w-3 text-slate-300" />
@@ -55,9 +70,15 @@ const ReportsFilterPanel: React.FC<ReportsFilterPanelProps> = ({ filters, onFilt
                     {/* Project Filter */}
                     <div className="relative">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                        <select className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none cursor-pointer">
+                        <select
+                            className="w-full pl-9 pr-8 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none cursor-pointer"
+                            value={filters.projectId}
+                            onChange={(e) => updateFilter('projectId', e.target.value)}
+                        >
                             <option value="">All Projects</option>
-                            <option value="1">Skyline Tower</option>
+                            {projects.map(p => (
+                                <option key={p.id} value={p.id}>{p.name}</option>
+                            ))}
                         </select>
                         <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                             <Filter className="h-3 w-3 text-slate-300" />
@@ -67,48 +88,114 @@ const ReportsFilterPanel: React.FC<ReportsFilterPanelProps> = ({ filters, onFilt
                     {/* Employee Filter */}
                     <div className="relative">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                        <select className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none cursor-pointer">
+                        <select
+                            className="w-full pl-9 pr-8 py-2.5 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 appearance-none cursor-pointer"
+                            value={filters.employeeId}
+                            onChange={(e) => updateFilter('employeeId', e.target.value)}
+                        >
                             <option value="">All Employees</option>
-                            <option value="1">Alice Johnson</option>
+                            {employees.map(u => (
+                                <option key={u.id} value={u.id}>{u.name}</option>
+                            ))}
                         </select>
                         <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                             <Filter className="h-3 w-3 text-slate-300" />
                         </div>
                     </div>
-
                 </div>
 
                 {/* Actions */}
                 <div className="flex items-center gap-2">
-                    <button className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 shadow-sm shadow-blue-200 transition-colors whitespace-nowrap">
-                        Apply Filters
-                    </button>
-                    <button className="px-4 py-2 bg-white border border-slate-200 text-slate-600 text-sm font-medium rounded-lg hover:bg-slate-50 shadow-sm transition-colors whitespace-nowrap flex items-center">
+                    <button
+                        onClick={() => onFilterChange(DEFAULT_REPORT_FILTERS)}
+                        className="px-4 py-2 bg-white border border-slate-200 text-slate-600 text-sm font-medium rounded-lg hover:bg-slate-50 shadow-sm transition-colors whitespace-nowrap flex items-center"
+                    >
                         <X className="h-4 w-4 mr-2" />
                         Reset
                     </button>
                 </div>
             </div>
 
+            {/* Custom date inputs */}
+            {isCustom && (
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <span className="text-slate-500 font-medium">Custom Range:</span>
+                    <input
+                        type="date"
+                        value={filters.startDate}
+                        max={filters.endDate || undefined}
+                        onChange={(e) => updateFilter('startDate', e.target.value)}
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                    <span className="text-slate-400">to</span>
+                    <input
+                        type="date"
+                        value={filters.endDate}
+                        min={filters.startDate || undefined}
+                        onChange={(e) => updateFilter('endDate', e.target.value)}
+                        className="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm text-slate-700 shadow-sm focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                </div>
+            )}
+
             {/* Row 2: Secondary Filters */}
             <div className="flex flex-wrap gap-2 items-center text-sm">
                 <span className="text-slate-500 font-medium mr-1">Quick Filters:</span>
 
-                {['Billable', 'Non-Billable', 'Overtime'].map(label => (
-                    <label key={label} className="inline-flex items-center px-3 py-1.5 rounded-full border border-slate-200 bg-white text-slate-600 hover:border-slate-300 cursor-pointer select-none transition-colors">
-                        <input type="checkbox" className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 mr-2 h-4 w-4" />
-                        {label}
-                    </label>
-                ))}
+                <label className={(
+                    'inline-flex items-center px-3 py-1.5 rounded-full border bg-white cursor-pointer select-none transition-colors ' +
+                    (filters.billableOnly ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:border-slate-300')
+                )}>
+                    <input
+                        type="checkbox"
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 mr-2 h-4 w-4"
+                        checked={filters.billableOnly}
+                        onChange={(e) => updateFilter('billableOnly', e.target.checked)}
+                    />
+                    Billable
+                </label>
+
+                <label className={(
+                    'inline-flex items-center px-3 py-1.5 rounded-full border bg-white cursor-pointer select-none transition-colors ' +
+                    (filters.nonBillableOnly ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-slate-200 text-slate-600 hover:border-slate-300')
+                )}>
+                    <input
+                        type="checkbox"
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 mr-2 h-4 w-4"
+                        checked={filters.nonBillableOnly}
+                        onChange={(e) => updateFilter('nonBillableOnly', e.target.checked)}
+                    />
+                    Non-Billable
+                </label>
+
+                <div className="h-6 w-px bg-slate-200 mx-2" />
+
+                <span className="text-slate-500 font-medium mr-1">Category:</span>
+                <select
+                    className="bg-white border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-1.5 cursor-pointer"
+                    value={filters.categoryId}
+                    onChange={(e) => updateFilter('categoryId', e.target.value)}
+                >
+                    <option value="">All Categories</option>
+                    {categories.map(c => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                </select>
 
                 <div className="h-6 w-px bg-slate-200 mx-2" />
 
                 <span className="text-slate-500 font-medium mr-1">Status:</span>
-                <select className="bg-white border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-1.5 cursor-pointer">
+                <select
+                    className="bg-white border border-slate-200 text-slate-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-1.5 cursor-pointer"
+                    value={filters.status}
+                    onChange={(e) => updateFilter('status', e.target.value)}
+                >
                     <option value="all">All Statuses</option>
                     <option value="approved">Approved</option>
-                    <option value="pending">Pending</option>
+                    <option value="submitted">Submitted</option>
                     <option value="rejected">Rejected</option>
+                    <option value="locked">Locked</option>
+                    <option value="draft">Draft</option>
                 </select>
             </div>
         </div>

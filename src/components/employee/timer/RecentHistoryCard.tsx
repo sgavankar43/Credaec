@@ -1,8 +1,17 @@
 import React from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 
+interface RecentHistoryEntry {
+    id: string;
+    projectName: string;
+    category: string;
+    durationMinutes: number;
+    status: string;
+    proof?: boolean;
+}
+
 interface RecentHistoryCardProps {
-    entries: any[]; // Using any for brevity given TimeEntry schema variations
+    entries: RecentHistoryEntry[];
 }
 
 const RecentHistoryCard: React.FC<RecentHistoryCardProps> = ({ entries }) => {

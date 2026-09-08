@@ -9,7 +9,7 @@ interface BillingSettingsProps {
 
 const BillingSettings: React.FC<BillingSettingsProps> = ({ data, onChange }) => {
 
-    const handleChange = (field: keyof BillingConfig, value: any) => {
+    const handleChange = <K extends keyof BillingConfig>(field: K, value: BillingConfig[K]) => {
         onChange({ [field]: value });
     };
 
@@ -65,7 +65,7 @@ const BillingSettings: React.FC<BillingSettingsProps> = ({ data, onChange }) => 
                         <select
                             className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                             value={data.defaultPaymentTerms}
-                            onChange={(e) => handleChange('defaultPaymentTerms', e.target.value)}
+                            onChange={(e) => handleChange('defaultPaymentTerms', e.target.value as BillingConfig['defaultPaymentTerms'])}
                         >
                             <option value="NET7">Net 7</option>
                             <option value="NET15">Net 15</option>

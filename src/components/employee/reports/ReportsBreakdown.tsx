@@ -40,18 +40,24 @@ const ReportsBreakdown: React.FC<ReportsBreakdownProps> = ({ entries }) => {
 
     // Calculate Category Breakdown
     const categoryStats = useMemo(() => {
-        const stats = new Map<string, number>();
+        const stats = new Map<string, { hours: number; proofRequired: boolean }>();
+        const categories = mockBackend.getTaskCategories();
 
         entries.forEach(e => {
             const hours = e.durationMinutes / 60;
-            // Use categoryId as name for now
-            stats.set(e.categoryId, (stats.get(e.categoryId) || 0) + hours);
+            const category = categories.find(c => c.id === e.categoryId);
+            const key = category?.name || e.categoryId;
+            const existing = stats.get(key);
+            stats.set(key, {
+                hours: (existing?.hours || 0) + hours,
+                proofRequired: category ? category.isProofRequired : false
+            });
         });
 
-        return Array.from(stats.entries()).map(([name, hours]) => ({
+        return Array.from(stats.entries()).map(([name, data]) => ({
             name,
-            hours,
-            proofRequired: ['Drafting', 'Site Visits'].includes(name) // Mock logic
+            hours: data.hours,
+            proofRequired: data.proofRequired
         })).sort((a, b) => b.hours - a.hours);
     }, [entries]);
 

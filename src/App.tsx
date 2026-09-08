@@ -18,6 +18,7 @@ import AdminTimesheetsPage from './pages/Admin/Timesheets';
 import AdminReportsPage from './pages/Admin/Reports/AdminReportsPage';
 import InvoicesPage from './pages/Admin/Billing/InvoicesPage';
 import CreateInvoicePage from './pages/Admin/Billing/CreateInvoicePage';
+import InvoiceDetailPage from './pages/Admin/Billing/InvoiceDetailPage';
 import PayrollPage from './pages/Admin/Payroll/PayrollPage';
 import AvailabilityPage from './pages/Admin/Availability/AvailabilityPage';
 import SettingsPage from './pages/Admin/Settings/SettingsPage';
@@ -28,17 +29,20 @@ import TimerPage from './pages/Employee/TimerPage';
 import TimesheetPage from './pages/Employee/TimesheetPage';
 import MyProjectsPage from './pages/Employee/MyProjects';
 import MyReportsPage from './pages/Employee/MyReports';
-import { AuthProvider } from './context/AuthContext';
-import { ThemeProvider } from './context/ThemeContext';
-import { LanguageProvider } from './context/LanguageContext';
+import { AuthProvider } from './context/AuthProvider';
+import { ThemeProvider } from './context/ThemeProvider';
+import { LanguageProvider } from './context/LanguageProvider';
+import { ToastProvider } from './context/ToastProvider';
+import { ToastContainer } from './components/ui/Toast';
 
 function App() {
   return (
-    <ThemeProvider>
-      <LanguageProvider>
-        <AuthProvider>
-          <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-            <Routes>
+    <ToastProvider>
+      <ThemeProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+              <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/test" element={<TestPage />} />
               <Route path="/client-test" element={<ClientListPage />} />
@@ -59,13 +63,11 @@ function App() {
                 <Route path="reports" element={<AdminReportsPage />} />
                 <Route path="billing/invoices" element={<InvoicesPage />} />
                 <Route path="billing/invoices/create" element={<CreateInvoicePage />} />
+                <Route path="billing/invoices/:id" element={<InvoiceDetailPage />} />
                 <Route path="payroll" element={<PayrollPage />} />
                 <Route path="availability" element={<AvailabilityPage />} />
                 <Route path="settings" element={<SettingsPage />} />
               </Route>
-// ... (rest remains)
-
-
 
               <Route path="/employee" element={<EmployeeLayout />}>
                 <Route path="dashboard" element={<EmployeeDashboard />} />
@@ -75,10 +77,12 @@ function App() {
                 <Route path="reports" element={<MyReportsPage />} />
               </Route>
             </Routes>
+            <ToastContainer />
           </Router>
         </AuthProvider>
       </LanguageProvider>
     </ThemeProvider>
+  </ToastProvider>
   );
 }
 

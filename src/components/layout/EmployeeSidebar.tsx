@@ -8,8 +8,8 @@ import {
     BarChart3
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { useAuth } from '../../context/AuthContext';
-import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../hooks/useAuth';
+import { useLanguage } from '../../hooks/useLanguage';
 import RoleSwitcher from './RoleSwitcher';
 
 const EmployeeSidebar: React.FC = () => {

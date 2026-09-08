@@ -19,7 +19,7 @@ interface InvoiceFiltersProps {
 
 const InvoiceFilters: React.FC<InvoiceFiltersProps> = ({ filters, onFilterChange }) => {
 
-    const handleChange = (key: keyof InvoiceFilterState, value: any) => {
+    const handleChange = (key: keyof InvoiceFilterState, value: InvoiceFilterState[typeof key]) => {
         onFilterChange({ ...filters, [key]: value });
     };
 

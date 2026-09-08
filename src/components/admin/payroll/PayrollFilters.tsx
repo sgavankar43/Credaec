@@ -1,16 +1,7 @@
 import React from 'react';
 import { Calendar, Users, Briefcase, RotateCcw, Search } from 'lucide-react';
-
-export interface PayrollFilterState {
-    period: string; // e.g. "2026-01" or custom
-    employeeIds: string[];
-    projectIds: string[];
-    clientIds: string[];
-    billingType: 'ALL' | 'BILLABLE' | 'NON_BILLABLE';
-    approvalStatus: 'APPROVED' | 'PENDING' | 'REJECTED' | 'OVERDUE' | 'ALL';
-    costMode: 'ACTUAL' | 'ESTIMATED';
-    searchQuery: string;
-}
+import { mockBackend } from '../../../services/mockBackend';
+import { createDefaultPayrollFilters, getRecentPeriods, type PayrollFilterState } from '../../../services/payrollFilterService';
 
 interface PayrollFiltersProps {
     filters: PayrollFilterState;
@@ -19,14 +10,17 @@ interface PayrollFiltersProps {
 
 const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange }) => {
 
-    const handleChange = (key: keyof PayrollFilterState, value: any) => {
+    const handleChange = <K extends keyof PayrollFilterState>(key: K, value: PayrollFilterState[K]) => {
         onFilterChange({ ...filters, [key]: value });
     };
+
+    const departments = Array.from(new Set(mockBackend.getUsers().map(u => u.department))).sort();
+    const projects = mockBackend.getProjects();
 
     return (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4 mb-6">
 
-            {/* Row 1: Period & Search */}
+            {/* Row 1: Period, Search, Department, Project */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div className="space-y-1">
                     <label className="text-xs font-medium text-slate-500 flex items-center">
@@ -37,10 +31,9 @@ const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange
                         value={filters.period}
                         onChange={(e) => handleChange('period', e.target.value)}
                     >
-                        <option value="Jan 2026">Jan 2026</option>
-                        <option value="Dec 2025">Dec 2025</option>
-                        <option value="Nov 2025">Nov 2025</option>
-                        <option value="custom">Custom Range</option>
+                        {getRecentPeriods().map(p => (
+                            <option key={p} value={p}>{p}</option>
+                        ))}
                     </select>
                 </div>
 
@@ -61,10 +54,15 @@ const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange
                     <label className="text-xs font-medium text-slate-500 flex items-center">
                         <Users className="h-3 w-3 mr-1" /> Department
                     </label>
-                    <select className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                    <select
+                        className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        value={filters.department}
+                        onChange={(e) => handleChange('department', e.target.value)}
+                    >
                         <option value="all">All Departments</option>
-                        <option value="engineering">Engineering</option>
-                        <option value="design">Design</option>
+                        {departments.map(d => (
+                            <option key={d} value={d}>{d}</option>
+                        ))}
                     </select>
                 </div>
 
@@ -72,9 +70,15 @@ const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange
                     <label className="text-xs font-medium text-slate-500 flex items-center">
                         <Briefcase className="h-3 w-3 mr-1" /> Project
                     </label>
-                    <select className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                    <select
+                        className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        value={filters.projectId}
+                        onChange={(e) => handleChange('projectId', e.target.value)}
+                    >
                         <option value="all">All Projects</option>
-                        {/* Mock options */}
+                        {projects.map(p => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
                     </select>
                 </div>
             </div>
@@ -88,7 +92,7 @@ const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange
                         <select
                             className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
                             value={filters.billingType}
-                            onChange={(e) => handleChange('billingType', e.target.value)}
+                            onChange={(e) => handleChange('billingType', e.target.value as PayrollFilterState['billingType'])}
                         >
                             <option value="ALL">All Types</option>
                             <option value="BILLABLE">Billable Only</option>
@@ -97,28 +101,17 @@ const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange
                     </div>
 
                     <div className="space-y-1">
-                        <label className="text-xs font-medium text-slate-500">Approval Status</label>
+                        <label className="text-xs font-medium text-slate-500">Payroll Status</label>
                         <select
                             className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                            value={filters.approvalStatus}
-                            onChange={(e) => handleChange('approvalStatus', e.target.value)}
+                            value={filters.status}
+                            onChange={(e) => handleChange('status', e.target.value as PayrollFilterState['status'])}
                         >
-                            <option value="APPROVED">Approved (Default)</option>
                             <option value="ALL">All Statuses</option>
-                            <option value="PENDING">Pending</option>
-                            <option value="REJECTED">Rejected</option>
-                        </select>
-                    </div>
-
-                    <div className="space-y-1">
-                        <label className="text-xs font-medium text-slate-500">Cost Mode</label>
-                        <select
-                            className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
-                            value={filters.costMode}
-                            onChange={(e) => handleChange('costMode', e.target.value)}
-                        >
-                            <option value="ACTUAL">Actual Cost</option>
-                            <option value="ESTIMATED">Estimated Cost</option>
+                            <option value="DRAFT">Draft</option>
+                            <option value="APPROVED">Approved</option>
+                            <option value="PAID">Paid</option>
+                            <option value="HOLD">On Hold</option>
                         </select>
                     </div>
 
@@ -126,12 +119,12 @@ const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange
 
                 {/* Actions */}
                 <div className="flex items-center space-x-2">
-                    <button className="flex items-center px-4 py-2 text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors font-medium">
+                    <button
+                        onClick={() => onFilterChange(createDefaultPayrollFilters())}
+                        className="flex items-center px-4 py-2 text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+                    >
                         <RotateCcw className="h-4 w-4 mr-2" />
                         Reset
-                    </button>
-                    <button className="flex items-center px-6 py-2 text-sm text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors font-medium shadow-sm">
-                        Apply
                     </button>
                 </div>
             </div>

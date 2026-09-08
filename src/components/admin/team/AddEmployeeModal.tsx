@@ -26,8 +26,9 @@ const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({ isOpen, onClose, on
             name: `${formData.firstName} ${formData.lastName}`,
             email: formData.email,
             designation: formData.designation,
+            department: 'General',
             role: formData.role
-        } as any);
+        });
 
         onSuccess();
         onClose();

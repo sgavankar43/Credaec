@@ -9,7 +9,7 @@ interface SecuritySettingsProps {
 
 const SecuritySettings: React.FC<SecuritySettingsProps> = ({ data, onChange }) => {
 
-    const handleChange = (field: keyof SecurityConfig, value: any) => {
+    const handleChange = <K extends keyof SecurityConfig>(field: K, value: SecurityConfig[K]) => {
         onChange({ [field]: value });
     };
 

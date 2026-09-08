@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
-import { MoreHorizontal, FileText, CheckCircle, XCircle, Lock } from 'lucide-react';
+import { FileText, CheckCircle, XCircle, Lock } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
+import { isWithinInterval, parseISO } from 'date-fns';
+import { resolveDateRange } from '../../../utils/dateRange';
+import { useToast } from '../../../hooks/useToast';
 
 interface WeeklySummaryTabProps {
     onViewDetail: (employeeId: string) => void;
@@ -8,6 +11,8 @@ interface WeeklySummaryTabProps {
     filterProjectId: string;
     filterClientId: string;
     filterStatus: string;
+    dateRange: string;
+    proofFilter: string;
 }
 
 const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
@@ -15,12 +20,19 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
     filterEmployeeId,
     filterProjectId,
     filterClientId,
-    filterStatus
+    filterStatus,
+    dateRange,
+    proofFilter
 }) => {
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [, setDataVersion] = useState(0);
+    const { success, info } = useToast();
+
+    const refreshData = () => setDataVersion(v => v + 1);
 
     // Real Data Aggregation
     const employees = mockBackend.getUsers().filter(u => u.role === 'EMPLOYEE');
+    const range = resolveDateRange(dateRange);
     // Filter Logic
     const allEntries = mockBackend.getEntries().filter(entry => {
         if (filterEmployeeId !== 'all' && entry.userId !== filterEmployeeId) return false;
@@ -32,16 +44,15 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
             if (project?.clientId !== filterClientId) return false;
         }
         if (filterStatus !== 'all' && entry.status !== filterStatus) return false;
+        if (proofFilter === 'required' && !entry.isBillable) return false;
+        if (proofFilter === 'missing' && !(entry.isBillable && !entry.proofUrl)) return false;
+        if (!isWithinInterval(parseISO(entry.date), { start: range.start, end: range.end })) return false;
         return true;
     });
 
-    // Helper to filtered entries for this week (Mocking "This Week" filter logic)
-    // In a real app, use date-fns startOfWeek/endOfWeek based on 'dateRange' prop if passed, 
-    // but here we default to all entries since mock data might be sparse or old.
-    // For strictly "This Week", usage would be: 
-    // const start = startOfWeek(new Date(), { weekStartsOn: 1 });
-    // const end = endOfWeek(new Date(), { weekStartsOn: 1 });
-    // const entries = allEntries.filter(e => isWithinInterval(parseISO(e.date), { start, end }));
+    const weekRangeLabel = range.label;
+
+    const hasActiveFilters = filterEmployeeId !== 'all' || filterProjectId !== 'all' || filterClientId !== 'all' || filterStatus !== 'all' || proofFilter !== 'all';
 
     const weeklySummaries = employees.map((emp) => {
         const userEntries = allEntries.filter(e => e.userId === emp.id);
@@ -49,6 +60,8 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
         const totalMinutes = userEntries.reduce((sum, e) => sum + e.durationMinutes, 0);
         const billableMinutes = userEntries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
         const nonBillableMinutes = totalMinutes - billableMinutes;
+        const proofMissingCount = userEntries.filter(e => e.isBillable && !e.proofUrl).length;
+        const latestDate = userEntries.reduce((max, e) => e.date > max ? e.date : max, '');
 
         // Determine status based on entries
         let status = 'DRAFT';
@@ -64,16 +77,16 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
             employeeName: emp.name,
             avatarInitials: emp.avatarInitials,
             department: emp.department,
-            weekRange: 'Jan 13 - Jan 19', // Dynamic in future
+            weekRange: weekRangeLabel,
             totalHours: totalMinutes / 60,
             billableHours: billableMinutes / 60,
             nonBillableHours: nonBillableMinutes / 60,
-            proofMissingCount: 0, // Logic for proof missing could be added here
+            proofMissingCount,
             status: status,
-            submittedDate: '2026-01-19',
+            submittedDate: latestDate || '-',
             approvedBy: status === 'APPROVED' ? 'Dhiraj Vasu' : '-',
         };
-    });
+    }).filter(s => !hasActiveFilters || s.totalHours > 0);
 
     const toggleSelection = (id: string) => {
         const newSelected = new Set(selectedIds);
@@ -93,6 +106,56 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
         }
     };
 
+    const handleRowApprove = (employeeId: string, employeeName: string) => {
+        const userEntries = allEntries.filter(e => e.userId === employeeId && e.status !== 'APPROVED' && e.status !== 'LOCKED');
+        if (userEntries.length === 0) {
+            info(`No open entries for ${employeeName}.`);
+            return;
+        }
+        userEntries.forEach(e => mockBackend.updateEntryStatus(e.id, 'APPROVED'));
+        refreshData();
+        success(`Approved ${userEntries.length} entr${userEntries.length === 1 ? 'y' : 'ies'} for ${employeeName}.`);
+    };
+
+    const handleRowReject = (employeeId: string, employeeName: string) => {
+        const userEntries = allEntries.filter(e => e.userId === employeeId && e.status !== 'APPROVED' && e.status !== 'LOCKED');
+        if (userEntries.length === 0) {
+            info(`No open entries for ${employeeName}.`);
+            return;
+        }
+        userEntries.forEach(e => mockBackend.updateEntryStatus(e.id, 'REJECTED'));
+        refreshData();
+        success(`Rejected ${userEntries.length} entr${userEntries.length === 1 ? 'y' : 'ies'} for ${employeeName}.`);
+    };
+
+    const handleBulkApprove = () => {
+        let count = 0;
+        selectedIds.forEach(id => {
+            allEntries.filter(e => e.userId === id && e.status !== 'APPROVED' && e.status !== 'LOCKED')
+                .forEach(e => { mockBackend.updateEntryStatus(e.id, 'APPROVED'); count++; });
+        });
+        if (count > 0) {
+            refreshData();
+            success(`Bulk approved ${count} entr${count === 1 ? 'y' : 'ies'}.`);
+        } else {
+            info('No open entries in the selected rows.');
+        }
+    };
+
+    const handleBulkLock = () => {
+        let count = 0;
+        selectedIds.forEach(id => {
+            allEntries.filter(e => e.userId === id && e.status !== 'LOCKED')
+                .forEach(e => { mockBackend.updateEntryStatus(e.id, 'LOCKED'); count++; });
+        });
+        if (count > 0) {
+            refreshData();
+            success(`Locked ${count} entr${count === 1 ? 'y' : 'ies'}.`);
+        } else {
+            info('Nothing to lock in the selected rows.');
+        }
+    };
+
     const getStatusBadge = (status: string) => {
         switch (status) {
             case 'APPROVED':
@@ -101,6 +164,8 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
                 return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-800"><Lock className="w-3 h-3 mr-1" /> Locked</span>;
             case 'SUBMITTED':
                 return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Submitted</span>;
+            case 'REJECTED':
+                return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-800">Rejected</span>;
             default:
                 return <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">Draft</span>;
         }
@@ -112,10 +177,16 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
                 <div className="bg-blue-50 px-6 py-2 flex items-center justify-between border-b border-blue-100 animate-in fade-in slide-in-from-top-1">
                     <span className="text-sm font-medium text-blue-800">{selectedIds.size} Selected</span>
                     <div className="flex gap-2">
-                        <button className="text-xs bg-white border border-blue-200 text-blue-700 px-3 py-1.5 rounded-lg font-medium hover:bg-blue-50 transition-colors">
+                        <button
+                            onClick={handleBulkApprove}
+                            className="text-xs bg-white border border-blue-200 text-blue-700 px-3 py-1.5 rounded-lg font-medium hover:bg-blue-50 transition-colors"
+                        >
                             Bulk Approve
                         </button>
-                        <button className="text-xs bg-white border border-blue-200 text-blue-700 px-3 py-1.5 rounded-lg font-medium hover:bg-blue-50 transition-colors">
+                        <button
+                            onClick={handleBulkLock}
+                            className="text-xs bg-white border border-blue-200 text-blue-700 px-3 py-1.5 rounded-lg font-medium hover:bg-blue-50 transition-colors"
+                        >
                             Bulk Lock
                         </button>
                     </div>
@@ -185,14 +256,19 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
                                     >
                                         <FileText className="w-4 h-4" />
                                     </button>
-                                    <button className="p-1.5 text-slate-500 hover:text-emerald-600 rounded bg-white hover:bg-slate-100 border border-slate-200" title="Approve">
+                                    <button
+                                        onClick={() => handleRowApprove(item.id, item.employeeName)}
+                                        className="p-1.5 text-slate-500 hover:text-emerald-600 rounded bg-white hover:bg-slate-100 border border-slate-200"
+                                        title="Approve"
+                                    >
                                         <CheckCircle className="w-4 h-4" />
                                     </button>
-                                    <button className="p-1.5 text-slate-500 hover:text-rose-600 rounded bg-white hover:bg-slate-100 border border-slate-200" title="Reject">
+                                    <button
+                                        onClick={() => handleRowReject(item.id, item.employeeName)}
+                                        className="p-1.5 text-slate-500 hover:text-rose-600 rounded bg-white hover:bg-slate-100 border border-slate-200"
+                                        title="Reject"
+                                    >
                                         <XCircle className="w-4 h-4" />
-                                    </button>
-                                    <button className="p-1.5 text-slate-500 hover:text-slate-800 rounded bg-white hover:bg-slate-100 border border-slate-200">
-                                        <MoreHorizontal className="w-4 h-4" />
                                     </button>
                                 </div>
                             </td>

@@ -3,10 +3,13 @@ import { ArrowLeft, Save, Plus, Trash2, Building2, MapPin } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { mockBackend } from '../../../services/mockBackend';
 import { settingsService } from '../../../services/settingsService'; // Import Settings Service
+import { useToast } from '../../../hooks/useToast';
 import type { Client, Project } from '../../../types/schema';
+import type { Invoice, InvoiceItem } from '../../../services/mockBackend';
 
 const CreateInvoicePage: React.FC = () => {
     const navigate = useNavigate();
+    const { error, success } = useToast();
     const [clients, setClients] = useState<Client[]>([]);
     const [projects, setProjects] = useState<Project[]>([]);
     const [selectedClient, setSelectedClient] = useState<Client | undefined>(undefined);
@@ -19,6 +22,7 @@ const CreateInvoicePage: React.FC = () => {
         invoiceNo: `${appSettings.billing.invoicePrefix}${new Date().getFullYear()}-${Math.floor(Math.random() * 10000)}`,
         invoiceDate: new Date().toISOString().split('T')[0],
         dueDate: '',
+        paymentTerms: appSettings.billing.defaultPaymentTerms,
         status: 'DRAFT',
 
         // Sender Info (Editable defaults from Settings)
@@ -32,7 +36,7 @@ const CreateInvoicePage: React.FC = () => {
         projectId: '',
 
         // Financials
-        items: [] as { id: string, description: string; quantity: number; unitPrice: number; amount: number }[],
+        items: [] as InvoiceItem[],
         notes: appSettings.billing.invoiceNotesTemplate,
         terms: 'Payment is due within 15 days.',
         taxRate: appSettings.billing.defaultTaxPercentage,
@@ -73,8 +77,8 @@ const CreateInvoicePage: React.FC = () => {
                 if (item.id === id) {
                     const updates = { [field]: value };
                     // Recalculate amount if hours/rate changes
-                    let quantity = field === 'quantity' ? Number(value) : item.quantity;
-                    let unitPrice = field === 'unitPrice' ? Number(value) : item.unitPrice;
+                    const quantity = field === 'quantity' ? Number(value) : item.quantity;
+                    const unitPrice = field === 'unitPrice' ? Number(value) : item.unitPrice;
                     const amount = quantity * unitPrice;
                     return { ...item, ...updates, amount };
                 }
@@ -96,7 +100,7 @@ const CreateInvoicePage: React.FC = () => {
 
     const handleSave = async (status: 'DRAFT' | 'SENT') => {
         if (!formData.clientId || !formData.invoiceDate) {
-            alert('Please select a client and date');
+            error('Please select a client and date');
             return;
         }
 
@@ -105,21 +109,39 @@ const CreateInvoicePage: React.FC = () => {
         const taxAmount = calculateTax();
         const total = calculateTotal();
 
-        const newInvoice = {
+        const termsDays: Record<string, number> = { NET7: 7, NET15: 15, NET30: 30 };
+        const dueDate = formData.dueDate || (() => {
+            const d = new Date(formData.invoiceDate);
+            d.setDate(d.getDate() + (termsDays[formData.paymentTerms] ?? 30));
+            return d.toISOString().split('T')[0];
+        })();
+
+        const invoiceItems: InvoiceItem[] = formData.items.map(item => ({
+            id: item.id,
+            description: item.description,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            amount: item.amount
+        }));
+
+        const newInvoice: Partial<Invoice> & { amount: number; items: InvoiceItem[] } = {
             ...formData,
+            date: formData.invoiceDate,
+            dueDate,
             status,
             clientId: selectedClient?.id || '',
             clientName: selectedClient?.companyName || '',
             projectId: formData.projectId,
             projectName: project?.name || '',
-            amount: total, // Expected by addInvoice as subtotal-ish
+            amount: total,
             subtotal,
             taxAmount,
             totalAmount: total,
-            items: formData.items
+            items: invoiceItems
         };
 
-        mockBackend.addInvoice(newInvoice as any);
+        mockBackend.addInvoice(newInvoice);
+        success(`Invoice ${newInvoice.invoiceNo} saved as ${status.toLowerCase()}.`);
         navigate('/admin/billing/invoices');
     };
 
@@ -272,8 +294,8 @@ const CreateInvoicePage: React.FC = () => {
                                     <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Payment Terms</h3>
                                     <select
                                         className="w-full p-2 bg-white border-b border-slate-200 text-slate-700 focus:outline-none focus:border-blue-500"
-                                        value={appSettings.billing.defaultPaymentTerms}
-                                        disabled
+                                        value={formData.paymentTerms}
+                                        onChange={(e) => setFormData(prev => ({ ...prev, paymentTerms: e.target.value as 'NET7' | 'NET15' | 'NET30' }))}
                                     >
                                         <option value="NET7">Net 7</option>
                                         <option value="NET15">Net 15</option>

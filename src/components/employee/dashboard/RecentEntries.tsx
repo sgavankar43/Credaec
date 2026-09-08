@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Search, Filter, MoreHorizontal, FileText } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { useAuth } from '../../../context/AuthContext';
+import { useAuth } from '../../../hooks/useAuth';
 import { mockBackend } from '../../../services/mockBackend';
 import type { TimeEntry } from '../../../types/schema';
 
@@ -20,6 +20,7 @@ const RecentEntries: React.FC = () => {
         if (user) {
             const allEntries = mockBackend.getEntries(user.id);
             const projects = mockBackend.getProjects();
+            const categories = mockBackend.getTaskCategories();
 
             // Sort: Newest first
             allEntries.sort((a, b) => {
@@ -31,15 +32,16 @@ const RecentEntries: React.FC = () => {
             // Enrich entries
             const enriched = allEntries.slice(0, 5).map(e => {
                 const project = projects.find(p => p.id === e.projectId);
+                const category = categories.find(c => c.id === e.categoryId);
                 return {
                     ...e,
                     projectName: project?.name || 'Unknown Project',
-                    taskCategory: e.categoryId, // Fallback to ID as category name for now
+                    taskCategory: category?.name || e.categoryId,
                     durationSeconds: e.durationMinutes * 60,
                     notes: e.description
                 };
             });
-            setEntries(enriched as any);
+            setEntries(enriched);
         }
     }, [user]);
 
@@ -102,10 +104,9 @@ const RecentEntries: React.FC = () => {
                                     </td>
                                     <td className="px-5 py-3.5 text-center">
                                         <div className="flex items-center justify-center space-x-1.5">
-                                            <span className="text-emerald-500" title="Billable">
+                                            <span className={entry.isBillable ? "text-emerald-500" : "text-slate-300"} title={entry.isBillable ? "Billable" : "Non-Billable"}>
                                                 <DollarSignIcon className="h-3.5 w-3.5" />
                                             </span>
-                                            {/* Mock proof attached check based on notes for flavor */}
                                             {entry.notes ? (
                                                 <span className="text-purple-500" title="Has Notes">
                                                     <FileText className="h-3.5 w-3.5" />

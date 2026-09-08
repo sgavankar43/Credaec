@@ -9,8 +9,10 @@ import TimesheetDetailView from '../../components/admin/timesheet/TimesheetDetai
 
 import ManualEntryModal from '../../components/admin/ManualEntryModal';
 import { mockBackend } from '../../services/mockBackend';
+import { useToast } from '../../hooks/useToast';
 
 const AdminTimesheetsPage: React.FC = () => {
+    const { success, info } = useToast();
     const [activeTab, setActiveTab] = useState<'weekly' | 'logs' | 'live'>('weekly');
 
     // Filter States
@@ -19,6 +21,7 @@ const AdminTimesheetsPage: React.FC = () => {
     const [filterProjectId, setFilterProjectId] = useState('all');
     const [filterClientId, setFilterClientId] = useState('all');
     const [filterStatus, setFilterStatus] = useState('all');
+    const [proofFilter, setProofFilter] = useState('all');
 
     const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
     const [isAddEntryOpen, setIsAddEntryOpen] = useState(false);
@@ -55,16 +58,16 @@ const AdminTimesheetsPage: React.FC = () => {
             count++;
         });
         if (count > 0) {
-            alert(`Approved ${count} entries.`);
+            success(`Approved ${count} entries.`);
             setRefreshKey(prev => prev + 1); // Refresh views
         } else {
-            alert("No pending entries to approve.");
+            info('No pending entries to approve.');
         }
     };
 
     const handleLock = () => {
         // Mock lock
-        alert("Timesheets for the current period have been locked.");
+        info('Timesheets for the current period have been locked.');
     };
 
     const handleAddEntry = () => {
@@ -95,15 +98,17 @@ const AdminTimesheetsPage: React.FC = () => {
                 onClientChange={setFilterClientId}
                 statusFilter={filterStatus}
                 onStatusChange={setFilterStatus}
+                proofFilter={proofFilter}
+                onProofFilterChange={setProofFilter}
             />
 
-            <TimesheetSummaryCards key={`cards-${refreshKey}`} />
+            <TimesheetSummaryCards key={`cards-${refreshKey}`} dateRange={dateRange} />
 
             {/* Tabs and Content */}
             {selectedEmployeeId ? (
                 <TimesheetDetailView
                     employeeId={selectedEmployeeId}
-                    weekStartDate={typeof dateRange === 'string' ? dateRange : 'Current Week'}
+                    dateRange={dateRange}
                     onBack={handleBackToSummary}
                 />
             ) : (
@@ -139,6 +144,8 @@ const AdminTimesheetsPage: React.FC = () => {
                                 filterProjectId={filterProjectId}
                                 filterClientId={filterClientId}
                                 filterStatus={filterStatus}
+                                dateRange={dateRange}
+                                proofFilter={proofFilter}
                             />
                         )}
                         {activeTab === 'logs' && (
@@ -148,6 +155,8 @@ const AdminTimesheetsPage: React.FC = () => {
                                 filterProjectId={filterProjectId}
                                 filterClientId={filterClientId}
                                 filterStatus={filterStatus}
+                                dateRange={dateRange}
+                                proofFilter={proofFilter}
                             />
                         )}
                         {activeTab === 'live' && <LiveTrackingTab key={`live-${refreshKey}`} />}

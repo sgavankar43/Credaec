@@ -5,14 +5,17 @@ import ApprovalKPICards from '../../components/admin/approvals/ApprovalKPICards'
 import ApprovalFilters, { type ApprovalFilterState } from '../../components/admin/approvals/ApprovalFilters';
 import ApprovalTable from '../../components/admin/approvals/ApprovalTable';
 import TimesheetReviewDrawer from '../../components/admin/approvals/TimesheetReviewDrawer';
+import { useToast } from '../../hooks/useToast';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 const ApprovalsPage: React.FC = () => {
-    // State
+    const { success, error } = useToast();
     const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
     const [filteredApprovals, setFilteredApprovals] = useState<ApprovalRequest[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [selectedApproval, setSelectedApproval] = useState<ApprovalRequest | null>(null);
+    const [pendingBulkAction, setPendingBulkAction] = useState<'approve' | 'reject' | null>(null);
 
     // Filters State
     const [filters, setFilters] = useState<ApprovalFilterState>({
@@ -59,6 +62,44 @@ const ApprovalsPage: React.FC = () => {
     }, [approvals, filters]);
 
 
+    const handleSendReminder = () => {
+        const pending = approvals.filter(a => a.status === 'PENDING' || a.status === 'SUBMITTED' || a.status === 'OVERDUE');
+        if (pending.length === 0) {
+            error('No pending timesheets to remind about.');
+            return;
+        }
+        success(`Reminder emails queued for ${pending.length} pending timesheet${pending.length === 1 ? '' : 's'}.`);
+    };
+
+    const handleExport = () => {
+        if (filteredApprovals.length === 0) {
+            error('Nothing to export with the current filters.');
+            return;
+        }
+        const header = ['Employee', 'Week Range', 'Total Hours', 'Billable Hours', 'Non-Billable Hours', 'Projects', 'Submitted On', 'Status'];
+        const rows = filteredApprovals.map(a => [
+            a.employeeName,
+            a.weekRange,
+            a.totalHours,
+            a.billableHours,
+            a.nonBillableHours,
+            a.projects.join('; '),
+            a.submittedOn,
+            a.status
+        ]);
+        const csv = [header, ...rows]
+            .map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+            .join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `timesheet-approvals-${new Date().toISOString().split('T')[0]}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+        success(`Exported ${filteredApprovals.length} timesheet${filteredApprovals.length === 1 ? '' : 's'} to CSV.`);
+    };
+
     // Handlers
     const handleStatusFilterChange = (status: ApprovalRequest['status'] | 'ALL') => {
         setFilters(prev => ({ ...prev, status }));
@@ -70,7 +111,7 @@ const ApprovalsPage: React.FC = () => {
     };
 
     const handleApprove = (id: string) => {
-        // In real app, call backend
+        mockBackend.updateApprovalStatus(id, 'APPROVED');
         const updated = approvals.map(a => a.id === id ? { ...a, status: 'APPROVED' as const } : a);
         setApprovals(updated);
         // If drawer open, update that too
@@ -82,10 +123,12 @@ const ApprovalsPage: React.FC = () => {
         if (selectedIds.includes(id)) {
             setSelectedIds(prev => prev.filter(sid => sid !== id));
         }
+        const item = approvals.find(a => a.id === id);
+        if (item) success(`Timesheet for ${item.employeeName} approved.`);
     };
 
     const handleReject = (id: string) => {
-        // In real app, call backend
+        mockBackend.updateApprovalStatus(id, 'REJECTED');
         const updated = approvals.map(a => a.id === id ? { ...a, status: 'REJECTED' as const } : a);
         setApprovals(updated);
         if (selectedApproval?.id === id) {
@@ -95,22 +138,37 @@ const ApprovalsPage: React.FC = () => {
         if (selectedIds.includes(id)) {
             setSelectedIds(prev => prev.filter(sid => sid !== id));
         }
+        const item = approvals.find(a => a.id === id);
+        if (item) success(`Timesheet for ${item.employeeName} rejected.`);
     };
 
     const handleBulkApprove = () => {
-        if (!confirm(`Approve ${selectedIds.length} timesheets?`)) return;
-
-        const updated = approvals.map(a => selectedIds.includes(a.id) ? { ...a, status: 'APPROVED' as const } : a);
-        setApprovals(updated);
-        setSelectedIds([]);
+        if (selectedIds.length === 0) {
+            error('No timesheets selected.');
+            return;
+        }
+        setPendingBulkAction('approve');
     };
 
     const handleBulkReject = () => {
-        if (!confirm(`Reject ${selectedIds.length} timesheets?`)) return;
+        if (selectedIds.length === 0) {
+            error('No timesheets selected.');
+            return;
+        }
+        setPendingBulkAction('reject');
+    };
 
-        const updated = approvals.map(a => selectedIds.includes(a.id) ? { ...a, status: 'REJECTED' as const } : a);
+    const confirmBulkAction = () => {
+        if (!pendingBulkAction) return;
+
+        const newStatus = pendingBulkAction === 'approve' ? 'APPROVED' as const : 'REJECTED' as const;
+        selectedIds.forEach(id => mockBackend.updateApprovalStatus(id, newStatus));
+        const updated = approvals.map(a => selectedIds.includes(a.id) ? { ...a, status: newStatus } : a);
         setApprovals(updated);
+        const count = selectedIds.length;
         setSelectedIds([]);
+        setPendingBulkAction(null);
+        success(`${count} timesheet${count === 1 ? '' : 's'} ${pendingBulkAction === 'approve' ? 'approved' : 'rejected'}.`);
     };
 
     return (
@@ -149,11 +207,17 @@ const ApprovalsPage: React.FC = () => {
                         </>
                     )}
 
-                    <button className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm whitespace-nowrap">
+                    <button
+                        onClick={handleSendReminder}
+                        className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm whitespace-nowrap"
+                    >
                         <Bell className="h-4 w-4 mr-2" />
                         Send Reminder
                     </button>
-                    <button className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm whitespace-nowrap">
+                    <button
+                        onClick={handleExport}
+                        className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors shadow-sm whitespace-nowrap"
+                    >
                         <Download className="h-4 w-4 mr-2" />
                         Export
                     </button>
@@ -197,6 +261,16 @@ const ApprovalsPage: React.FC = () => {
                 approval={selectedApproval}
                 onApprove={handleApprove}
                 onReject={handleReject}
+            />
+
+            <ConfirmDialog
+                isOpen={!!pendingBulkAction}
+                title={pendingBulkAction === 'approve' ? 'Approve Timesheets' : 'Reject Timesheets'}
+                message={`Are you sure you want to ${pendingBulkAction === 'approve' ? 'approve' : 'reject'} ${selectedIds.length} timesheet${selectedIds.length === 1 ? '' : 's'}?`}
+                confirmLabel={pendingBulkAction === 'approve' ? 'Approve' : 'Reject'}
+                confirmVariant={pendingBulkAction === 'approve' ? 'primary' : 'danger'}
+                onConfirm={confirmBulkAction}
+                onCancel={() => setPendingBulkAction(null)}
             />
         </div>
     );
