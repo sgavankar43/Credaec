@@ -24,10 +24,10 @@
     --secondary-foreground: 15 23 42;
     /* #0f172a */
 
-    --muted: 100 116 139;
+    --muted: 241 245 249;
+    /* #f1f5f9 */
+    --muted-foreground: 100 116 139;
     /* #64748b */
-    --muted-foreground: 248 250 252;
-    /* #f8fafc */
 
     --accent: 59 130 246;
     /* #3b82f6 */
@@ -61,9 +61,10 @@
     --secondary-foreground: 248 250 252;
     /* Slate 50 */
 
-    --muted: 148 163 184;
+    --muted: 51 65 85;
+    /* Slate 700 */
+    --muted-foreground: 148 163 184;
     /* Slate 400 */
-    --muted-foreground: 15 23 42;
 
     --accent: 59 130 246;
     /* Blue 500 */
