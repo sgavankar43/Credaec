@@ -117,7 +117,6 @@ export interface ApprovalReportRow {
     entryCount: number;
     openEntryIds: string[];
     rejectedCount: number;
-    proofMissing: number;
 }
 
 export interface ReportTotals {
@@ -366,13 +365,10 @@ export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
             const status = computeEntryGroupStatus(list);
             const openEntryIds = list.filter(e => e.status !== 'APPROVED' && e.status !== 'LOCKED').map(e => e.id);
             const rejectedCount = list.filter(e => e.status === 'REJECTED').length;
-            const proofMissing = list.filter(e => e.isBillable && !e.proofUrl).length;
             const lastDate = [...list.map(e => e.date)].sort().reverse()[0];
             const remarks = rejectedCount > 0
                 ? `${rejectedCount} rejected ${rejectedCount === 1 ? 'entry' : 'entries'}`
-                : proofMissing > 0
-                    ? `Missing proof on ${proofMissing} billable ${proofMissing === 1 ? 'entry' : 'entries'}`
-                    : '-';
+                : '-';
             return {
                 employeeId: userId,
                 employeeName: user?.name || userId,
@@ -386,7 +382,6 @@ export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
                 entryCount: list.length,
                 openEntryIds,
                 rejectedCount,
-                proofMissing,
             };
         })
         .sort((a, b) => (approvalOrder[a.status] ?? 9) - (approvalOrder[b.status] ?? 9));

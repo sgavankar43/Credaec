@@ -16,6 +16,11 @@ dist-ssr
 server.cjs
 start-timesheet.bat
 
+# Environment and database
+.env
+server/data/
+data/
+
 # Tooling outputs
 eslint-report.json
 eslint-summary.cjs

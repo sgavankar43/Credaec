@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, CheckCircle2, AlertCircle, PieChart, Briefcase } from 'lucide-react';
+import { Clock, CheckCircle2, PieChart, Briefcase } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
 import { isWithinInterval, parseISO } from 'date-fns';
 import { resolveDateRange } from '../../../utils/dateRange';
@@ -15,7 +15,6 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
         nonBillableHours: 0,
         billablePercentage: 0,
         pendingApproval: 0,
-        proofMissing: 0,
         weekOverWeekTrend: 0,
         trendLabel: 'previous week'
     });
@@ -31,7 +30,6 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
             let lastTotalMinutes = 0;
             let currentBillableMinutes = 0;
             let currentPending = 0;
-            let currentProofMissing = 0;
 
             allEntries.forEach(entry => {
                 const entryDate = parseISO(entry.date);
@@ -42,11 +40,6 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
 
                     if (entry.status === 'SUBMITTED') {
                         currentPending++;
-                    }
-
-                    // Check for proof missing (Billable but no proof URL)
-                    if (entry.isBillable && !entry.proofUrl) {
-                        currentProofMissing++;
                     }
                 }
 
@@ -70,7 +63,6 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
                 nonBillableHours,
                 billablePercentage: percentage,
                 pendingApproval: currentPending,
-                proofMissing: currentProofMissing,
                 weekOverWeekTrend: trend,
                 trendLabel: current.trendLabel
             });
@@ -83,7 +75,7 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
     }, [dateRange]);
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 mb-6">
 
             {/* Total Hours */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm relative overflow-hidden group hover:border-blue-300 transition-all">
@@ -134,16 +126,6 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
                 <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider mb-1">Pending Approval</p>
                 <h3 className="text-2xl font-bold text-amber-500">{stats.pendingApproval} <span className="text-sm font-normal text-slate-400">Items</span></h3>
                 <p className="text-xs text-slate-400 mt-2">Requires PM/Admin review</p>
-            </div>
-
-            {/* Proof Missing */}
-            <div className="bg-white p-4 rounded-xl border border-rose-200 shadow-sm relative overflow-hidden bg-rose-50/30 group hover:border-rose-300 transition-all">
-                <div className="absolute right-0 top-0 p-3 opacity-10 group-hover:opacity-20 transition-opacity">
-                    <AlertCircle className="w-12 h-12 text-rose-500" />
-                </div>
-                <p className="text-rose-600 text-xs font-semibold uppercase tracking-wider mb-1">Proof Missing</p>
-                <h3 className="text-2xl font-bold text-rose-600">{stats.proofMissing} <span className="text-sm font-normal text-rose-400/80">Entries</span></h3>
-                <p className="text-xs text-rose-500 mt-2 font-medium">Action required</p>
             </div>
 
         </div>

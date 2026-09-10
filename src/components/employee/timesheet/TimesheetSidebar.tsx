@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 
 interface WeeklySummaryCardProps {
     totalHours: number;
@@ -60,42 +60,6 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({ totalHours
     );
 };
 
-interface ProofPendingTimesheetCardProps {
-    missingCount: number;
-}
-
-export const ProofPendingTimesheetCard: React.FC<ProofPendingTimesheetCardProps> = ({ missingCount }) => {
-    if (missingCount === 0) return null;
-
-    return (
-        <div className="bg-white rounded-xl shadow-sm border border-red-100 overflow-hidden mb-6">
-            <div className="px-5 py-3 border-b border-red-50 bg-red-50/30 flex items-center justify-between">
-                <h3 className="font-semibold text-red-900 text-sm flex items-center">
-                    <AlertCircle className="h-4 w-4 mr-2" /> Proof Missing
-                </h3>
-                <span className="bg-red-100 text-red-700 text-xs font-bold px-2 py-0.5 rounded-full">{missingCount}</span>
-            </div>
-            <div className="p-4">
-                <div className="text-xs text-slate-600 mb-3">
-                    Submission blocked until proof is uploaded for these entries:
-                </div>
-                <div className="space-y-2">
-                    {/* Mock items for visual, should ideally list specific entries */}
-                    <div className="flex justify-between items-center p-2 rounded border border-red-100 bg-red-50/10">
-                        <div>
-                            <div className="font-medium text-slate-900 text-xs text-red-600 font-bold">{missingCount} Entries</div>
-                            <div className="text-[10px] text-slate-500">require proof</div>
-                        </div>
-                        <button className="text-[10px] font-medium text-red-600 border border-red-200 px-2 py-1 rounded bg-white hover:bg-red-50">
-                            View
-                        </button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
-
 interface ValidationChecklistProps {
     errors: string[];
     warnings: string[];
@@ -115,18 +79,8 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({ errors
                     All entries added
                 </div>
                 <div className="flex items-center text-sm text-slate-600">
-                    {/* Dynamic Proof Check */}
-                    {hasErrors ? (
-                        <>
-                            <AlertCircle className="h-4 w-4 text-red-500 mr-2" />
-                            <span className="text-red-600 font-medium">Proof Missing ({errors.length})</span>
-                        </>
-                    ) : (
-                        <>
-                            <CheckCircle2 className="h-4 w-4 text-emerald-500 mr-2" />
-                            Proof attached
-                        </>
-                    )}
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500 mr-2" />
+                    All entries reviewed
                 </div>
                 <div className="flex items-center text-sm text-slate-600">
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 mr-2" />

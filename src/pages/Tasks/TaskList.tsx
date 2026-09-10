@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Search, Check, X, Tag, DollarSign, FileText, AlertCircle, Trash2 } from 'lucide-react';
+import { Plus, Search, Check, X, Tag, DollarSign, FileText, Trash2 } from 'lucide-react';
 import { mockBackend } from '../../services/mockBackend';
 import { useToast } from '../../hooks/useToast';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -16,7 +16,6 @@ const TaskListPage: React.FC = () => {
     const [newCategory, setNewCategory] = useState<Partial<TaskCategory>>({
         name: '',
         isBillable: true,
-        isProofRequired: false,
         isNotesRequired: false
     });
 
@@ -26,7 +25,6 @@ const TaskListPage: React.FC = () => {
         mockBackend.addTaskCategory({
             name: newCategory.name,
             isBillable: newCategory.isBillable || false,
-            isProofRequired: newCategory.isProofRequired || false,
             isNotesRequired: newCategory.isNotesRequired || false,
             defaultRate: newCategory.defaultRate,
             restrictedToProjects: []
@@ -35,7 +33,7 @@ const TaskListPage: React.FC = () => {
         // Refresh from source to be sure
         setCategories(mockBackend.getTaskCategories());
         setShowAddModal(false);
-        setNewCategory({ name: '', isBillable: true, isProofRequired: false, isNotesRequired: false });
+        setNewCategory({ name: '', isBillable: true, isNotesRequired: false });
         success(`Category "${newCategory.name}" created successfully.`);
     };
 
@@ -119,11 +117,6 @@ const TaskListPage: React.FC = () => {
                                 <span className="text-slate-500 flex items-center"><FileText className="h-4 w-4 mr-2" /> Notes Required</span>
                                 {category.isNotesRequired ? <Check className="h-4 w-4 text-emerald-500" /> : <X className="h-4 w-4 text-slate-300" />}
                             </div>
-
-                            <div className="flex items-center justify-between text-sm">
-                                <span className="text-slate-500 flex items-center"><AlertCircle className="h-4 w-4 mr-2" /> Proof Required</span>
-                                {category.isProofRequired ? <Check className="h-4 w-4 text-emerald-500" /> : <X className="h-4 w-4 text-slate-300" />}
-                            </div>
                         </div>
                     </div>
                 ))}
@@ -187,16 +180,6 @@ const TaskListPage: React.FC = () => {
                                     className="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                                     checked={newCategory.isNotesRequired}
                                     onChange={e => setNewCategory({ ...newCategory, isNotesRequired: e.target.checked })}
-                                />
-                            </div>
-
-                            <div className="flex items-center justify-between p-3 bg-slate-50 rounded-lg">
-                                <span className="text-sm font-medium text-slate-700">Require Proof?</span>
-                                <input
-                                    type="checkbox"
-                                    className="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                                    checked={newCategory.isProofRequired}
-                                    onChange={e => setNewCategory({ ...newCategory, isProofRequired: e.target.checked })}
                                 />
                             </div>
                         </div>

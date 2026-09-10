@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, Shield, User as UserIcon, Briefcase, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Plus, Edit2, Trash2, Shield, User as UserIcon, Briefcase, X, Key } from 'lucide-react';
 
-import { mockBackend, type User } from '../../../services/mockBackend';
+import { userService, type ApiUser } from '../../../services/authService';
 import { useToast } from '../../../hooks/useToast';
 import { useAuth } from '../../../hooks/useAuth';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -20,6 +20,7 @@ interface UserForm {
     role: 'ADMIN' | 'EMPLOYEE';
     department: string;
     designation: string;
+    password: string;
 }
 
 const EMPTY_FORM: UserForm = {
@@ -27,19 +28,39 @@ const EMPTY_FORM: UserForm = {
     email: '',
     role: 'EMPLOYEE',
     department: 'STRUCTURAL DIVISION',
-    designation: ''
+    designation: '',
+    password: 'Credence@2026'
 };
 
 const UserManagement: React.FC<UserManagementProps> = ({ securityData, onSecurityChange }) => {
-    const { success } = useToast();
+    const { success, error: showError } = useToast();
     const { user: authUser } = useAuth();
-    const [users, setUsers] = useState<User[]>(mockBackend.getUsers());
+    const [users, setUsers] = useState<ApiUser[]>([]);
+    const [loading, setLoading] = useState(true);
     const [showAddModal, setShowAddModal] = useState(false);
     const [form, setForm] = useState<UserForm>(EMPTY_FORM);
-    const [editingUser, setEditingUser] = useState<User | null>(null);
+    const [editingUser, setEditingUser] = useState<ApiUser | null>(null);
     const [editRole, setEditRole] = useState<'ADMIN' | 'EMPLOYEE'>('EMPLOYEE');
     const [editStatus, setEditStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
-    const [userToDelete, setUserToDelete] = useState<User | null>(null);
+    const [userToDelete, setUserToDelete] = useState<ApiUser | null>(null);
+    const [showResetPassword, setShowResetPassword] = useState(false);
+    const [resetPasswordUser, setResetPasswordUser] = useState<ApiUser | null>(null);
+    const [newPassword, setNewPassword] = useState('Credence@2026');
+
+    useEffect(() => {
+        loadUsers();
+    }, []);
+
+    const loadUsers = async () => {
+        try {
+            const data = await userService.getAll();
+            setUsers(data);
+        } catch {
+            showError('Failed to load users');
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const getRoleBadge = (role: string) => {
         switch (role) {
@@ -52,49 +73,74 @@ const UserManagement: React.FC<UserManagementProps> = ({ securityData, onSecurit
         }
     };
 
-    const handleAddUser = () => {
-        if (!form.name.trim() || !form.email.trim() || !form.designation.trim()) return;
+    const handleAddUser = async () => {
+        if (!form.name.trim() || !form.email.trim() || !form.designation.trim() || !form.password) return;
 
-        const newUser = mockBackend.addUser({
-            name: form.name.trim(),
-            email: form.email.trim(),
-            role: form.role,
-            department: form.department,
-            designation: form.designation.trim()
-        });
-        setUsers([...users, newUser]);
-        setShowAddModal(false);
-        setForm(EMPTY_FORM);
-        success(`User "${newUser.name}" added.`);
+        try {
+            const newUser = await userService.create({
+                name: form.name.trim(),
+                email: form.email.trim(),
+                role: form.role,
+                department: form.department,
+                designation: form.designation.trim(),
+                password: form.password
+            });
+            setUsers([...users, newUser]);
+            setShowAddModal(false);
+            setForm(EMPTY_FORM);
+            success(`User "${newUser.name}" added. Welcome email sent.`);
+        } catch (err) {
+            showError(err instanceof Error ? err.message : 'Failed to add user');
+        }
     };
 
-    const openEditUser = (user: User) => {
+    const openEditUser = (user: ApiUser) => {
         setEditingUser(user);
         setEditRole(user.role);
         setEditStatus(user.status);
     };
 
-    const handleSaveEdit = () => {
+    const handleSaveEdit = async () => {
         if (!editingUser) return;
 
-        if (editingUser.role !== editRole) {
-            mockBackend.updateUserRole(editingUser.id, editRole);
+        try {
+            await userService.update(editingUser.id, {
+                role: editRole,
+                status: editStatus
+            } as Partial<ApiUser>);
+            await loadUsers();
+            setEditingUser(null);
+            success(`User "${editingUser.name}" updated.`);
+        } catch (err) {
+            showError(err instanceof Error ? err.message : 'Failed to update user');
         }
-        if (editingUser.status !== editStatus) {
-            mockBackend.updateUserStatus(editingUser.id, editStatus);
-        }
-        const updated = mockBackend.getUsers();
-        setUsers(updated);
-        setEditingUser(null);
-        success(`User "${editingUser.name}" updated.`);
     };
 
-    const confirmDelete = () => {
+    const confirmDelete = async () => {
         if (!userToDelete) return;
-        mockBackend.deleteUser(userToDelete.id);
-        setUsers(users.filter(u => u.id !== userToDelete.id));
-        success(`User "${userToDelete.name}" deleted.`);
-        setUserToDelete(null);
+
+        try {
+            await userService.deleteUser(userToDelete.id);
+            await loadUsers();
+            success(`User "${userToDelete.name}" deleted.`);
+            setUserToDelete(null);
+        } catch (err) {
+            showError(err instanceof Error ? err.message : 'Failed to delete user');
+        }
+    };
+
+    const handleResetPassword = async () => {
+        if (!resetPasswordUser || !newPassword) return;
+
+        try {
+            await userService.resetPassword(resetPasswordUser.id, newPassword);
+            success(`Password reset for "${resetPasswordUser.name}".`);
+            setShowResetPassword(false);
+            setResetPasswordUser(null);
+            setNewPassword('Credence@2026');
+        } catch (err) {
+            showError(err instanceof Error ? err.message : 'Failed to reset password');
+        }
     };
 
     const field = (
@@ -108,6 +154,14 @@ const UserManagement: React.FC<UserManagementProps> = ({ securityData, onSecurit
     );
 
     const inputClass = "w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500";
+
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center py-12">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-6">
@@ -165,6 +219,13 @@ const UserManagement: React.FC<UserManagementProps> = ({ securityData, onSecurit
                                                 className="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded"
                                             >
                                                 <Edit2 className="h-4 w-4" />
+                                            </button>
+                                            <button
+                                                onClick={() => { setResetPasswordUser(user); setShowResetPassword(true); }}
+                                                title="Reset password"
+                                                className="p-1 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded"
+                                            >
+                                                <Key className="h-4 w-4" />
                                             </button>
                                             <button
                                                 onClick={() => setUserToDelete(user)}
@@ -267,13 +328,22 @@ const UserManagement: React.FC<UserManagementProps> = ({ securityData, onSecurit
                                     onChange={(e) => setForm({ ...form, designation: e.target.value })}
                                 />
                             ))}
+
+                            {field('Initial Password', (
+                                <input
+                                    type="text"
+                                    className={inputClass}
+                                    value={form.password}
+                                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                                />
+                            ))}
                         </div>
 
                         <div className="mt-6 flex justify-end space-x-3">
                             <button onClick={() => setShowAddModal(false)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium">Cancel</button>
                             <button
                                 onClick={handleAddUser}
-                                disabled={!form.name.trim() || !form.email.trim() || !form.designation.trim()}
+                                disabled={!form.name.trim() || !form.email.trim() || !form.designation.trim() || !form.password}
                                 className="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                                 Add User
@@ -327,6 +397,41 @@ const UserManagement: React.FC<UserManagementProps> = ({ securityData, onSecurit
                             <button onClick={() => setEditingUser(null)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium">Cancel</button>
                             <button onClick={handleSaveEdit} className="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">
                                 Save Changes
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Reset Password Modal */}
+            {showResetPassword && resetPasswordUser && (
+                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+                        <div className="flex items-center justify-between mb-4">
+                            <div>
+                                <h2 className="text-xl font-bold text-slate-900">Reset Password</h2>
+                                <p className="text-sm text-slate-500">{resetPasswordUser.name} • {resetPasswordUser.email}</p>
+                            </div>
+                            <button onClick={() => { setShowResetPassword(false); setResetPasswordUser(null); }} className="p-1 text-slate-400 hover:text-slate-600 rounded">
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        <div className="space-y-4">
+                            {field('New Password', (
+                                <input
+                                    type="text"
+                                    className={inputClass}
+                                    value={newPassword}
+                                    onChange={(e) => setNewPassword(e.target.value)}
+                                />
+                            ))}
+                        </div>
+
+                        <div className="mt-6 flex justify-end space-x-3">
+                            <button onClick={() => { setShowResetPassword(false); setResetPasswordUser(null); }} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-medium">Cancel</button>
+                            <button onClick={handleResetPassword} className="px-4 py-2 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700">
+                                Reset Password
                             </button>
                         </div>
                     </div>

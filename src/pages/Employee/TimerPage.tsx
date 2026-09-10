@@ -8,12 +8,10 @@ import type { Project, TaskCategory, TimeEntry } from '../../types/schema';
 import TimerHeader from '../../components/employee/timer/TimerHeader';
 import LiveTimerCard from '../../components/employee/timer/LiveTimerCard';
 import TimerForm from '../../components/employee/timer/TimerForm';
-import ProofUploadCard from '../../components/employee/timer/ProofUploadCard';
 import QuickStartCard from '../../components/employee/timer/QuickStartCard';
 import TodaySummaryCard from '../../components/employee/timer/TodaySummaryCard';
 import RecentHistoryCard from '../../components/employee/timer/RecentHistoryCard';
 import StopTimerModal from '../../components/employee/timer/StopTimerModal';
-import ProofPendingCard from '../../components/employee/timer/ProofPendingCard';
 
 interface ActiveTimer extends TimeEntry {
     status: 'RUNNING' | 'PAUSED';
@@ -39,7 +37,6 @@ const TimerPage: React.FC = () => {
     const [selectedProject, setSelectedProject] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('');
     const [notes, setNotes] = useState('');
-    const [hasProofFile, setHasProofFile] = useState(false);
 
     // Load Projects and Check for Active Timer on Mount
     useEffect(() => {
@@ -160,16 +157,12 @@ const TimerPage: React.FC = () => {
         setIsPaused(false); // Reset pause state
         setElapsedSeconds(0);
         setNotes('');
-        setHasProofFile(false);
         setShowStopModal(false);
     };
 
     // ID to Name helpers
     const getProjectName = (id: string) => projects.find(p => p.id === id)?.name || id;
     const getCategoryName = (id: string) => categories.find(c => c.id === id)?.name || id;
-
-    // Helper to check if category needs proof
-    const isProofRequired = categories.find(c => c.id === selectedCategory)?.isProofRequired || false;
 
     return (
         <div className="max-w-[1600px] mx-auto pb-12">
@@ -210,14 +203,6 @@ const TimerPage: React.FC = () => {
                         />
                     )}
 
-                    {/* Proof Upload (Conditional) */}
-                    <ProofUploadCard
-                        isRequired={isProofRequired}
-                        hasFile={hasProofFile}
-                        onUpload={() => setHasProofFile(true)}
-                        onRemove={() => setHasProofFile(false)}
-                    />
-
                     {/* Quick Start Chips */}
                     {!isRunning && (
                         <QuickStartCard
@@ -246,7 +231,6 @@ const TimerPage: React.FC = () => {
                         billable={dailyEntries.filter(e => e.isBillable).reduce((acc, curr) => acc + curr.durationMinutes, 0)}
                         nonBillable={dailyEntries.filter(e => !e.isBillable).reduce((acc, curr) => acc + curr.durationMinutes, 0)}
                     />
-                    <ProofPendingCard count={dailyEntries.filter(e => e.isBillable && !e.proofUrl).length} />
                     <RecentHistoryCard
                         entries={dailyEntries.slice(0, 5).map(e => {
                             const proj = projects.find(p => p.id === e.projectId);
@@ -255,8 +239,7 @@ const TimerPage: React.FC = () => {
                                 projectName: proj?.name || 'Unknown Project',
                                 category: getCategoryName(e.categoryId),
                                 durationMinutes: e.durationMinutes,
-                                status: e.status,
-                                proof: !!e.proofUrl
+                                status: e.status
                             };
                         })}
                     />
@@ -269,7 +252,6 @@ const TimerPage: React.FC = () => {
                 isOpen={showStopModal}
                 onClose={() => setShowStopModal(false)}
                 onConfirm={handleConfirmStop}
-                isProofMissing={isProofRequired && !hasProofFile}
             />
 
         </div>

@@ -87,7 +87,6 @@ export interface Project {
     allowedCategoryIds?: string[]; // If empty, all allowed
     entryRules: {
         notesRequired: boolean;
-        proofRequired: boolean;
         minTimeUnit: 5 | 10 | 15; // Minutes
         allowFutureEntry: boolean;
         allowBackdatedEntry: boolean;
@@ -111,7 +110,6 @@ export interface TaskCategory {
     name: string;
     isBillable: boolean;
     defaultRate?: number; // Optional override
-    isProofRequired: boolean;
     isNotesRequired: boolean;
     restrictedToProjects?: string[]; // IDs of projects this is allowed for. If empty, allowed for all.
 }
@@ -144,8 +142,6 @@ export interface TimeEntry {
     description?: string;
     isBillable: boolean;
     status: TimeEntryStatus;
-
-    proofUrl?: string; // Attachment
 }
 
 export interface Timesheet {

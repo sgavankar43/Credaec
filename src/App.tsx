@@ -3,6 +3,8 @@ import DashboardLayout from './layouts/DashboardLayout';
 import EmployeeLayout from './layouts/EmployeeLayout';
 
 import LoginPage from './pages/Auth/Login';
+import ForgotPasswordPage from './pages/Auth/ForgotPassword';
+import ResetPasswordPage from './pages/Auth/ResetPassword';
 import TestPage from './Test';
 
 import AdminDashboard from './pages/Admin/Dashboard';
@@ -34,6 +36,7 @@ import { ThemeProvider } from './context/ThemeProvider';
 import { LanguageProvider } from './context/LanguageProvider';
 import { ToastProvider } from './context/ToastProvider';
 import { ToastContainer } from './components/ui/Toast';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 
 function App() {
   return (
@@ -44,12 +47,18 @@ function App() {
             <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
               <Route path="/test" element={<TestPage />} />
               <Route path="/client-test" element={<ClientListPage />} />
 
-              <Route path="/" element={<Navigate to="/admin/dashboard" replace />} />
+              <Route path="/" element={<Navigate to="/login" replace />} />
 
-              <Route path="/admin" element={<DashboardLayout />}>
+              <Route path="/admin" element={
+                <ProtectedRoute requiredRole="ADMIN">
+                  <DashboardLayout />
+                </ProtectedRoute>
+              }>
                 <Route index element={<Navigate to="dashboard" replace />} />
                 <Route path="dashboard" element={<AdminDashboard />} />
                 <Route path="clients" element={<ClientListPage />} />
@@ -69,7 +78,11 @@ function App() {
                 <Route path="settings" element={<SettingsPage />} />
               </Route>
 
-              <Route path="/employee" element={<EmployeeLayout />}>
+              <Route path="/employee" element={
+                <ProtectedRoute requiredRole="EMPLOYEE">
+                  <EmployeeLayout />
+                </ProtectedRoute>
+              }>
                 <Route path="dashboard" element={<EmployeeDashboard />} />
                 <Route path="timer" element={<TimerPage />} />
                 <Route path="timesheet" element={<TimesheetPage />} />

@@ -1,35 +1,59 @@
-import React, { useState } from 'react';
-import { Bell, ChevronDown, Info, LogOut, Settings } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Bell, ChevronDown, Info, LogOut, Settings, Key } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import ProfileSettingsModal from './ProfileSettingsModal';
+import ChangePasswordModal from '../auth/ChangePasswordModal';
 import { useLanguage } from '../../hooks/useLanguage';
 import GlobalSearch from './GlobalSearch';
+import { notificationService, type Notification } from '../../services/authService';
 
 const Header: React.FC = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const { t } = useLanguage();
 
-    // Notifications State
     const [showNotifications, setShowNotifications] = useState(false);
-    const [notifications] = useState([
-        { id: 1, title: 'Project Update', message: 'BCS Skylights deadline extended to March 1st.', time: '2 hours ago', unread: true },
-        { id: 2, title: 'Admin Notice', message: 'Please update your proof documents for last week.', time: '5 hours ago', unread: true },
-        { id: 3, title: 'System', message: 'Timesheet for Jan 6-12 has been approved.', time: '1 day ago', unread: false },
-    ]);
-    const unreadCount = notifications.filter(n => n.unread).length;
+    const [notifications, setNotifications] = useState<Notification[]>([]);
+    const [loadingNotifications, setLoadingNotifications] = useState(false);
 
-    // Profile Dropdown State
+    const fetchNotifications = useCallback(() => {
+        if (user) {
+            notificationService.getAll()
+                .then(setNotifications)
+                .catch(() => {})
+                .finally(() => setLoadingNotifications(false));
+        }
+    }, [user]);
+
+    useEffect(() => {
+        if (user) {
+            setLoadingNotifications(true);
+            fetchNotifications();
+            const intervalId = setInterval(fetchNotifications, 30000);
+            return () => clearInterval(intervalId);
+        }
+    }, [fetchNotifications]);
+
+    const unreadCount = notifications.filter(n => !n.isRead).length;
+
     const [showProfileMenu, setShowProfileMenu] = useState(false);
-
-    // Modal State
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [modalTab, setModalTab] = useState<'PROFILE' | 'SETTINGS'>('PROFILE');
+    const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
 
-    const handleLogout = () => {
-        logout();
+    const handleLogout = async () => {
+        await logout();
         navigate('/login');
+    };
+
+    const handleMarkAllRead = async () => {
+        try {
+            await notificationService.markAllRead();
+            setNotifications(notifications.map(n => ({ ...n, isRead: true })));
+        } catch {
+            // ignore
+        }
     };
 
     const openProfile = () => {
@@ -44,16 +68,32 @@ const Header: React.FC = () => {
         setShowProfileMenu(false);
     };
 
+    const openChangePassword = () => {
+        setIsChangePasswordOpen(true);
+        setShowProfileMenu(false);
+    };
+
+    const formatTime = (dateString: string) => {
+        const date = new Date(dateString);
+        const now = new Date();
+        const diffMs = now.getTime() - date.getTime();
+        const diffMins = Math.floor(diffMs / 60000);
+        const diffHours = Math.floor(diffMs / 3600000);
+        const diffDays = Math.floor(diffMs / 86400000);
+
+        if (diffMins < 1) return 'Just now';
+        if (diffMins < 60) return `${diffMins}m ago`;
+        if (diffHours < 24) return `${diffHours}h ago`;
+        if (diffDays < 7) return `${diffDays}d ago`;
+        return date.toLocaleDateString();
+    };
+
     return (
         <>
             <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 sticky top-0 z-50 sticky-header-shadow">
-                {/* Search Bar */}
                 <GlobalSearch />
 
-                {/* Right Side Actions */}
                 <div className="flex items-center space-x-4">
-
-                    {/* Notifications */}
                     <div className="relative">
                         <button
                             onClick={() => setShowNotifications(!showNotifications)}
@@ -66,32 +106,47 @@ const Header: React.FC = () => {
                             )}
                         </button>
 
-                        {/* Notifications Dropdown */}
                         {showNotifications && (
                             <div className="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg ring-1 ring-black ring-opacity-5 py-1 z-50">
                                 <div className="px-4 py-3 border-b border-gray-100 flex justify-between items-center">
                                     <h3 className="text-sm font-semibold text-gray-900">Notifications</h3>
-                                    <button className="text-xs text-blue-600 hover:text-blue-500">Mark all read</button>
+                                    {unreadCount > 0 && (
+                                        <button
+                                            onClick={handleMarkAllRead}
+                                            className="text-xs text-blue-600 hover:text-blue-500"
+                                        >
+                                            Mark all read
+                                        </button>
+                                    )}
                                 </div>
                                 <div className="max-h-96 overflow-y-auto">
-                                    {notifications.map((notif) => (
-                                        <div key={notif.id} className={`px-4 py-3 hover:bg-gray-50 border-b border-gray-50 last:border-0 ${notif.unread ? 'bg-blue-50/30' : ''}`}>
-                                            <div className="flex justify-between items-start">
-                                                <p className="text-sm font-medium text-gray-900">{notif.title}</p>
-                                                <span className="text-xs text-gray-400">{notif.time}</span>
-                                            </div>
-                                            <p className="text-xs text-gray-600 mt-1">{notif.message}</p>
+                                    {loadingNotifications ? (
+                                        <div className="px-4 py-8 text-center text-sm text-gray-500">
+                                            Loading...
                                         </div>
-                                    ))}
-                                </div>
-                                <div className="px-4 py-2 border-t border-gray-100 text-center">
-                                    <button className="text-xs font-medium text-blue-600 hover:text-blue-500">View all updates</button>
+                                    ) : notifications.length === 0 ? (
+                                        <div className="px-4 py-8 text-center text-sm text-gray-500">
+                                            No notifications yet
+                                        </div>
+                                    ) : (
+                                        notifications.map((notif) => (
+                                            <div
+                                                key={notif.id}
+                                                className={`px-4 py-3 hover:bg-gray-50 border-b border-gray-50 last:border-0 ${!notif.isRead ? 'bg-blue-50/30' : ''}`}
+                                            >
+                                                <div className="flex justify-between items-start">
+                                                    <p className="text-sm font-medium text-gray-900">{notif.title}</p>
+                                                    <span className="text-xs text-gray-400">{formatTime(notif.createdAt)}</span>
+                                                </div>
+                                                <p className="text-xs text-gray-600 mt-1">{notif.message}</p>
+                                            </div>
+                                        ))
+                                    )}
                                 </div>
                             </div>
                         )}
                     </div>
 
-                    {/* Profile Dropdown Trigger */}
                     <div className="relative">
                         <button
                             onClick={() => setShowProfileMenu(!showProfileMenu)}
@@ -107,7 +162,6 @@ const Header: React.FC = () => {
                             <ChevronDown className="h-4 w-4 text-gray-400" />
                         </button>
 
-                        {/* Profile Menu */}
                         {showProfileMenu && (
                             <div className="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-lg ring-1 ring-black ring-opacity-5 py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                                 <div className="px-4 py-3 border-b border-gray-100">
@@ -120,6 +174,12 @@ const Header: React.FC = () => {
                                         className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
                                     >
                                         <span className="mr-3 text-gray-400"><Info className="h-4 w-4" /></span> {t('My Profile', 'My Profile')}
+                                    </button>
+                                    <button
+                                        onClick={openChangePassword}
+                                        className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
+                                    >
+                                        <span className="mr-3 text-gray-400"><Key className="h-4 w-4" /></span> Change Password
                                     </button>
                                     <button
                                         onClick={openSettings}
@@ -142,11 +202,15 @@ const Header: React.FC = () => {
                 </div>
             </header>
 
-            {/* Profile & Settings Modal */}
             <ProfileSettingsModal
                 isOpen={isModalOpen}
                 onClose={() => setIsModalOpen(false)}
                 initialTab={modalTab}
+            />
+
+            <ChangePasswordModal
+                isOpen={isChangePasswordOpen}
+                onClose={() => setIsChangePasswordOpen(false)}
             />
         </>
     );

@@ -12,7 +12,6 @@ interface WeeklySummaryTabProps {
     filterClientId: string;
     filterStatus: string;
     dateRange: string;
-    proofFilter: string;
 }
 
 const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
@@ -21,8 +20,7 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
     filterProjectId,
     filterClientId,
     filterStatus,
-    dateRange,
-    proofFilter
+    dateRange
 }) => {
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [, setDataVersion] = useState(0);
@@ -44,15 +42,13 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
             if (project?.clientId !== filterClientId) return false;
         }
         if (filterStatus !== 'all' && entry.status !== filterStatus) return false;
-        if (proofFilter === 'required' && !entry.isBillable) return false;
-        if (proofFilter === 'missing' && !(entry.isBillable && !entry.proofUrl)) return false;
         if (!isWithinInterval(parseISO(entry.date), { start: range.start, end: range.end })) return false;
         return true;
     });
 
     const weekRangeLabel = range.label;
 
-    const hasActiveFilters = filterEmployeeId !== 'all' || filterProjectId !== 'all' || filterClientId !== 'all' || filterStatus !== 'all' || proofFilter !== 'all';
+    const hasActiveFilters = filterEmployeeId !== 'all' || filterProjectId !== 'all' || filterClientId !== 'all' || filterStatus !== 'all';
 
     const weeklySummaries = employees.map((emp) => {
         const userEntries = allEntries.filter(e => e.userId === emp.id);
@@ -60,7 +56,6 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
         const totalMinutes = userEntries.reduce((sum, e) => sum + e.durationMinutes, 0);
         const billableMinutes = userEntries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
         const nonBillableMinutes = totalMinutes - billableMinutes;
-        const proofMissingCount = userEntries.filter(e => e.isBillable && !e.proofUrl).length;
         const latestDate = userEntries.reduce((max, e) => e.date > max ? e.date : max, '');
 
         // Determine status based on entries
@@ -81,7 +76,6 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
             totalHours: totalMinutes / 60,
             billableHours: billableMinutes / 60,
             nonBillableHours: nonBillableMinutes / 60,
-            proofMissingCount,
             status: status,
             submittedDate: latestDate || '-',
             approvedBy: status === 'APPROVED' ? 'Dhiraj Vasu' : '-',
@@ -207,7 +201,6 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
                         <th className="px-6 py-4">Total Hours</th>
                         <th className="px-6 py-4">Billable</th>
                         <th className="px-6 py-4">Non-Billable</th>
-                        <th className="px-6 py-4">Proof Missing</th>
                         <th className="px-6 py-4">Status</th>
                         <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
@@ -237,15 +230,6 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
                             <td className="px-6 py-4 font-mono font-medium text-slate-900">{item.totalHours.toFixed(2)}h</td>
                             <td className="px-6 py-4 font-mono text-slate-600">{item.billableHours.toFixed(2)}h</td>
                             <td className="px-6 py-4 font-mono text-slate-500">{item.nonBillableHours.toFixed(2)}h</td>
-                            <td className="px-6 py-4">
-                                {item.proofMissingCount > 0 ? (
-                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-800">
-                                        {item.proofMissingCount} Missing
-                                    </span>
-                                ) : (
-                                    <span className="text-slate-400 text-xs">All Good</span>
-                                )}
-                            </td>
                             <td className="px-6 py-4">{getStatusBadge(item.status)}</td>
                             <td className="px-6 py-4 text-right">
                                 <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">

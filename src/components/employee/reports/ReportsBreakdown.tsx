@@ -40,7 +40,7 @@ const ReportsBreakdown: React.FC<ReportsBreakdownProps> = ({ entries }) => {
 
     // Calculate Category Breakdown
     const categoryStats = useMemo(() => {
-        const stats = new Map<string, { hours: number; proofRequired: boolean }>();
+        const stats = new Map<string, { hours: number }>();
         const categories = mockBackend.getTaskCategories();
 
         entries.forEach(e => {
@@ -49,15 +49,13 @@ const ReportsBreakdown: React.FC<ReportsBreakdownProps> = ({ entries }) => {
             const key = category?.name || e.categoryId;
             const existing = stats.get(key);
             stats.set(key, {
-                hours: (existing?.hours || 0) + hours,
-                proofRequired: category ? category.isProofRequired : false
+                hours: (existing?.hours || 0) + hours
             });
         });
 
         return Array.from(stats.entries()).map(([name, data]) => ({
             name,
-            hours: data.hours,
-            proofRequired: data.proofRequired
+            hours: data.hours
         })).sort((a, b) => b.hours - a.hours);
     }, [entries]);
 
@@ -106,9 +104,6 @@ const ReportsBreakdown: React.FC<ReportsBreakdownProps> = ({ entries }) => {
                             <div key={cat.name} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border border-slate-100">
                                 <div>
                                     <div className="font-medium text-slate-900 text-sm">{cat.name}</div>
-                                    {cat.proofRequired && (
-                                        <div className="text-[10px] text-amber-600 font-medium mt-0.5">Proof Required</div>
-                                    )}
                                 </div>
                                 <div className="text-sm font-bold text-slate-700">{cat.hours.toFixed(1)}h</div>
                             </div>

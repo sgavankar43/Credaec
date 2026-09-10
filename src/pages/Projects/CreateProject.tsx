@@ -5,6 +5,7 @@ import {
 import { cn } from '../../lib/utils';
 import type { Project, User, Client } from '../../types/schema';
 import { mockBackend } from '../../services/mockBackend';
+import { notificationService } from '../../services/authService';
 import { useToast } from '../../hooks/useToast';
 import { useNavigate } from 'react-router-dom';
 
@@ -12,7 +13,6 @@ type TeamMember = NonNullable<Project['teamMembers']>[number];
 
 const DEFAULT_ENTRY_RULES: Project['entryRules'] = {
     notesRequired: false,
-    proofRequired: false,
     minTimeUnit: 15,
     allowFutureEntry: false,
     allowBackdatedEntry: true
@@ -64,7 +64,6 @@ const CreateProjectPage: React.FC = () => {
         estimatedHours: 0,
         entryRules: {
             notesRequired: false,
-            proofRequired: false,
             minTimeUnit: 15,
             allowFutureEntry: false,
             allowBackdatedEntry: true
@@ -117,7 +116,7 @@ const CreateProjectPage: React.FC = () => {
         setFormData({ ...formData, teamMembers: updatedMembers });
     };
 
-    const handleCreateProject = () => {
+    const handleCreateProject = async () => {
         try {
             // Basic validation
             if (!formData.name || !formData.clientId) {
@@ -134,7 +133,6 @@ const CreateProjectPage: React.FC = () => {
                 currency: formData.currency || 'USD',
                 entryRules: formData.entryRules || {
                     notesRequired: false,
-                    proofRequired: false,
                     minTimeUnit: 15,
                     allowFutureEntry: false,
                     allowBackdatedEntry: true
@@ -149,8 +147,22 @@ const CreateProjectPage: React.FC = () => {
 
             const created = mockBackend.addProject(projectToSave);
             console.log('Project Created:', created);
+
+            if (created.teamMembers && created.teamMembers.length > 0) {
+                await Promise.allSettled(
+                    created.teamMembers.map(member =>
+                        notificationService.create(
+                            member.userId,
+                            created.name,
+                            `You have been assigned to project: ${created.name}`,
+                            'TASK_ASSIGNMENT'
+                        )
+                    )
+                );
+            }
+
             success(`Project "${created.name}" created successfully. Email notifications sent to assigned team members.`);
-            navigate('/admin/dashboard'); // Or project list
+            navigate('/admin/dashboard');
         } catch (err) {
             console.error(err);
             error('Failed to create project.');
@@ -482,13 +494,6 @@ const CreateProjectPage: React.FC = () => {
                                         className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
                                     />
                                     <span className="text-sm font-medium text-slate-700">Require Notes on Entry</span>
-                                </label>
-                                <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
-                                    <input type="checkbox" checked={formData.entryRules?.proofRequired}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), proofRequired: e.target.checked } })}
-                                        className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
-                                    />
-                                    <span className="text-sm font-medium text-slate-700">Require Attachment / Proof</span>
                                 </label>
                                 <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
                                     <input type="checkbox" checked={formData.entryRules?.allowBackdatedEntry}

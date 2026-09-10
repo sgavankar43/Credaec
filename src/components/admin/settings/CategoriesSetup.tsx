@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, DollarSign, FileText, AlertCircle } from 'lucide-react';
+import { Plus, Edit2, Trash2, DollarSign, FileText } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
 import { useToast } from '../../../hooks/useToast';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
@@ -9,15 +9,13 @@ interface CategoryForm {
     name: string;
     isBillable: boolean;
     isNotesRequired: boolean;
-    isProofRequired: boolean;
     defaultRate?: number;
 }
 
 const emptyForm: CategoryForm = {
     name: '',
     isBillable: true,
-    isNotesRequired: false,
-    isProofRequired: false
+    isNotesRequired: false
 };
 
 const CategoriesSetup: React.FC = () => {
@@ -42,7 +40,6 @@ const CategoriesSetup: React.FC = () => {
             name: category.name,
             isBillable: category.isBillable,
             isNotesRequired: category.isNotesRequired,
-            isProofRequired: category.isProofRequired,
             defaultRate: category.defaultRate
         });
         setShowModal(true);
@@ -60,7 +57,6 @@ const CategoriesSetup: React.FC = () => {
             name,
             isBillable: form.isBillable,
             isNotesRequired: form.isNotesRequired,
-            isProofRequired: form.isProofRequired,
             defaultRate: form.defaultRate,
             restrictedToProjects: editingCategory?.restrictedToProjects ?? []
         };
@@ -154,12 +150,7 @@ const CategoriesSetup: React.FC = () => {
                                                 <FileText className="h-3 w-3 mr-1" /> Notes
                                             </span>
                                         )}
-                                        {cat.isProofRequired && (
-                                            <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-orange-50 text-orange-700">
-                                                <AlertCircle className="h-3 w-3 mr-1" /> Proof
-                                            </span>
-                                        )}
-                                        {!cat.isNotesRequired && !cat.isProofRequired && (
+                                        {!cat.isNotesRequired && (
                                             <span className="text-slate-400 text-xs">None</span>
                                         )}
                                     </div>
@@ -222,7 +213,6 @@ const CategoriesSetup: React.FC = () => {
 
                             {renderToggle('Billable?', 'isBillable')}
                             {renderToggle('Require Notes?', 'isNotesRequired')}
-                            {renderToggle('Require Proof?', 'isProofRequired')}
 
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 mb-1">

@@ -12,8 +12,10 @@ export interface AuthUser {
 
 interface AuthContextType {
     user: AuthUser | null;
-    login: (email: string, role: 'ADMIN' | 'EMPLOYEE') => Promise<void>;
+    loading: boolean;
+    login: (email: string, password: string) => Promise<void>;
     logout: () => void;
+    changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);

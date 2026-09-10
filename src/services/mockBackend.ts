@@ -219,7 +219,6 @@ const MOCK_PAYROLL_RECORDS: PayrollRecord[] = [];
 
 const DEFAULT_ENTRY_RULES = {
     notesRequired: false,
-    proofRequired: false,
     minTimeUnit: 15 as const,
     allowFutureEntry: false,
     allowBackdatedEntry: true
@@ -396,14 +395,14 @@ const MOCK_TASKS: Task[] = [
 ];
 
 const MOCK_TASK_CATEGORIES: TaskCategory[] = [
-    { id: '1', name: 'Engineering Design', isBillable: true, isProofRequired: false, isNotesRequired: true, restrictedToProjects: [] },
-    { id: '2', name: 'Drafting', isBillable: true, isProofRequired: true, isNotesRequired: true, restrictedToProjects: [] },
-    { id: '3', name: 'Modelling (RISA/ETABS)', isBillable: true, isProofRequired: true, isNotesRequired: true, restrictedToProjects: [] },
-    { id: '4', name: 'Review & Coordination', isBillable: true, isProofRequired: false, isNotesRequired: true, restrictedToProjects: [] },
-    { id: '5', name: 'Client Calls', isBillable: true, isProofRequired: false, isNotesRequired: true, restrictedToProjects: [] },
-    { id: '6', name: 'Internal Meeting', isBillable: false, isProofRequired: false, isNotesRequired: false, restrictedToProjects: [] },
-    { id: '7', name: 'Training', isBillable: false, isProofRequired: false, isNotesRequired: false, restrictedToProjects: [] },
-    { id: '8', name: 'Rework / Revisions', isBillable: false, defaultRate: 0, isProofRequired: true, isNotesRequired: true, restrictedToProjects: [] },
+    { id: '1', name: 'Engineering Design', isBillable: true, isNotesRequired: true, restrictedToProjects: [] },
+    { id: '2', name: 'Drafting', isBillable: true, isNotesRequired: true, restrictedToProjects: [] },
+    { id: '3', name: 'Modelling (RISA/ETABS)', isBillable: true, isNotesRequired: true, restrictedToProjects: [] },
+    { id: '4', name: 'Review & Coordination', isBillable: true, isNotesRequired: true, restrictedToProjects: [] },
+    { id: '5', name: 'Client Calls', isBillable: true, isNotesRequired: true, restrictedToProjects: [] },
+    { id: '6', name: 'Internal Meeting', isBillable: false, isNotesRequired: false, restrictedToProjects: [] },
+    { id: '7', name: 'Training', isBillable: false, isNotesRequired: false, restrictedToProjects: [] },
+    { id: '8', name: 'Rework / Revisions', isBillable: false, defaultRate: 0, isNotesRequired: true, restrictedToProjects: [] },
 ];
 
 const MOCK_ENTRIES: TimeEntry[] = [
@@ -411,10 +410,10 @@ const MOCK_ENTRIES: TimeEntry[] = [
     { id: 'ent_101', userId: 'CRED004/08-22', projectId: 'p1', categoryId: '1', date: relativeDate(0), startTime: '09:00', durationMinutes: 240, description: 'Skylight frame load calculations', isBillable: true, status: 'SUBMITTED' },
     { id: 'ent_102', userId: 'CRED004/08-22', projectId: 'p2', categoryId: '1', date: relativeDate(0), startTime: '14:00', durationMinutes: 120, description: 'Residence beam sizing revision', isBillable: true, status: 'SUBMITTED' },
     { id: 'ent_103', userId: 'CRED006/02-24', projectId: 'p1', categoryId: '2', date: relativeDate(0), startTime: '09:30', durationMinutes: 180, description: 'Drafted skylight connection details', isBillable: true, status: 'SUBMITTED' },
-    { id: 'ent_104', userId: 'CRED007/05-24', projectId: 'p1', categoryId: '4', date: relativeDate(0), startTime: '11:00', durationMinutes: 90, description: 'Reviewed drafting package', isBillable: true, status: 'APPROVED', proofUrl: 'https://example.com/proof/review-log.pdf' },
+    { id: 'ent_104', userId: 'CRED007/05-24', projectId: 'p1', categoryId: '4', date: relativeDate(0), startTime: '11:00', durationMinutes: 90, description: 'Reviewed drafting package', isBillable: true, status: 'APPROVED' },
     { id: 'ent_105', userId: 'CRED008/10-24', projectId: 'p3', categoryId: '7', date: relativeDate(0), startTime: '10:00', durationMinutes: 60, description: 'RISA training session', isBillable: false, status: 'APPROVED' },
     // Last week
-    { id: 'ent_106', userId: 'CRED004/08-22', projectId: 'p1', categoryId: '1', date: relativeDate(-4), startTime: '09:00', durationMinutes: 480, description: 'Full-day design workshop', isBillable: true, status: 'APPROVED', proofUrl: 'https://example.com/proof/workshop.pdf' },
+    { id: 'ent_106', userId: 'CRED004/08-22', projectId: 'p1', categoryId: '1', date: relativeDate(-4), startTime: '09:00', durationMinutes: 480, description: 'Full-day design workshop', isBillable: true, status: 'APPROVED' },
     { id: 'ent_107', userId: 'CRED006/02-24', projectId: 'p1', categoryId: '2', date: relativeDate(-4), startTime: '09:00', durationMinutes: 420, description: 'Drafting production sheets', isBillable: true, status: 'APPROVED' },
     { id: 'ent_108', userId: 'CRED006/02-24', projectId: 'p4', categoryId: '2', date: relativeDate(-5), startTime: '10:00', durationMinutes: 300, description: 'Mall expansion as-built drafting', isBillable: true, status: 'LOCKED' },
     { id: 'ent_109', userId: 'CRED007/05-24', projectId: 'p3', categoryId: '6', date: relativeDate(-3), startTime: '16:00', durationMinutes: 120, description: 'Weekly internal coordination', isBillable: false, status: 'APPROVED' },

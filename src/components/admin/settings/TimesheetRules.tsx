@@ -87,19 +87,6 @@ const TimesheetRules: React.FC<TimesheetRulesProps> = ({ data, onChange }) => {
                             <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${data.requireDescription ? 'translate-x-6' : 'translate-x-1'}`} />
                         </button>
                     </div>
-
-                    <div className="flex items-center justify-between py-2 border-b border-slate-50">
-                        <div>
-                            <span className="text-sm font-medium text-slate-700">Require Proof / Attachment</span>
-                            <p className="text-xs text-slate-500">Mandatory file upload for timesheets.</p>
-                        </div>
-                        <button
-                            onClick={() => handleChange('requireProof', !data.requireProof)}
-                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${data.requireProof ? 'bg-blue-600' : 'bg-slate-200'}`}
-                        >
-                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${data.requireProof ? 'translate-x-6' : 'translate-x-1'}`} />
-                        </button>
-                    </div>
                 </div>
             </div>
 

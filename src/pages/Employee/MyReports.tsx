@@ -4,7 +4,6 @@ import ReportsFilterBar from '../../components/employee/reports/ReportsFilterBar
 import ReportsKPICards from '../../components/employee/reports/ReportsKPICards';
 import ReportsCharts from '../../components/employee/reports/ReportsCharts';
 import ReportsBreakdown from '../../components/employee/reports/ReportsBreakdown';
-import ProofComplianceCard from '../../components/employee/reports/ProofComplianceCard';
 import ReportsTable from '../../components/employee/reports/ReportsTable';
 import { mockBackend } from '../../services/mockBackend';
 import type { TimeEntry, Project } from '../../types/schema';
@@ -201,10 +200,10 @@ const MyReportsPage: React.FC = () => {
                 <ReportsKPICards stats={stats} />
             </ErrorBoundary>
 
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
+            <div className="grid grid-cols-1">
 
-                {/* Main Content (Charts & Breakdowns) - 8 Cols */}
-                <div className="xl:col-span-8">
+                {/* Main Content (Charts & Breakdowns) */}
+                <div>
                     <ErrorBoundary name="Charts">
                         <ReportsCharts trendData={trendData} pieData={pieData} />
                     </ErrorBoundary>
@@ -219,13 +218,6 @@ const MyReportsPage: React.FC = () => {
                             searchQuery={searchQuery}
                             onSearchChange={setSearchQuery}
                         />
-                    </ErrorBoundary>
-                </div>
-
-                {/* Right Sidebar (Compliance & Summary) - 4 Cols */}
-                <div className="xl:col-span-4">
-                    <ErrorBoundary name="ProofCompliance">
-                        <ProofComplianceCard entries={filteredEntries} />
                     </ErrorBoundary>
                 </div>
 

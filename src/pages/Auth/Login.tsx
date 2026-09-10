@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Lock, Mail, UserCircle, ShieldCheck, ArrowRight } from 'lucide-react';
+import { useNavigate, Link } from 'react-router-dom';
+import { Lock, Mail, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 
-// Mock Microsoft Icon
 const MicrosoftIcon = () => (
     <svg className="h-5 w-5 mr-2" viewBox="0 0 23 23" xmlns="http://www.w3.org/2000/svg">
         <path fill="#f35022" d="M1 1h10v10H1z" />
@@ -16,17 +15,13 @@ const MicrosoftIcon = () => (
 
 const LoginPage: React.FC = () => {
     const navigate = useNavigate();
-    const { error, info } = useToast();
+    const { error: toastError, info } = useToast();
     const { login, user } = useAuth();
 
-    // Local form state
-    const [role, setRole] = useState<'EMPLOYEE' | 'ADMIN'>('EMPLOYEE');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
-    // const [msLoading, setMsLoading] = useState(false);
 
-    // Determine redirect path
     useEffect(() => {
         if (user) {
             if (user.role === 'ADMIN') navigate('/admin/dashboard');
@@ -34,33 +29,21 @@ const LoginPage: React.FC = () => {
         }
     }, [user, navigate]);
 
-    // Auto-fill demo credentials based on role
-    // Auto-fill demo credentials based on role
-    useEffect(() => {
-        if (role === 'ADMIN') {
-            setEmail('dhiraj@credaec.in');
-            setPassword(''); // clear password or set default
-        } else {
-            setEmail('naresh@credaec.in');
-            setPassword('');
-        }
-    }, [role]);
-
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
 
         try {
-            await login(email, role);
-            // Navigation handled by useEffect
+            await login(email, password);
         } catch {
-            error('Login failed: Invalid credentials or role. Please check your email and role selection.');
+            toastError('Invalid email or password. Please try again.');
+        } finally {
             setLoading(false);
         }
     };
 
     const handleMicrosoftLogin = () => {
-        info('Microsoft Logic not implemented yet. Please use Standard Login.');
+        info('Microsoft login is not available yet. Please use email and password.');
     };
 
     return (
@@ -94,26 +77,6 @@ const LoginPage: React.FC = () => {
                         <p className="text-slate-500 mt-2">Enter your details to access the workspace.</p>
                     </div>
 
-                    {/* Role Switcher */}
-                    <div className="flex p-1 bg-slate-100 rounded-lg mb-8">
-                        <button
-                            onClick={() => setRole('EMPLOYEE')}
-                            className={`flex-1 flex items-center justify-center py-2.5 text-sm font-medium rounded-md transition-all ${role === 'EMPLOYEE' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                                }`}
-                        >
-                            <UserCircle className="h-4 w-4 mr-2" />
-                            Employee
-                        </button>
-                        <button
-                            onClick={() => setRole('ADMIN')}
-                            className={`flex-1 flex items-center justify-center py-2.5 text-sm font-medium rounded-md transition-all ${role === 'ADMIN' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
-                                }`}
-                        >
-                            <ShieldCheck className="h-4 w-4 mr-2" />
-                            Admin
-                        </button>
-                    </div>
-
                     <form onSubmit={handleLogin} className="space-y-5">
                         <div>
                             <label className="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
@@ -131,7 +94,15 @@ const LoginPage: React.FC = () => {
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
+                            <div className="flex items-center justify-between mb-1">
+                                <label className="block text-sm font-medium text-slate-700">Password</label>
+                                <Link
+                                    to="/forgot-password"
+                                    className="text-sm text-blue-600 hover:text-blue-700 font-medium"
+                                >
+                                    Forgot password?
+                                </Link>
+                            </div>
                             <div className="relative">
                                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
                                 <input
@@ -169,20 +140,12 @@ const LoginPage: React.FC = () => {
                         </div>
                     </div>
 
-                    {/* Microsoft SSO Button */}
                     <button
                         onClick={handleMicrosoftLogin}
-                        // disabled={msLoading}
                         className="w-full flex items-center justify-center px-4 py-2.5 border border-slate-200 rounded-lg shadow-sm bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
                     >
-                        {/* {msLoading ? (
-                            <span className="inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-slate-600"></span>
-                        ) : ( */}
-                        <>
-                            <MicrosoftIcon />
-                            Sign in with Microsoft
-                        </>
-                        {/* )} */}
+                        <MicrosoftIcon />
+                        Sign in with Microsoft
                     </button>
 
                     <div className="mt-8 pt-6 border-t border-slate-100 text-center">

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, User, Mail, Briefcase, Shield } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { X, User, Mail, Briefcase, Shield, Lock } from 'lucide-react';
+import { userService } from '../../../services/authService';
+import { useToast } from '../../../hooks/useToast';
 
 interface AddEmployeeModalProps {
     isOpen: boolean;
@@ -9,37 +10,47 @@ interface AddEmployeeModalProps {
 }
 
 const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({ isOpen, onClose, onSuccess }) => {
+    const { success, error: showError } = useToast();
     const [formData, setFormData] = useState({
         firstName: '',
         lastName: '',
         email: '',
         designation: '',
+        department: '',
+        password: 'Credence@2026',
         role: 'EMPLOYEE' as 'ADMIN' | 'EMPLOYEE'
     });
 
     if (!isOpen) return null;
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        mockBackend.addUser({
-            name: `${formData.firstName} ${formData.lastName}`,
-            email: formData.email,
-            designation: formData.designation,
-            department: 'General',
-            role: formData.role
-        });
+        try {
+            await userService.create({
+                name: `${formData.firstName} ${formData.lastName}`,
+                email: formData.email,
+                designation: formData.designation,
+                department: formData.department || 'General',
+                password: formData.password,
+                role: formData.role
+            });
 
-        onSuccess();
-        onClose();
-        // Reset form
-        setFormData({
-            firstName: '',
-            lastName: '',
-            email: '',
-            designation: '',
-            role: 'EMPLOYEE'
-        });
+            success('Employee created successfully.');
+            onSuccess();
+            onClose();
+            setFormData({
+                firstName: '',
+                lastName: '',
+                email: '',
+                designation: '',
+                department: '',
+                password: 'Credence@2026',
+                role: 'EMPLOYEE'
+            });
+        } catch {
+            showError('Failed to create employee');
+        }
     };
 
     return (
@@ -120,6 +131,21 @@ const AddEmployeeModal: React.FC<AddEmployeeModalProps> = ({ isOpen, onClose, on
                                 placeholder="e.g. Senior Developer"
                                 value={formData.designation}
                                 onChange={e => setFormData({ ...formData, designation: e.target.value })}
+                            />
+                        </div>
+                    </div>
+
+                    {/* Password */}
+                    <div className="space-y-1.5">
+                        <label className="text-xs font-medium text-slate-700">Temporary Password</label>
+                        <div className="relative">
+                            <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                            <input
+                                type="text"
+                                required
+                                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                                value={formData.password}
+                                onChange={e => setFormData({ ...formData, password: e.target.value })}
                             />
                         </div>
                     </div>

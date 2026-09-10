@@ -21,7 +21,6 @@ const AdminTimesheetsPage: React.FC = () => {
     const [filterProjectId, setFilterProjectId] = useState('all');
     const [filterClientId, setFilterClientId] = useState('all');
     const [filterStatus, setFilterStatus] = useState('all');
-    const [proofFilter, setProofFilter] = useState('all');
 
     const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
     const [isAddEntryOpen, setIsAddEntryOpen] = useState(false);
@@ -98,8 +97,6 @@ const AdminTimesheetsPage: React.FC = () => {
                 onClientChange={setFilterClientId}
                 statusFilter={filterStatus}
                 onStatusChange={setFilterStatus}
-                proofFilter={proofFilter}
-                onProofFilterChange={setProofFilter}
             />
 
             <TimesheetSummaryCards key={`cards-${refreshKey}`} dateRange={dateRange} />
@@ -145,7 +142,6 @@ const AdminTimesheetsPage: React.FC = () => {
                                 filterClientId={filterClientId}
                                 filterStatus={filterStatus}
                                 dateRange={dateRange}
-                                proofFilter={proofFilter}
                             />
                         )}
                         {activeTab === 'logs' && (
@@ -156,7 +152,6 @@ const AdminTimesheetsPage: React.FC = () => {
                                 filterClientId={filterClientId}
                                 filterStatus={filterStatus}
                                 dateRange={dateRange}
-                                proofFilter={proofFilter}
                             />
                         )}
                         {activeTab === 'live' && <LiveTrackingTab key={`live-${refreshKey}`} />}

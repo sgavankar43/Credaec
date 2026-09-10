@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { mockBackend } from '../../services/mockBackend';
 import type { TimeEntry } from '../../types/schema';
 
@@ -25,18 +25,18 @@ const UtilizationChart: React.FC = () => {
     }, []);
 
     return (
-        <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm h-96">
-            <h3 className="text-lg font-semibold text-slate-800 mb-6">Billable vs Non-Billable</h3>
+        <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm">
+            <h3 className="text-lg font-semibold text-slate-800 mb-4">Billable vs Non-Billable</h3>
 
-            <div className="h-64 w-full" style={{ minWidth: 0, minHeight: 0 }}>
+            <div className="relative h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                         <Pie
                             data={data}
                             cx="50%"
                             cy="50%"
-                            innerRadius={80}
-                            outerRadius={110}
+                            innerRadius={70}
+                            outerRadius={100}
                             paddingAngle={5}
                             dataKey="value"
                             stroke="none"
@@ -47,14 +47,22 @@ const UtilizationChart: React.FC = () => {
                             ))}
                         </Pie>
                         <Tooltip />
-                        <Legend verticalAlign="bottom" height={36} iconType="circle" />
                     </PieChart>
                 </ResponsiveContainer>
+
+                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                    <div className="text-3xl font-bold text-slate-800">{utilization}%</div>
+                    <div className="text-xs text-slate-500 font-medium uppercase tracking-wide">Utilization</div>
+                </div>
             </div>
 
-            <div className="text-center mt-[-140px] pointer-events-none mb-[110px]">
-                <div className="text-3xl font-bold text-slate-800">{utilization}%</div>
-                <div className="text-xs text-slate-500 font-medium uppercase tracking-wide">Utilization</div>
+            <div className="flex items-center justify-center gap-6 mt-4">
+                {data.map(entry => (
+                    <div key={entry.name} className="flex items-center gap-2">
+                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: entry.color }} />
+                        <span className="text-sm text-slate-600">{entry.name}</span>
+                    </div>
+                ))}
             </div>
         </div>
     );

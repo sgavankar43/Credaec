@@ -1,5 +1,4 @@
 import React from 'react';
-import { Image as ImageIcon } from 'lucide-react';
 
 interface RecentHistoryEntry {
     id: string;
@@ -7,7 +6,6 @@ interface RecentHistoryEntry {
     category: string;
     durationMinutes: number;
     status: string;
-    proof?: boolean;
 }
 
 interface RecentHistoryCardProps {
@@ -34,9 +32,8 @@ const RecentHistoryCard: React.FC<RecentHistoryCardProps> = ({ entries }) => {
                     <div key={entry.id} className="p-4 hover:bg-slate-50 transition-colors flex items-center justify-between group">
                         <div className="min-w-0 pr-4">
                             <div className="font-medium text-sm text-slate-900 truncate">{entry.projectName}</div>
-                            <div className="text-xs text-slate-500 mt-0.5 flex items-center space-x-2">
+                            <div className="text-xs text-slate-500 mt-0.5">
                                 <span>{entry.category}</span>
-                                {entry.proof && <ImageIcon className="h-3 w-3 text-purple-400" />}
                             </div>
                         </div>
                         <div className="text-right flex-shrink-0">

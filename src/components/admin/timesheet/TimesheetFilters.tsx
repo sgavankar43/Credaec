@@ -16,8 +16,6 @@ interface TimesheetFiltersProps {
     onClientChange: (id: string) => void;
     statusFilter: string;
     onStatusChange: (status: string) => void;
-    proofFilter: string;
-    onProofFilterChange: (filter: string) => void;
 }
 
 const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
@@ -30,12 +28,9 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
     clientId,
     onClientChange,
     statusFilter,
-    onStatusChange,
-    proofFilter,
-    onProofFilterChange
+    onStatusChange
 }) => {
     const [clients, setClients] = useState<Client[]>([]);
-    const [proofMissingCount, setProofMissingCount] = useState(0);
 
     // Mock data for dropdowns
     const employees = mockBackend.getUsers().filter(u => u.role === 'EMPLOYEE');
@@ -43,11 +38,6 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
 
     useEffect(() => {
         setClients(mockBackend.getClients());
-
-        // Calculate proof missing count dynamically
-        const entries = mockBackend.getEntries();
-        const missing = entries.filter(e => e.isBillable && !e.proofUrl).length;
-        setProofMissingCount(missing);
     }, []);
 
     const handleClearAll = () => {
@@ -56,7 +46,6 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
         onProjectChange('all');
         onClientChange('all');
         onStatusChange('all');
-        onProofFilterChange('all');
     };
 
     return (
@@ -160,35 +149,6 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
                 >
                     Approval Pending
                 </button>
-
-                <div className="h-4 w-px bg-slate-200 mx-2"></div>
-
-                {/* Proof Chips */}
-                <button
-                    onClick={() => onProofFilterChange(proofFilter === 'required' ? 'all' : 'required')}
-                    className={`px-3 py-1 rounded-full text-xs font-medium transition-colors border ${proofFilter === 'required'
-                        ? 'bg-blue-100 text-blue-700 border-blue-300'
-                        : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'
-                        }`}
-                >
-                    Proof Required
-                </button>
-                <button
-                    onClick={() => onProofFilterChange(proofFilter === 'missing' ? 'all' : 'missing')}
-                    className={`px-3 py-1 rounded-full text-xs font-medium border ${proofFilter === 'missing'
-                        ? 'bg-rose-100 text-rose-700 border-rose-300'
-                        : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                        } flex items-center gap-1`}
-                >
-                    Proof Missing
-                    {proofMissingCount > 0 && (
-                        <span className="bg-rose-200 text-rose-800 text-[10px] w-4 h-4 rounded-full inline-flex items-center justify-center">
-                            {proofMissingCount}
-                        </span>
-                    )}
-                </button>
-
-                <div className="h-4 w-px bg-slate-200 mx-2"></div>
 
                 <div className="ml-auto">
                     <button

@@ -7,7 +7,7 @@ import WeeklyGrid from '../../components/employee/timesheet/WeeklyGrid';
 import type { DayStats } from '../../components/employee/timesheet/WeeklyGrid';
 import DailyEntriesTable from '../../components/employee/timesheet/DailyEntriesTable';
 import type { TimeEntryRow } from '../../components/employee/timesheet/DailyEntriesTable';
-import { WeeklySummaryCard, ProofPendingTimesheetCard, ValidationChecklist } from '../../components/employee/timesheet/TimesheetSidebar';
+import { WeeklySummaryCard, ValidationChecklist } from '../../components/employee/timesheet/TimesheetSidebar';
 import SubmitModal from '../../components/employee/timesheet/SubmitModal';
 import { useAuth } from '../../hooks/useAuth';
 import { mockBackend } from '../../services/mockBackend';
@@ -91,7 +91,6 @@ const TimesheetPage: React.FC = () => {
             category: categories.find(c => c.id === e.categoryId)?.name || e.categoryId,
             notes: e.description,
             isBillable: e.isBillable,
-            hasProof: e.proofUrl ? true : false,
             status: e.status
         }));
     }, [entries, selectedDate, categories]);
@@ -101,16 +100,9 @@ const TimesheetPage: React.FC = () => {
     const weekDates = weekStats.map(d => d.date);
     const totalWeekHours = weekStats.reduce((acc, curr) => acc + curr.totalHours, 0);
     const billableWeekHours = weekStats.reduce((acc, curr) => acc + curr.billableHours, 0);
-    const weekMissingProof = entries.filter(e => weekDates.includes(e.date) && e.isBillable && !e.proofUrl).length;
 
-    const getValidationErrors = () => {
-        return entries
-            .filter(e => weekDates.includes(e.date) && e.isBillable && !e.proofUrl)
-            .map(e => `Proof required for ${mockBackend.getProjectById(e.projectId)?.name || e.projectId}`);
-    };
-
-    const validationErrors = getValidationErrors();
-    const canSubmit = status === 'DRAFT' && totalWeekHours > 0 && validationErrors.length === 0;
+    const validationErrors: string[] = [];
+    const canSubmit = status === 'DRAFT' && totalWeekHours > 0;
 
     const handleSubmit = () => {
         setIsSubmitModalOpen(true);
@@ -243,10 +235,6 @@ const TimesheetPage: React.FC = () => {
                     <ValidationChecklist
                         errors={validationErrors}
                         warnings={[]}
-                    />
-
-                    <ProofPendingTimesheetCard
-                        missingCount={weekMissingProof}
                     />
 
                     {!isLocked && (

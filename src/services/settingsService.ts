@@ -18,7 +18,6 @@ export interface TimesheetConfig {
     allowFutureEntries: boolean;
     allowBackdatedEntries: boolean;
     requireDescription: boolean;
-    requireProof: boolean;
     autoSubmitWeekly: boolean; // Sunday 11:59 PM
     approvalMode: 'SINGLE_LEVEL' | 'MULTI_LEVEL';
 }
@@ -86,7 +85,6 @@ const DEFAULT_SETTINGS: AppSettings = {
         allowFutureEntries: false,
         allowBackdatedEntries: true,
         requireDescription: true,
-        requireProof: true,
         autoSubmitWeekly: false,
         approvalMode: 'SINGLE_LEVEL'
     },

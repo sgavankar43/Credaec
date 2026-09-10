@@ -1,19 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Search, Filter, MoreHorizontal, Mail, Shield, User as UserIcon, Trash2, UserCog, Power } from 'lucide-react';
-import { mockBackend, type User } from '../../services/mockBackend';
+import { userService, type ApiUser } from '../../services/authService';
+import { useAuth } from '../../hooks/useAuth';
 import AddEmployeeModal from '../../components/admin/team/AddEmployeeModal';
 import { useToast } from '../../hooks/useToast';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 const TeamPage: React.FC = () => {
-    const { success } = useToast();
-    const [users, setUsers] = useState<User[]>([]);
+    const { success, error: showError } = useToast();
+    const { user: currentUser } = useAuth();
+    const [users, setUsers] = useState<ApiUser[]>([]);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
-    const [userToDelete, setUserToDelete] = useState<User | null>(null);
+    const [userToDelete, setUserToDelete] = useState<ApiUser | null>(null);
 
-    const refreshUsers = () => {
-        setUsers(mockBackend.getUsers());
+    const refreshUsers = async () => {
+        try {
+            setUsers(await userService.getAll());
+        } catch {
+            showError('Failed to load users');
+        }
     };
 
     useEffect(() => {
@@ -52,32 +58,49 @@ const TeamPage: React.FC = () => {
         );
     };
 
-    const handleToggleRole = (user: User) => {
+    const handleToggleRole = async (user: ApiUser) => {
         const newRole = user.role === 'ADMIN' ? 'EMPLOYEE' : 'ADMIN';
-        mockBackend.updateUserRole(user.id, newRole);
-        refreshUsers();
-        setActiveMenuId(null);
-        success(`${user.name} is now ${newRole.toLowerCase()}.`);
+        try {
+            await userService.update(user.id, { role: newRole });
+            await refreshUsers();
+            setActiveMenuId(null);
+            success(`${user.name} is now ${newRole.toLowerCase()}.`);
+        } catch {
+            showError('Failed to update role');
+        }
     };
 
-    const handleToggleStatus = (user: User) => {
+    const handleToggleStatus = async (user: ApiUser) => {
         const newStatus = user.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-        mockBackend.updateUserStatus(user.id, newStatus);
-        refreshUsers();
-        setActiveMenuId(null);
-        success(`${user.name} is now ${newStatus.toLowerCase()}.`);
+        try {
+            await userService.update(user.id, { status: newStatus });
+            await refreshUsers();
+            setActiveMenuId(null);
+            success(`${user.name} is now ${newStatus.toLowerCase()}.`);
+        } catch {
+            showError('Failed to update status');
+        }
     };
 
-    const handleDelete = (user: User) => {
+    const handleDelete = (user: ApiUser) => {
         setUserToDelete(user);
         setActiveMenuId(null);
     };
 
-    const confirmDelete = () => {
+    const confirmDelete = async () => {
         if (userToDelete) {
-            mockBackend.deleteUser(userToDelete.id);
-            refreshUsers();
-            success(`Employee "${userToDelete.name}" removed.`);
+            if (currentUser && currentUser.id === userToDelete.id) {
+                showError('You cannot delete your own account.');
+                setUserToDelete(null);
+                return;
+            }
+            try {
+                await userService.deleteUser(userToDelete.id);
+                await refreshUsers();
+                success(`Employee "${userToDelete.name}" removed.`);
+            } catch {
+                showError('Failed to delete user');
+            }
         }
         setUserToDelete(null);
     };

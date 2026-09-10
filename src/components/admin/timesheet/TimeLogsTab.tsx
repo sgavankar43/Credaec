@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Clock, Paperclip, MessageSquare, AlertCircle } from 'lucide-react';
+import { Clock, MessageSquare } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
 import { format, parseISO, isWithinInterval } from 'date-fns';
 import { resolveDateRange } from '../../../utils/dateRange';
@@ -10,7 +10,6 @@ interface TimeLogsTabProps {
     filterClientId: string;
     filterStatus: string;
     dateRange: string;
-    proofFilter: string;
 }
 
 const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
@@ -18,8 +17,7 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
     filterProjectId,
     filterClientId,
     filterStatus,
-    dateRange,
-    proofFilter
+    dateRange
 }) => {
     interface EnrichedLog {
         id: string;
@@ -29,7 +27,6 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
         task: string;
         duration: string;
         billable: boolean;
-        proof: boolean;
         status: string;
         notes: string;
     }
@@ -51,8 +48,6 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
             entries = entries.filter(e => clientProjects.includes(e.projectId));
         }
         if (filterStatus !== 'all') entries = entries.filter(e => e.status === filterStatus);
-        if (proofFilter === 'required') entries = entries.filter(e => e.isBillable);
-        if (proofFilter === 'missing') entries = entries.filter(e => e.isBillable && !e.proofUrl);
         entries = entries.filter(e => isWithinInterval(parseISO(e.date), { start: range.start, end: range.end }));
 
         entries = [...entries].sort((a, b) => b.date.localeCompare(a.date));
@@ -73,14 +68,13 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
                 task: category ? category.name : entry.categoryId,
                 duration: `${hours}h ${minutes}m`,
                 billable: entry.isBillable,
-                proof: !!entry.proofUrl,
                 status: entry.status,
                 notes: entry.description || ''
             };
         });
 
         setLogs(enrichedLogs);
-    }, [filterEmployeeId, filterProjectId, filterClientId, filterStatus, dateRange, proofFilter]);
+    }, [filterEmployeeId, filterProjectId, filterClientId, filterStatus, dateRange]);
 
     return (
         <div className="overflow-x-auto">
@@ -92,7 +86,6 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
                         <th className="px-6 py-4">Project / Task</th>
                         <th className="px-6 py-4">Duration</th>
                         <th className="px-6 py-4">Notes</th>
-                        <th className="px-6 py-4">Proof</th>
                         <th className="px-6 py-4">Status</th>
                         <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
@@ -115,19 +108,6 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
                                     </div>
                                 </td>
                                 <td className="px-6 py-4">
-                                    {log.proof ? (
-                                        <span className="inline-flex items-center text-emerald-600 text-xs font-medium bg-emerald-50 px-2 py-1 rounded-full border border-emerald-100">
-                                            <Paperclip className="w-3 h-3 mr-1" /> Attached
-                                        </span>
-                                    ) : log.billable ? (
-                                        <span className="inline-flex items-center text-rose-600 text-xs font-medium bg-rose-50 px-2 py-1 rounded-full border border-rose-100">
-                                            <AlertCircle className="w-3 h-3 mr-1" /> Missing
-                                        </span>
-                                    ) : (
-                                        <span className="text-slate-400 text-xs">-</span>
-                                    )}
-                                </td>
-                                <td className="px-6 py-4">
                                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${log.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' :
                                         log.status === 'SUBMITTED' ? 'bg-blue-100 text-blue-800' :
                                             log.status === 'REJECTED' ? 'bg-rose-100 text-rose-800' :
@@ -143,7 +123,7 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
                         ))
                     ) : (
                         <tr>
-                            <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
+                            <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
                                 <Clock className="w-12 h-12 mx-auto mb-3 opacity-20" />
                                 <p>No time logs found for this period.</p>
                             </td>

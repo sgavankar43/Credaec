@@ -30,7 +30,6 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
     const totalMinutes = entries.reduce((sum, e) => sum + e.durationMinutes, 0);
     const billableMinutes = entries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
     const nonBillableMinutes = totalMinutes - billableMinutes;
-    const proofMissingCount = entries.filter(e => e.isBillable && !e.proofUrl).length;
 
     let status = 'NO_ENTRIES';
     if (entries.length > 0) {
@@ -67,7 +66,7 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
 
     const handleDownload = () => {
         const rows = [
-            ['ID', 'Date', 'Employee', 'Project', 'Category', 'Duration (m)', 'Billable', 'Proof Attached', 'Status', 'Notes'],
+            ['ID', 'Date', 'Employee', 'Project', 'Category', 'Duration (m)', 'Billable', 'Status', 'Notes'],
             ...entries.map(e => {
                 const project = projects.find(p => p.id === e.projectId);
                 const category = categories.find(c => c.id === e.categoryId);
@@ -80,7 +79,6 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
                     category?.name || e.categoryId,
                     String(e.durationMinutes),
                     e.isBillable ? 'Yes' : 'No',
-                    e.proofUrl ? 'Yes' : 'No',
                     e.status,
                     `"${notes}"`
                 ];
@@ -185,7 +183,7 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
             </div>
 
             {/* Stats Bar */}
-            <div className="grid grid-cols-4 divide-x divide-slate-100 border-b border-slate-200 bg-slate-50/50">
+            <div className="grid grid-cols-3 divide-x divide-slate-100 border-b border-slate-200 bg-slate-50/50">
                 <div className="p-4 text-center">
                     <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Total Hours</div>
                     <div className="text-xl font-bold text-slate-900">{formatDuration(totalMinutes)}</div>
@@ -197,10 +195,6 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
                 <div className="p-4 text-center">
                     <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Non-Billable</div>
                     <div className="text-xl font-bold text-slate-600">{formatDuration(nonBillableMinutes)}</div>
-                </div>
-                <div className="p-4 text-center">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Missing Proof</div>
-                    <div className="text-xl font-bold text-rose-600">{proofMissingCount}</div>
                 </div>
             </div>
 
@@ -239,7 +233,6 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
                                                         {entry.isBillable ? (
                                                             <>
                                                                 <CheckCircle className="w-3 h-3" /> Billable
-                                                                {!entry.proofUrl && <span className="text-rose-600 font-medium">• Proof Missing</span>}
                                                             </>
                                                         ) : (
                                                             'Non-Billable'

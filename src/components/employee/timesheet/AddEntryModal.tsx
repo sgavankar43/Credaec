@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, Calendar, Upload } from 'lucide-react';
+import { X, Save, Calendar } from 'lucide-react';
 import { mockBackend } from '../../../services/mockBackend';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
@@ -19,7 +19,6 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
     const { error } = useToast();
     const [projects, setProjects] = useState<Project[]>([]);
     const [categories, setCategories] = useState<TaskCategory[]>([]);
-    const [proofFile, setProofFile] = useState<File | null>(null);
     const [formData, setFormData] = useState({
         projectId: '',
         categoryId: '',
@@ -34,7 +33,6 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
         if (isOpen) {
             setProjects(mockBackend.getProjects());
             setCategories(mockBackend.getTaskCategories());
-            setProofFile(null);
             setFormData(prev => ({
                 ...prev,
                 date: selectedDate || new Date().toISOString().split('T')[0]
@@ -84,8 +82,7 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
                 durationMinutes: totalMinutes,
                 status: 'DRAFT',
                 isBillable: formData.isBillable,
-                date: formData.date,
-                proofUrl: proofFile ? proofFile.name : undefined
+                date: formData.date
             };
             mockBackend.addEntry(newEntry);
             onSave();
@@ -193,7 +190,7 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
                         </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2">
+                    <div className="flex items-center pt-2">
                         <label className="flex items-center space-x-2 cursor-pointer">
                             <input
                                 type="checkbox"
@@ -202,17 +199,6 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
                                 className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                             />
                             <span className="text-sm text-slate-700 font-medium">Billable</span>
-                        </label>
-
-                        <label className="flex items-center space-x-2 cursor-pointer text-sm text-blue-600 hover:text-blue-700 font-medium">
-                            <Upload className="h-4 w-4" />
-                            <span>{proofFile ? proofFile.name : 'Attach proof'}</span>
-                            <input
-                                type="file"
-                                accept="image/*,.pdf"
-                                onChange={(e) => setProofFile(e.target.files ? e.target.files[0] : null)}
-                                className="hidden"
-                            />
                         </label>
                     </div>
 
