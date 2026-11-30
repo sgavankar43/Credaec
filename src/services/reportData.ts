@@ -1,7 +1,8 @@
 import { endOfDay, format, isWithinInterval, startOfDay } from 'date-fns';
 import { resolveDateRange } from '../utils/dateRange';
-import type { TimeEntry } from '../types/schema';
-import { mockBackend } from './mockBackend';
+import type { TimeEntry, Project, User, TaskCategory, Client, Invoice } from '../types/schema';
+import { apiClient } from './apiClient';
+import { formatDuration, durationToMs } from '../lib/duration';
 
 export type ReportTabId = 'productivity' | 'projects' | 'clients' | 'categories' | 'approvals';
 
@@ -197,17 +198,21 @@ const resolveFilterInterval = (filters: ReportsFilters): { current: DateInterval
     return { current: { start: info.start, end: info.end }, previous: { start: prev.start, end: prev.end }, label: info.label };
 };
 
-const sumMinutes = (list: TimeEntry[]): number => list.reduce((sum, e) => sum + e.durationMinutes, 0);
+const exactMinutes = (entry: TimeEntry): number => durationToMs(entry) / 60000;
+const sumMinutes = (list: TimeEntry[]): number => list.reduce((sum, e) => sum + exactMinutes(e), 0);
 const sumBillableMinutes = (list: TimeEntry[]): number =>
-    list.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
+    list.filter(e => e.isBillable).reduce((sum, e) => sum + exactMinutes(e), 0);
+const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
-    const projects = mockBackend.getProjects();
-    const users = mockBackend.getUsers();
-    const categories = mockBackend.getTaskCategories();
-    const clients = mockBackend.getClients();
-    const invoices = mockBackend.getInvoices();
-    const allEntries = mockBackend.getEntries();
+export const buildReportDataset = async (filters: ReportsFilters): Promise<ReportDataset> => {
+    const [projects, users, categories, clients, invoices, allEntries] = await Promise.all([
+        apiClient.get<Project[]>('/projects'),
+        apiClient.get<User[]>('/users'),
+        apiClient.get<TaskCategory[]>('/categories'),
+        apiClient.get<Client[]>('/clients'),
+        apiClient.get<Invoice[]>('/invoices'),
+        apiClient.get<TimeEntry[]>('/entries'),
+    ]);
 
     const projectMap = new Map(projects.map(p => [p.id, p]));
     const userMap = new Map(users.map(u => [u.id, u]));
@@ -287,12 +292,12 @@ export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
                 currency: project?.currency || 'USD',
                 estimatedHours: project?.estimatedHours || 0,
                 usedHours: project?.usedHours || 0,
-                usedPct: project && project.estimatedHours > 0 ? Math.round((project.usedHours / project.estimatedHours) * 100) : 0,
+                usedPct: project && project.estimatedHours > 0 ? Math.round(((project.usedHours ?? 0) / project.estimatedHours) * 100) : 0,
                 budgetAmount: project?.budgetAmount,
                 teamSize: project?.teamMembers.length || 0,
                 rangeMinutes: totalMinutes,
                 rangeBillableMinutes: billableMinutes,
-                rangeRevenue: isInternal ? 0 : Math.round((billableMinutes / 60) * rate),
+                rangeRevenue: isInternal ? 0 : round2((billableMinutes / 60) * rate),
                 rate,
                 isInternal,
             };
@@ -304,8 +309,8 @@ export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
         const project = projectMap.get(e.projectId);
         if (!project) return;
         const agg = entryAggByClient.get(project.clientId) || { minutes: 0, billable: 0, projectIds: new Set<string>() };
-        agg.minutes += e.durationMinutes;
-        if (e.isBillable) agg.billable += e.durationMinutes;
+        agg.minutes += exactMinutes(e);
+        if (e.isBillable) agg.billable += exactMinutes(e);
         agg.projectIds.add(project.id);
         entryAggByClient.set(project.clientId, agg);
     });
@@ -342,7 +347,7 @@ export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
             const totalMinutes = sumMinutes(list);
             const billableMinutes = sumBillableMinutes(list);
             const minutesByProject = new Map<string, number>();
-            list.forEach(e => minutesByProject.set(e.projectId, (minutesByProject.get(e.projectId) || 0) + e.durationMinutes));
+            list.forEach(e => minutesByProject.set(e.projectId, (minutesByProject.get(e.projectId) || 0) + exactMinutes(e)));
             const topProjectId = [...minutesByProject.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
             return {
                 id: categoryId,
@@ -375,7 +380,7 @@ export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
                 initials: user?.avatarInitials || '??',
                 rangeLabel: label,
                 submittedOn: status === 'DRAFT' ? '-' : lastDate ? format(parseDateLocal(lastDate), 'MMM d') : '-',
-                hours: Math.round((totalMinutes / 60) * 10) / 10,
+                hours: round2(totalMinutes / 60),
                 status,
                 approvedBy: status === 'APPROVED' || status === 'LOCKED' ? 'Admin' : '-',
                 remarks,
@@ -427,14 +432,9 @@ export const buildReportDataset = (filters: ReportsFilters): ReportDataset => {
     };
 };
 
-export const formatHours = (minutes: number): string => {
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    if (h === 0) return `${m}m`;
-    return m === 0 ? `${h}h` : `${h}h ${m}m`;
-};
+export const formatHours = (minutes: number): string => formatDuration(minutes * 60);
 
-export const formatHoursDecimal = (minutes: number): string => `${(minutes / 60).toFixed(1)}h`;
+export const formatHoursDecimal = (minutes: number): string => `${(minutes / 60).toFixed(2)}h`;
 
 export const formatMoney = (amount: number, currency: string): string =>
     currency === 'INR' ? `₹${Math.round(amount).toLocaleString('en-IN')}` : `$${Math.round(amount).toLocaleString('en-US')}`;

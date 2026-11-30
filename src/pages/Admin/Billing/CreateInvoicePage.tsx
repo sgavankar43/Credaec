@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Save, Plus, Trash2, Building2, MapPin } from 'lucide-react';
+import { ArrowLeft, Save, Plus, Trash2, Building2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { mockBackend } from '../../../services/mockBackend';
-import { settingsService } from '../../../services/settingsService'; // Import Settings Service
+import { apiClient } from '../../../services/apiClient';
+import { settingsService, DEFAULT_SETTINGS } from '../../../services/settingsService';
+import { formatCurrency } from '../../../lib/currency';
 import { useToast } from '../../../hooks/useToast';
-import type { Client, Project } from '../../../types/schema';
-import type { Invoice, InvoiceItem } from '../../../services/mockBackend';
+import type { Client, Project, Invoice, InvoiceItem } from '../../../types/schema';
 
 const CreateInvoicePage: React.FC = () => {
     const navigate = useNavigate();
@@ -14,12 +14,11 @@ const CreateInvoicePage: React.FC = () => {
     const [projects, setProjects] = useState<Project[]>([]);
     const [selectedClient, setSelectedClient] = useState<Client | undefined>(undefined);
 
-    // Initial load of settings
-    const appSettings = settingsService.getSettings();
+    const appSettings = DEFAULT_SETTINGS;
 
     const [formData, setFormData] = useState({
         // Invoice Meta
-        invoiceNo: `${appSettings.billing.invoicePrefix}${new Date().getFullYear()}-${Math.floor(Math.random() * 10000)}`,
+        invoiceNo: '',
         invoiceDate: new Date().toISOString().split('T')[0],
         dueDate: '',
         paymentTerms: appSettings.billing.defaultPaymentTerms,
@@ -29,11 +28,12 @@ const CreateInvoicePage: React.FC = () => {
         senderName: appSettings.company.name,
         senderAddress: appSettings.company.address,
         senderCityState: `${appSettings.company.city}, ${appSettings.company.state}`,
-        senderEmail: 'billing@credaec.in', // Usually would be in settings too, but static for now if not in type
+        senderEmail: appSettings.company.email || '',
 
         // Client/Project
         clientId: '',
         projectId: '',
+        currency: 'INR' as Invoice['currency'],
 
         // Financials
         items: [] as InvoiceItem[],
@@ -44,14 +44,37 @@ const CreateInvoicePage: React.FC = () => {
     });
 
     useEffect(() => {
-        setClients(mockBackend.getClients());
-        setProjects(mockBackend.getProjects());
+        Promise.all([
+            apiClient.get<Client[]>('/clients'),
+            apiClient.get<Project[]>('/projects'),
+            settingsService.getSettings(),
+            apiClient.get<{ invoiceNo: string }>('/invoices/next-number').catch(() => ({ invoiceNo: '' })),
+        ]).then(([c, p, s, next]) => {
+            setClients(c);
+            setProjects(p);
+            setFormData(prev => ({
+                ...prev,
+                invoiceNo: next.invoiceNo || `${s.billing.invoicePrefix}${new Date().getFullYear()}-0001`,
+                paymentTerms: s.billing.defaultPaymentTerms,
+                senderName: s.company.name,
+                senderAddress: s.company.address,
+                senderCityState: `${s.company.city}, ${s.company.state}`,
+                senderEmail: s.company.email || '',
+                notes: s.billing.invoiceNotesTemplate,
+                taxRate: s.billing.defaultTaxPercentage,
+            }));
+        }).catch(() => {});
     }, []);
 
     const handleClientChange = (clientId: string) => {
         const client = clients.find(c => c.id === clientId);
         setSelectedClient(client);
-        setFormData(prev => ({ ...prev, clientId, projectId: '' }));
+        setFormData(prev => ({
+            ...prev,
+            clientId,
+            projectId: '',
+            currency: client?.currency === 'USD' ? 'USD' : 'INR',
+        }));
     };
 
     const clientProjects = projects.filter(p => p.clientId === formData.clientId);
@@ -104,8 +127,13 @@ const CreateInvoicePage: React.FC = () => {
             return;
         }
 
-        const project = projects.find(p => p.id === formData.projectId);
         const subtotal = calculateSubtotal();
+        if (subtotal <= 0) {
+            error('Add at least one line item with an amount before saving the invoice.');
+            return;
+        }
+
+        const project = projects.find(p => p.id === formData.projectId);
         const taxAmount = calculateTax();
         const total = calculateTotal();
 
@@ -129,18 +157,21 @@ const CreateInvoicePage: React.FC = () => {
             date: formData.invoiceDate,
             dueDate,
             status,
-            clientId: selectedClient?.id || '',
-            clientName: selectedClient?.companyName || '',
+            clientId: formData.clientId,
+            clientName: selectedClient?.companyName || selectedClient?.name || '',
             projectId: formData.projectId,
             projectName: project?.name || '',
+            currency: formData.currency,
+            type: 'FIXED',
             amount: total,
             subtotal,
             taxAmount,
+            discount: formData.discount,
             totalAmount: total,
             items: invoiceItems
         };
 
-        mockBackend.addInvoice(newInvoice);
+        await apiClient.post<Invoice>('/invoices', newInvoice);
         success(`Invoice ${newInvoice.invoiceNo} saved as ${status.toLowerCase()}.`);
         navigate('/admin/billing/invoices');
     };
@@ -254,24 +285,21 @@ const CreateInvoicePage: React.FC = () => {
                                 onChange={(e) => handleClientChange(e.target.value)}
                             >
                                 <option value="">Select Client...</option>
-                                {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                                {clients.map(c => <option key={c.id} value={c.id}>{c.companyName || c.name}</option>)}
                             </select>
 
                             {selectedClient && (
                                 <div className="p-4 border border-slate-100 rounded-lg bg-white shadow-sm space-y-2 animate-in fade-in slide-in-from-top-2">
-                                    <h4 className="font-semibold text-slate-900">{selectedClient.companyName}</h4>
-                                    <div className="flex items-start text-sm text-slate-500">
-                                        <MapPin className="h-4 w-4 mr-2 mt-0.5 shrink-0 text-slate-400" />
-                                        <span>
-                                            PO Box {Math.floor(Math.random() * 9000) + 1000}<br />
-                                            {selectedClient.name.split(' ')[0]}'s City<br />
-                                            USA
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center text-sm text-slate-500">
-                                        <Building2 className="h-4 w-4 mr-2 text-slate-400" />
-                                        <span>{selectedClient.email}</span>
-                                    </div>
+                                    <h4 className="font-semibold text-slate-900">{selectedClient.companyName || selectedClient.name}</h4>
+                                    {selectedClient.email && (
+                                        <div className="flex items-center text-sm text-slate-500">
+                                            <Building2 className="h-4 w-4 mr-2 text-slate-400" />
+                                            <span>{selectedClient.email}</span>
+                                        </div>
+                                    )}
+                                    {selectedClient.phone && (
+                                        <div className="text-sm text-slate-500">{selectedClient.phone}</div>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -312,8 +340,15 @@ const CreateInvoicePage: React.FC = () => {
                                     />
                                 </div>
                                 <div>
-                                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Notice</h3>
-                                    <p className="text-sm text-slate-500 mt-2 italic">Automated Billing</p>
+                                    <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Currency</h3>
+                                    <select
+                                        className="w-full p-2 bg-white border-b border-slate-200 text-slate-700 focus:outline-none focus:border-blue-500"
+                                        value={formData.currency}
+                                        onChange={(e) => setFormData(prev => ({ ...prev, currency: e.target.value as Invoice['currency'] }))}
+                                    >
+                                        <option value="INR">INR (₹)</option>
+                                        <option value="USD">USD ($)</option>
+                                    </select>
                                 </div>
                             </div>
                         </div>
@@ -360,7 +395,7 @@ const CreateInvoicePage: React.FC = () => {
                                             />
                                         </td>
                                         <td className="py-3 text-right font-medium text-slate-900">
-                                            ${item.amount.toFixed(2)}
+                                            {formatCurrency(item.amount, formData.currency)}
                                         </td>
                                         <td className="py-3 text-center">
                                             <button onClick={() => removeItem(item.id)} className="text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -411,7 +446,7 @@ const CreateInvoicePage: React.FC = () => {
                         <div className="w-full md:w-80 space-y-3">
                             <div className="flex justify-between text-slate-600">
                                 <span>Subtotal</span>
-                                <span>${calculateSubtotal().toFixed(2)}</span>
+                                <span>{formatCurrency(calculateSubtotal(), formData.currency)}</span>
                             </div>
                             <div className="flex justify-between text-slate-600 items-center">
                                 <span>Tax Rate (%)</span>
@@ -424,7 +459,7 @@ const CreateInvoicePage: React.FC = () => {
                             </div>
                             <div className="flex justify-between text-slate-600">
                                 <span>Tax Amount</span>
-                                <span>${calculateTax().toFixed(2)}</span>
+                                <span>{formatCurrency(calculateTax(), formData.currency)}</span>
                             </div>
                             <div className="flex justify-between text-slate-600 items-center">
                                 <span>Discount</span>
@@ -438,7 +473,7 @@ const CreateInvoicePage: React.FC = () => {
                             <div className="h-px bg-slate-200 my-2"></div>
                             <div className="flex justify-between text-xl font-bold text-slate-900">
                                 <span>Total</span>
-                                <span>${calculateTotal().toFixed(2)}</span>
+                                <span>{formatCurrency(calculateTotal(), formData.currency)}</span>
                             </div>
                         </div>
                     </div>

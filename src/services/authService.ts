@@ -1,4 +1,4 @@
-import { apiClient, setTokens, clearTokens } from './apiClient';
+import { apiClient, setTokens, logoutSession } from './apiClient';
 import type { AuthUser } from '../context/AuthContext';
 
 interface LoginResponse {
@@ -39,13 +39,7 @@ export const authService = {
     },
 
     async logout(): Promise<void> {
-        const refreshToken = localStorage.getItem('credence_refresh_token');
-        try {
-            await apiClient.post('/auth/logout', { refreshToken });
-        } catch {
-            // ignore errors on logout
-        }
-        clearTokens();
+        await logoutSession();
     },
 };
 

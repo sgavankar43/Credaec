@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check, X, Bell, Inbox } from 'lucide-react';
 import { cn } from '../../../../lib/utils';
-import { mockBackend } from '../../../../services/mockBackend';
+import { apiClient } from '../../../../services/apiClient';
 import type { ReportDataset, EntryGroupStatus } from '../../../../services/reportData';
 import { useToast } from '../../../../hooks/useToast';
 
@@ -54,18 +54,18 @@ const TimesheetApprovalReport: React.FC<TimesheetApprovalReportProps> = ({ datas
 
     const clearSelection = () => setSelectedIds([]);
 
-    const handleBulk = (status: 'APPROVED' | 'REJECTED') => {
+    const handleBulk = async (status: 'APPROVED' | 'REJECTED') => {
         if (selectedActionable.length === 0) {
             info('Select rows with open entries first.');
             return;
         }
         let entryCount = 0;
-        selectedActionable.forEach(row => {
-            row.openEntryIds.forEach(entryId => {
-                mockBackend.updateEntryStatus(entryId, status);
+        for (const row of selectedActionable) {
+            for (const entryId of row.openEntryIds) {
+                await apiClient.put(`/entries/${entryId}`, { status });
                 entryCount++;
-            });
-        });
+            }
+        }
         clearSelection();
         onDataChange();
         success(`${status === 'APPROVED' ? 'Approved' : 'Rejected'} ${entryCount} ${entryCount === 1 ? 'entry' : 'entries'} from ${selectedActionable.length} ${selectedActionable.length === 1 ? 'employee' : 'employees'}.`);

@@ -12,6 +12,7 @@ export interface User {
     role: Role;
     status: UserStatus;
     avatarUrl?: string; // For UI
+    avatarInitials?: string;
     department?: string;
     designation?: string;
     joiningDate?: string;
@@ -32,6 +33,7 @@ export interface Client {
 export type ProjectStatus = 'PLANNED' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
 export type ProjectType = 'HOURLY' | 'FIXED' | 'RETAINER' | 'INTERNAL';
 export type Priority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+export type ProjectPhase = 'SCHEMATIC_DESIGN' | 'DESIGN_DEVELOPMENT' | 'CONSTRUCTION_DOCS' | 'BIDDING' | 'CONSTRUCTION_ADMIN' | 'POST_CONSTRUCTION';
 
 export interface Project {
     id: string;
@@ -42,6 +44,7 @@ export interface Project {
     status: ProjectStatus;
     type: ProjectType;
     priority: Priority;
+    phase?: ProjectPhase;
 
     description?: string;
     startDate: string;
@@ -53,6 +56,9 @@ export interface Project {
     currency: 'USD' | 'INR' | 'EUR' | 'GBP';
     estimatedHours: number;
     monthlyHourCap?: number;
+    usedHours?: number;
+    billableHours?: number;
+    managerName?: string;
 
     // Billing Config
     billingMode: 'HOURLY_RATE' | 'FIXED_FEE' | 'RETAINER';
@@ -99,9 +105,7 @@ export interface Project {
     };
 
     // Legacy metrics (kept for compatibility, though likely computed)
-    usedHours: number;
     usedBudget?: number;
-    billableHours: number;
     projectManagerId?: string; // Kept for quick lookup
 }
 
@@ -138,10 +142,16 @@ export interface TimeEntry {
     startTime?: string;
     endTime?: string;
     durationMinutes: number;
+    durationSeconds?: number;
+    durationMs?: number;
 
     description?: string;
     isBillable: boolean;
     status: TimeEntryStatus;
+    submittedAt?: string;
+    approvedBy?: string;
+    approvedAt?: string;
+    lockedAt?: string;
 }
 
 export interface Timesheet {
@@ -165,9 +175,133 @@ export interface AvailabilityEvent {
     start?: Date;
     end?: Date;
     isAllDay?: boolean;
-    resourceId?: string; // Employee ID if LEAVE
-    userId?: string; // Legacy/Optional
+    resourceId?: string;
+    userId?: string;
     notes?: string;
     createdBy?: string;
     createdAt: string;
+}
+
+export interface InvoiceItem {
+    id: string;
+    description: string;
+    quantity: number;
+    unitPrice: number;
+    amount: number;
+    timeEntryId?: string;
+}
+
+export interface PaymentRecord {
+    id: string;
+    amount: number;
+    date: string;
+    mode: 'BANK_TRANSFER' | 'UPI' | 'CASH' | 'CHEQUE' | 'ONLINE';
+    referenceNo?: string;
+    notes?: string;
+}
+
+export interface Invoice {
+    id: string;
+    invoiceNo: string;
+    clientId: string;
+    clientName: string;
+    projectId?: string;
+    projectName?: string;
+    date: string;
+    dueDate?: string;
+    currency: 'USD' | 'INR';
+    status: 'DRAFT' | 'SENT' | 'PAID' | 'PARTIAL' | 'OVERDUE' | 'CANCELLED';
+    items: InvoiceItem[];
+    subtotal: number;
+    taxAmount: number;
+    discount?: number;
+    totalAmount: number;
+    paidAmount: number;
+    balanceAmount: number;
+    notes?: string;
+    createdBy?: string;
+    createdAt?: string;
+    payments: PaymentRecord[];
+    type?: string;
+}
+
+export interface ApprovalEntry {
+    id: string;
+    date: string;
+    projectId: string;
+    projectName: string;
+    categoryId: string;
+    categoryName: string;
+    durationMinutes: number;
+    durationSeconds?: number;
+    durationMs?: number;
+    isBillable: boolean;
+    status: TimeEntryStatus;
+    description?: string;
+    startTime?: string | null;
+    endTime?: string | null;
+}
+
+export interface ApprovalRequest {
+    id: string;
+    employeeId: string;
+    employeeName: string;
+    avatarInitials: string;
+    weekStartDate?: string;
+    weekEndDate?: string;
+    weekRange: string;
+    submittedOn: string;
+    submittedAt?: string;
+    status: 'PENDING' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'OVERDUE';
+    totalHours: number;
+    billableHours: number;
+    nonBillableHours: number;
+    totalSeconds?: number;
+    billableSeconds?: number;
+    nonBillableSeconds?: number;
+    projectCount: number;
+    projects: string[];
+    projectIds?: string[];
+    approvedBy?: string;
+    lastUpdated?: string;
+    remarks?: string;
+    costRate?: number;
+    totalCost?: number;
+    billableValue?: number;
+    entries?: ApprovalEntry[];
+}
+
+export interface PayrollRun {
+    id: string;
+    period: string;
+    status: 'DRAFT' | 'LOCKED' | 'PAID';
+    totalEmployees: number;
+    totalPayable: number;
+    totalApprovedHours: number;
+    generatedAt: string;
+    generatedBy: string;
+    isLocked: boolean;
+}
+
+export interface PayrollRecord {
+    id: string;
+    payrollRunId: string;
+    employeeId: string;
+    employeeName: string;
+    designation: string;
+    department: string;
+    joinDate: string;
+    totalHours: number;
+    approvedHours: number;
+    billableHours: number;
+    nonBillableHours: number;
+    rateType: 'HOURLY' | 'MONTHLY';
+    hourlyRate: number;
+    basePay: number;
+    overtimeHours: number;
+    overtimeAmount: number;
+    bonus: number;
+    deductions: number;
+    totalPayable: number;
+    status: 'DRAFT' | 'APPROVED' | 'PAID' | 'HOLD';
 }

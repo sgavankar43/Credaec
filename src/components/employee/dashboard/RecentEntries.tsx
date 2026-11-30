@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Search, Filter, MoreHorizontal, FileText } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAuth } from '../../../hooks/useAuth';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
+import { durationToSeconds } from '../../../lib/duration';
 import type { TimeEntry } from '../../../types/schema';
 
 interface RecentActivityEntry extends TimeEntry {
@@ -17,45 +18,52 @@ const RecentEntries: React.FC = () => {
     const [entries, setEntries] = useState<RecentActivityEntry[]>([]);
 
     useEffect(() => {
-        if (user) {
-            const allEntries = mockBackend.getEntries(user.id);
-            const projects = mockBackend.getProjects();
-            const categories = mockBackend.getTaskCategories();
+        if (!user) return;
 
-            // Sort: Newest first
-            allEntries.sort((a, b) => {
-                const dateA = new Date(`${a.date}T${a.startTime || '00:00'}`);
-                const dateB = new Date(`${b.date}T${b.startTime || '00:00'}`);
-                return dateB.getTime() - dateA.getTime();
-            });
+        const fetchData = async () => {
+            try {
+                const [allEntries, projects, categories] = await Promise.all([
+                    apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}`),
+                    apiClient.get<{ id: string; name: string }[]>('/projects'),
+                    apiClient.get<{ id: string; name: string }[]>('/categories'),
+                ]);
 
-            // Enrich entries
-            const enriched = allEntries.slice(0, 5).map(e => {
-                const project = projects.find(p => p.id === e.projectId);
-                const category = categories.find(c => c.id === e.categoryId);
-                return {
-                    ...e,
-                    projectName: project?.name || 'Unknown Project',
-                    taskCategory: category?.name || e.categoryId,
-                    durationSeconds: e.durationMinutes * 60,
-                    notes: e.description
-                };
-            });
-            setEntries(enriched);
-        }
+                allEntries.sort((a, b) => {
+                    const dateA = new Date(`${a.date}T${a.startTime || '00:00'}`);
+                    const dateB = new Date(`${b.date}T${b.startTime || '00:00'}`);
+                    return dateB.getTime() - dateA.getTime();
+                });
+
+                const enriched = allEntries.slice(0, 5).map(e => {
+                    const project = projects.find(p => p.id === e.projectId);
+                    const category = categories.find(c => c.id === e.categoryId);
+                    return {
+                        ...e,
+                        projectName: project?.name || 'Unknown Project',
+                        taskCategory: category?.name || e.categoryId,
+                        durationSeconds: durationToSeconds(e),
+                        notes: e.description
+                    };
+                });
+                setEntries(enriched);
+            } catch {
+                setEntries([]);
+            }
+        };
+
+        fetchData();
     }, [user]);
 
     const getStatusColor = (status: string) => {
         switch (status) {
             case 'APPROVED': return 'bg-emerald-50 text-emerald-700 border-emerald-100';
-            case 'PENDING': return 'bg-amber-50 text-amber-700 border-amber-100'; // Added PENDING
+            case 'PENDING': return 'bg-amber-50 text-amber-700 border-amber-100';
             case 'REJECTED': return 'bg-rose-50 text-rose-700 border-rose-100';
             case 'LOCKED': return 'bg-slate-100 text-slate-600 border-slate-200';
             default: return 'bg-white text-slate-600 border-slate-200';
         }
     };
 
-    // Helper to format seconds to duration string
     const formatDuration = (seconds?: number) => {
         if (!seconds) return '-';
         const h = Math.floor(seconds / 3600);
@@ -150,7 +158,6 @@ const RecentEntries: React.FC = () => {
     );
 };
 
-// Helper Icon for this component
 const DollarSignIcon = ({ className }: { className?: string }) => (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
         <line x1="12" x2="12" y1="1" y2="23" />

@@ -25,41 +25,46 @@ const EmployeeSidebar: React.FC = () => {
     ];
 
     return (
-        <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800">
-            {/* Brand Header */}
-            <div className="h-16 flex items-center px-6 border-b border-slate-800 bg-slate-950">
-                <span className="text-xl font-bold text-white tracking-wider">CREDENCE</span>
-                <span className="ml-2 text-xs font-medium text-emerald-400 border border-emerald-400/30 px-1.5 py-0.5 rounded">EMP</span>
-            </div>
-
-            {/* User Profile Snippet */}
-            <div className="p-4 bg-slate-900/50 border-b border-slate-800">
-                <div className="flex items-center space-x-3">
-                    <div className="h-10 w-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-bold">
-                        {user?.avatarInitials}
+        <aside className="w-64 bg-[#003D7A] text-blue-100/80 flex flex-col shadow-xl">
+            <div className="h-20 flex items-center px-5 border-b border-white/10">
+                <div className="flex items-center gap-3">
+                    <div className="h-11 w-11 rounded-xl bg-white flex items-center justify-center shadow-md shrink-0">
+                        <img src="/credence-logo.png" alt="Credence" className="h-9 w-9 object-contain" />
                     </div>
-                    <div>
-                        <div className="text-sm font-medium text-white">{user?.name}</div>
-                        <div className="text-xs text-slate-500">{user?.designation}</div>
+                    <div className="leading-tight">
+                        <span className="text-[15px] font-bold text-white tracking-wide block">Credence Timesheet</span>
+                        <span className="text-[10px] font-semibold text-blue-200/70 uppercase tracking-widest">Employee Portal</span>
                     </div>
                 </div>
             </div>
 
-            <nav className="flex-1 py-6 px-3 space-y-1 overflow-y-auto">
+            <div className="px-4 py-3.5 border-b border-white/10">
+                <div className="flex items-center space-x-3">
+                    <div className="h-10 w-10 rounded-full bg-[#F7941D] flex items-center justify-center text-white font-bold text-sm shadow-sm">
+                        {user?.avatarInitials}
+                    </div>
+                    <div>
+                        <div className="text-sm font-semibold text-white">{user?.name}</div>
+                        <div className="text-xs text-blue-200/60">{user?.designation}</div>
+                    </div>
+                </div>
+            </div>
+
+            <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
                 {navItems.map((item) => (
                     <NavLink
                         key={item.path}
                         to={item.path}
                         className={({ isActive }) =>
                             cn(
-                                "flex items-center px-3 py-2.5 rounded-lg text-sm font-medium transition-colors",
+                                "flex items-center px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150",
                                 isActive
-                                    ? "bg-blue-600 text-white shadow-md"
-                                    : "hover:bg-slate-800 hover:text-white"
+                                    ? "bg-white/15 text-white shadow-sm"
+                                    : "hover:bg-white/8 hover:text-white"
                             )
                         }
                     >
-                        <item.icon className="h-5 w-5 mr-3" />
+                        <item.icon className="h-[18px] w-[18px] mr-3 opacity-70" />
                         {item.name}
                     </NavLink>
                 ))}

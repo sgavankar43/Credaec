@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Clock, Calendar, User, Briefcase } from 'lucide-react';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
 import { useToast } from '../../hooks/useToast';
 import { format, differenceInMinutes, parse } from 'date-fns';
 import type { User as UserType, Project, TaskCategory } from '../../types/schema';
@@ -12,7 +12,7 @@ interface ManualEntryModalProps {
     filterEmployeeId?: string;
 }
 
-const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, onSuccess }) => {
+const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, onSuccess, filterEmployeeId }) => {
     const { error, success } = useToast();
     const [loading, setLoading] = useState(false);
     const [employees, setEmployees] = useState<UserType[]>([]);
@@ -31,15 +31,18 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
 
     useEffect(() => {
         if (isOpen) {
-            setEmployees(mockBackend.getUsers().filter(u => u.role === 'EMPLOYEE'));
-            setProjects(mockBackend.getProjects());
-            setCategories(mockBackend.getTaskCategories());
+            apiClient.get<UserType[]>('/users').then(users => setEmployees(users.filter(u => u.role === 'EMPLOYEE'))).catch(() => {});
+            apiClient.get<Project[]>('/projects').then(setProjects).catch(() => {});
+            apiClient.get<TaskCategory[]>('/categories').then(setCategories).catch(() => {});
+            if (filterEmployeeId) {
+                setFormData(prev => ({ ...prev, employeeId: filterEmployeeId }));
+            }
         }
-    }, [isOpen]);
+    }, [isOpen, filterEmployeeId]);
 
     if (!isOpen) return null;
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setLoading(true);
 
@@ -54,7 +57,7 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
                 return;
             }
 
-            mockBackend.addEntry({
+            await apiClient.post('/entries', {
                 userId: formData.employeeId,
                 projectId: formData.projectId,
                 categoryId: formData.categoryId,
@@ -62,18 +65,16 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
                 startTime: `${formData.date}T${formData.startTime}:00`,
                 endTime: `${formData.date}T${formData.endTime}:00`,
                 durationMinutes: durationMinutes,
+                durationSeconds: durationMinutes * 60,
                 description: formData.description,
-                isBillable: true, // Default to billable for admin entry
-                status: 'APPROVED', // Admin entries are auto-approved
-                // userName: selectedEmployee?.name || 'Unknown', // Not in schema but might be needed by some mocks
+                isBillable: true,
+                status: 'APPROVED',
             });
 
-            setTimeout(() => {
-                setLoading(false);
-                onSuccess?.();
-                onClose();
-                success('Entry added successfully');
-            }, 500);
+            setLoading(false);
+            onSuccess?.();
+            onClose();
+            success('Entry added successfully');
         } catch (error) {
             console.error("Failed to add entry", error);
             setLoading(false);
@@ -106,7 +107,7 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
                                     className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none bg-white"
                                 >
                                     <option value="">Select Employee...</option>
-                                    {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                                    {employees.map(e => (<option key={e.id} value={e.id}>{e.name}</option>))}
                                 </select>
                             </div>
                         </div>
@@ -121,7 +122,7 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
                                     className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none bg-white"
                                 >
                                     <option value="">Select Project...</option>
-                                    {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                    {projects.map(p => (<option key={p.id} value={p.id}>{p.name}</option>))}
                                 </select>
                             </div>
                         </div>
@@ -136,15 +137,7 @@ const ManualEntryModal: React.FC<ManualEntryModalProps> = ({ isOpen, onClose, on
                             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-100 focus:border-blue-500 outline-none bg-white"
                         >
                             <option value="">Select Category...</option>
-                            {categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
-                            {/* Assuming categoryId in TimeEntry stores the name for now based on previous mock data observation, 
-                                but schema says categoryId. If mockBackend stores names, we stick to names or IDs. 
-                                Let's assume names for now if other components use names, or IDs if strictly following schema.
-                                Checking schema TaskCategory has id and name. 
-                                Checking TimeEntry has categoryId. 
-                                Let's use ID if possible, but previous code used 'Engineering' etc strings? 
-                                Let's use name as value if previous mock data used strings, or ID if it used IDs. 
-                                Mock data in TimeLogsTab used 'Engineering' (string). So I will use name for now to match UI. */}
+                            {categories.map(c => (<option key={c.id} value={c.id}>{c.name}</option>))}
                         </select>
                     </div>
 

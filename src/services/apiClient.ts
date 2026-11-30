@@ -16,41 +16,69 @@ export function clearTokens() {
     setTokens(null, null);
 }
 
-async function refreshAccessToken(): Promise<boolean> {
-    if (!refreshToken) return false;
-    try {
-        const res = await fetch(`${API_BASE}/auth/refresh-token`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ refreshToken }),
-        });
-        if (!res.ok) return false;
-        const data = await res.json();
-        accessToken = data.accessToken;
-        localStorage.setItem('credence_token', data.accessToken);
-        return true;
-    } catch {
-        return false;
-    }
+let refreshPromise: Promise<boolean> | null = null;
+
+function performRefresh(): Promise<boolean> {
+    if (!refreshToken) return Promise.resolve(false);
+    return fetch(`${API_BASE}/auth/refresh-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+    })
+        .then(async (res) => {
+            if (!res.ok) return false;
+            const data = await res.json();
+            // Refresh tokens rotate on use, so the replacement must be stored
+            // or the next refresh would replay a token the server just revoked.
+            setTokens(data.accessToken, data.refreshToken || refreshToken);
+            return true;
+        })
+        .catch(() => false);
 }
 
-async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function refreshAccessToken(): Promise<boolean> {
+    if (!refreshToken) return false;
+    // Parallel 401s share one refresh call — a second call with the same
+    // rotating token would be rejected and force a spurious logout.
+    if (!refreshPromise) {
+        refreshPromise = performRefresh().finally(() => {
+            refreshPromise = null;
+        });
+    }
+    return refreshPromise;
+}
+
+interface ApiOptions extends Omit<RequestInit, 'body' | 'headers'> {
+    body?: unknown;
+    headers?: Record<string, string>;
+}
+
+async function apiFetch<T>(path: string, options: ApiOptions = {}): Promise<T> {
+    const { body, headers: extraHeaders, ...rest } = options;
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        ...(options.headers as Record<string, string> || {}),
+        ...(extraHeaders || {}),
     };
 
     if (accessToken) {
         headers['Authorization'] = `Bearer ${accessToken}`;
     }
 
-    let res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    // Bodies are resolved per attempt: a body factory such as logout's must
+    // read the rotated refresh token after a refresh, not the spent one.
+    const send = () => fetch(`${API_BASE}${path}`, {
+        ...rest,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(typeof body === 'function' ? (body as () => unknown)() : body),
+    });
+
+    let res = await send();
 
     if (res.status === 401 && accessToken) {
         const refreshed = await refreshAccessToken();
         if (refreshed) {
             headers['Authorization'] = `Bearer ${accessToken}`;
-            res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+            res = await send();
         } else {
             clearTokens();
             window.dispatchEvent(new CustomEvent('auth:logout'));
@@ -69,8 +97,21 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 export const apiClient = {
     get: <T>(path: string) => apiFetch<T>(path),
     post: <T>(path: string, body?: unknown) =>
-        apiFetch<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+        apiFetch<T>(path, { method: 'POST', body }),
     put: <T>(path: string, body?: unknown) =>
-        apiFetch<T>(path, { method: 'PUT', body: body ? JSON.stringify(body) : undefined }),
+        apiFetch<T>(path, { method: 'PUT', body }),
     delete: <T>(path: string) => apiFetch<T>(path, { method: 'DELETE' }),
 };
+
+export async function logoutSession(): Promise<void> {
+    try {
+        await apiFetch('/auth/logout', {
+            method: 'POST',
+            body: () => ({ refreshToken }),
+        });
+    } catch {
+        // Revocation is best effort; the local session is cleared regardless.
+    } finally {
+        clearTokens();
+    }
+}

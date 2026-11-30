@@ -7,7 +7,7 @@ import {
     AlertTriangle
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { PayrollRun } from '../../../services/mockBackend';
+import type { PayrollRun } from '../../../types/schema';
 
 interface PayrollKPIsProps {
     data: PayrollRun | null;

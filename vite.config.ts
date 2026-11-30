@@ -6,7 +6,13 @@ export default defineConfig({
   plugins: [react()],
   server: {
     host: '0.0.0.0',
-    port: 5174,
+    port: 5173,
     allowedHosts: ['pms.credaec.com'],
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:5174',
+        changeOrigin: true,
+      },
+    },
   },
 })

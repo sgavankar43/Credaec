@@ -6,39 +6,39 @@ import { useToast } from '../../../hooks/useToast';
 
 // Imported components
 import CompanySetup from '../../../components/admin/settings/CompanySetup';
-import UserManagement from '../../../components/admin/settings/UserManagement';
 import ProjectClientSettings from '../../../components/admin/settings/ProjectClientSettings';
 import TimesheetRules from '../../../components/admin/settings/TimesheetRules';
 import BillingSettings from '../../../components/admin/settings/BillingSettings';
 import PayrollSettings from '../../../components/admin/settings/PayrollSettings';
-import CategoriesSetup from '../../../components/admin/settings/CategoriesSetup';
 import NotificationSettings from '../../../components/admin/settings/NotificationSettings';
 import SecuritySettings from '../../../components/admin/settings/SecuritySettings';
 import AuditLogsSettings from '../../../components/admin/settings/AuditLogsSettings';
 import IntegrationsSettings from '../../../components/admin/settings/IntegrationsSettings';
 
 const SettingsPage: React.FC = () => {
-    const { success } = useToast();
+    const { success, error } = useToast();
     const [activeSection, setActiveSection] = useState<SettingsSection>('COMPANY');
     const [settings, setSettings] = useState<AppSettings | null>(null);
     const [hasChanges, setHasChanges] = useState(false);
 
     useEffect(() => {
-        // Load settings
-        const loaded = settingsService.getSettings();
-        setSettings(loaded);
+        settingsService.getSettings().then(setSettings).catch(() => setSettings(null));
     }, []);
 
-    const handleSave = () => {
+    const handleSave = async () => {
         if (settings) {
-            settingsService.updateSettings(settings);
+            try {
+                await settingsService.updateSettings(settings);
+                success('Settings saved successfully!');
+                setHasChanges(false);
+            } catch {
+                error('Could not save settings. Please try again.');
+            }
         }
-        success('Settings saved successfully!');
-        setHasChanges(false);
     };
 
     const handleReset = () => {
-        setSettings(settingsService.getSettings());
+        settingsService.getSettings().then(setSettings).catch(() => {});
         setHasChanges(false);
     };
 
@@ -57,13 +57,6 @@ const SettingsPage: React.FC = () => {
         switch (activeSection) {
             case 'COMPANY':
                 return <CompanySetup data={settings.company} onChange={(d) => handleUpdateSection('company', d)} />;
-            case 'USERS':
-                return (
-                    <UserManagement
-                        securityData={settings.security}
-                        onSecurityChange={(d) => handleUpdateSection('security', d)}
-                    />
-                );
             case 'PROJECTS':
                 return <ProjectClientSettings data={settings.projects} onChange={(d) => handleUpdateSection('projects', d)} />;
             case 'TIMESHEETS':
@@ -72,8 +65,6 @@ const SettingsPage: React.FC = () => {
                 return <BillingSettings data={settings.billing} onChange={(d) => handleUpdateSection('billing', d)} />;
             case 'PAYROLL':
                 return <PayrollSettings data={settings.payroll} onChange={(d) => handleUpdateSection('payroll', d)} />;
-            case 'CATEGORIES':
-                return <CategoriesSetup />;
             case 'NOTIFICATIONS':
                 return <NotificationSettings data={settings.notifications} onChange={(d) => handleUpdateSection('notifications', d)} />;
             case 'SECURITY':

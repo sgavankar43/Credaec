@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "qa:api": "node server/scripts/qa-api.cjs",
+    "mail:onboarding": "node server/scripts/send-onboarding-emails.cjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

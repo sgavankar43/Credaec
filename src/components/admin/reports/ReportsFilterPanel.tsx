@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Calendar, Filter, Search, X } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { DEFAULT_REPORT_FILTERS } from '../../../services/reportData';
 import type { ReportsFilters } from '../../../services/reportData';
+import type { Client, Project, User, TaskCategory } from '../../../types/schema';
 
 interface ReportsFilterPanelProps {
     filters: ReportsFilters;
@@ -11,10 +12,24 @@ interface ReportsFilterPanelProps {
 
 const ReportsFilterPanel: React.FC<ReportsFilterPanelProps> = ({ filters, onFilterChange }) => {
 
-    const clients = mockBackend.getClients();
-    const projects = mockBackend.getProjects();
-    const employees = [...mockBackend.getUsers()].sort((a, b) => a.name.localeCompare(b.name));
-    const categories = mockBackend.getTaskCategories();
+    const [clients, setClients] = useState<Client[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [employees, setEmployees] = useState<User[]>([]);
+    const [categories, setCategories] = useState<TaskCategory[]>([]);
+
+    useEffect(() => {
+        Promise.all([
+            apiClient.get<Client[]>('/clients'),
+            apiClient.get<Project[]>('/projects'),
+            apiClient.get<User[]>('/users'),
+            apiClient.get<TaskCategory[]>('/categories'),
+        ]).then(([c, p, u, cat]) => {
+            setClients(c);
+            setProjects(p);
+            setEmployees([...u].sort((a, b) => a.name.localeCompare(b.name)));
+            setCategories(cat);
+        }).catch(() => {});
+    }, []);
 
     // Helper to update a single filter
     const updateFilter = <K extends keyof ReportsFilters>(key: K, value: ReportsFilters[K]) => {

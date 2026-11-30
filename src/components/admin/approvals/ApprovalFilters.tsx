@@ -1,5 +1,6 @@
 import React from 'react';
-import { Calendar, Users, Briefcase, Search, RotateCcw, Save } from 'lucide-react';
+import { Calendar, Users, Briefcase, Search, RotateCcw, Save, Clock, AlertTriangle } from 'lucide-react';
+import type { Project, User } from '../../../types/schema';
 
 export interface ApprovalFilterState {
     dateRange: string;
@@ -16,12 +17,30 @@ export interface ApprovalFilterState {
 interface ApprovalFiltersProps {
     filters: ApprovalFilterState;
     onFilterChange: (newFilters: ApprovalFilterState) => void;
+    employees?: User[];
+    projects?: Project[];
 }
 
-const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChange }) => {
+const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChange, employees = [], projects = [] }) => {
 
     const handleChange = (key: keyof ApprovalFilterState, value: ApprovalFilterState[typeof key]) => {
         onFilterChange({ ...filters, [key]: value });
+    };
+
+    const defaultFilters: ApprovalFilterState = {
+        dateRange: 'all',
+        employeeIds: [],
+        projectIds: [],
+        status: 'ALL',
+        approvalType: '',
+        billableType: '',
+        minHours: '',
+        delayDays: '',
+        searchQuery: '',
+    };
+
+    const handleReset = () => {
+        onFilterChange(defaultFilters);
     };
 
     return (
@@ -38,6 +57,7 @@ const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChan
                         value={filters.dateRange}
                         onChange={(e) => handleChange('dateRange', e.target.value)}
                     >
+                        <option value="all">All Time</option>
                         <option value="this_week">This Week</option>
                         <option value="last_week">Last Week</option>
                         <option value="this_month">This Month</option>
@@ -51,11 +71,15 @@ const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChan
                     <label className="text-xs font-medium text-slate-500 flex items-center">
                         <Users className="h-3 w-3 mr-1" /> Employee
                     </label>
-                    <select className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                    <select
+                        className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        value={filters.employeeIds[0] || 'all'}
+                        onChange={(e) => handleChange('employeeIds', e.target.value === 'all' ? [] : [e.target.value])}
+                    >
                         <option value="all">All Employees</option>
-                        <option value="emp1">Naresh Prajapati</option>
-                        <option value="emp2">Abhishek J</option>
-                        {/* Mock options */}
+                        {employees.map(employee => (
+                            <option key={employee.id} value={employee.id}>{employee.name}</option>
+                        ))}
                     </select>
                 </div>
 
@@ -64,11 +88,15 @@ const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChan
                     <label className="text-xs font-medium text-slate-500 flex items-center">
                         <Briefcase className="h-3 w-3 mr-1" /> Project
                     </label>
-                    <select className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500">
+                    <select
+                        className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        value={filters.projectIds[0] || 'all'}
+                        onChange={(e) => handleChange('projectIds', e.target.value === 'all' ? [] : [e.target.value])}
+                    >
                         <option value="all">All Projects</option>
-                        <option value="p1">Skylights</option>
-                        <option value="p2">City Mall</option>
-                        {/* Mock options */}
+                        {projects.map(project => (
+                            <option key={project.id} value={project.id}>{project.name}</option>
+                        ))}
                     </select>
                 </div>
 
@@ -117,12 +145,43 @@ const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChan
                             <option value="NON_BILLABLE">Non-Billable</option>
                         </select>
                     </div>
+                    <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-500 flex items-center">
+                            <Clock className="h-3 w-3 mr-1" /> Min Hours
+                        </label>
+                        <input
+                            type="number"
+                            min="0"
+                            step="0.5"
+                            placeholder="e.g. 40"
+                            className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            value={filters.minHours}
+                            onChange={(e) => handleChange('minHours', e.target.value)}
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-500 flex items-center">
+                            <AlertTriangle className="h-3 w-3 mr-1" /> Min Delay (days)
+                        </label>
+                        <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            placeholder="e.g. 3"
+                            className="w-full text-sm border-slate-200 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            value={filters.delayDays}
+                            onChange={(e) => handleChange('delayDays', e.target.value)}
+                        />
+                    </div>
                     {/* Extra filters could go here */}
                 </div>
 
                 {/* Action Buttons */}
                 <div className="flex items-center space-x-2">
-                    <button className="flex items-center px-4 py-2 text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors font-medium">
+                    <button
+                        onClick={handleReset}
+                        className="flex items-center px-4 py-2 text-sm text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors font-medium"
+                    >
                         <RotateCcw className="h-4 w-4 mr-2" />
                         Reset
                     </button>
@@ -130,7 +189,10 @@ const ApprovalFilters: React.FC<ApprovalFiltersProps> = ({ filters, onFilterChan
                         <Save className="h-4 w-4 mr-2" />
                         Save View
                     </button>
-                    <button className="flex items-center px-6 py-2 text-sm text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors font-medium shadow-sm">
+                    <button
+                        onClick={() => onFilterChange(filters)}
+                        className="flex items-center px-6 py-2 text-sm text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors font-medium shadow-sm"
+                    >
                         Apply Filters
                     </button>
                 </div>

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clock, XCircle, AlertTriangle, Timer, DollarSign, Send } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { ApprovalRequest } from '../../../services/mockBackend';
+import type { ApprovalRequest } from '../../../types/schema';
 
 interface ApprovalKPICardsProps {
     approvals: ApprovalRequest[];
@@ -93,7 +93,7 @@ const ApprovalKPICards: React.FC<ApprovalKPICardsProps> = ({ approvals, onStatus
                 <div className="flex items-center justify-between">
                     <div>
                         <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wide">Total Hours</p>
-                        <h3 className="text-2xl font-bold text-slate-900">{stats.totalHours.toFixed(1)}</h3>
+                        <h3 className="text-2xl font-bold text-slate-900">{stats.totalHours.toFixed(2)}</h3>
                     </div>
                     <div className="p-2 rounded-lg bg-slate-50 text-slate-600">
                         <Timer className="h-5 w-5" />
@@ -105,7 +105,7 @@ const ApprovalKPICards: React.FC<ApprovalKPICardsProps> = ({ approvals, onStatus
                 <div className="flex items-center justify-between">
                     <div>
                         <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wide">Billable</p>
-                        <h3 className="text-2xl font-bold text-slate-900">{stats.billableHours.toFixed(1)}</h3>
+                        <h3 className="text-2xl font-bold text-slate-900">{stats.billableHours.toFixed(2)}</h3>
                     </div>
                     <div className="p-2 rounded-lg bg-emerald-50 text-emerald-600">
                         <DollarSign className="h-5 w-5" />

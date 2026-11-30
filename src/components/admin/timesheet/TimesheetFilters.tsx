@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Search, SlidersHorizontal, Calendar, X } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
-import type { Client } from '../../../types/schema';
+import { apiClient } from '../../../services/apiClient';
+import type { Client, Project, User } from '../../../types/schema';
 import { resolveDateRange } from '../../../utils/dateRange';
 
 interface TimesheetFiltersProps {
@@ -31,13 +31,13 @@ const TimesheetFilters: React.FC<TimesheetFiltersProps> = ({
     onStatusChange
 }) => {
     const [clients, setClients] = useState<Client[]>([]);
-
-    // Mock data for dropdowns
-    const employees = mockBackend.getUsers().filter(u => u.role === 'EMPLOYEE');
-    const projects = mockBackend.getProjects();
+    const [employees, setEmployees] = useState<User[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
 
     useEffect(() => {
-        setClients(mockBackend.getClients());
+        apiClient.get<User[]>('/users').then(users => setEmployees(users.filter(u => u.role === 'EMPLOYEE'))).catch(() => {});
+        apiClient.get<Project[]>('/projects').then(setProjects).catch(() => {});
+        apiClient.get<Client[]>('/clients').then(setClients).catch(() => {});
     }, []);
 
     const handleClearAll = () => {

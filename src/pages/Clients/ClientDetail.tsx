@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Building2, Mail, Phone, Globe, FileText, Briefcase, Receipt, Users, FolderOpen, Save, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { mockBackend, type Invoice, type User } from '../../services/mockBackend';
-import type { Client, Project, ProjectStatus } from '../../types/schema';
+import { apiClient } from '../../services/apiClient';
+import { durationToSeconds } from '../../lib/duration';
+import type { Client, Project, ProjectStatus, TimeEntry, User, Invoice } from '../../types/schema';
 
 const PROJECT_STATUS_STYLES: Record<ProjectStatus, string> = {
     PLANNED: 'bg-slate-100 text-slate-600',
@@ -33,23 +34,33 @@ const ClientDetail: React.FC = () => {
     const [client, setClient] = useState<Client | null>(null);
     const [isEditing, setIsEditing] = useState(false);
     const [formData, setFormData] = useState<Partial<Client>>({});
+    const [clientProjects, setClientProjects] = useState<Project[]>([]);
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
+    const [users, setUsers] = useState<User[]>([]);
+    const [invoices, setInvoices] = useState<Invoice[]>([]);
 
     useEffect(() => {
         if (id) {
-            const clients = mockBackend.getClients();
-            const found = clients.find(c => c.id === id);
-            if (found) {
-                setClient(found);
-                setFormData(found);
-            } else {
-                navigate('/admin/clients', { replace: true });
-            }
+            apiClient.get<Client>(`/clients/${id}`).then(found => {
+                if (found) {
+                    setClient(found);
+                    setFormData(found);
+                } else {
+                    navigate('/admin/clients', { replace: true });
+                }
+            }).catch(() => navigate('/admin/clients', { replace: true }));
         }
+        apiClient.get<Project[]>('/projects').then(projs => {
+            setClientProjects(projs.filter(p => p.clientId === id));
+        }).catch(() => {});
+        apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
+        apiClient.get<User[]>('/users').then(setUsers).catch(() => {});
+        apiClient.get<Invoice[]>('/invoices').then(setInvoices).catch(() => {});
     }, [id, navigate]);
 
-    const handleSave = () => {
+    const handleSave = async () => {
         if (client && client.id) {
-            const updated = mockBackend.updateClient(client.id, formData);
+            const updated = await apiClient.put<Client>(`/clients/${client.id}`, formData);
             if (updated) {
                 setClient(updated);
                 setIsEditing(false);
@@ -59,26 +70,25 @@ const ClientDetail: React.FC = () => {
 
     if (!client) return <div className="p-8 text-center">Loading client details...</div>;
 
-    const clientProjects: Project[] = mockBackend.getProjects().filter(p => p.clientId === client.id);
-    const clientInvoices = mockBackend.getInvoices().filter(i => i.clientId === client.id);
-    const openInvoices = clientInvoices.filter(i => i.status !== 'PAID' && i.status !== 'CANCELLED');
+    const clientInvoices = invoices.filter(inv => inv.clientId === id);
+    const openInvoices = clientInvoices.filter(inv => inv.status !== 'PAID' && inv.status !== 'CANCELLED');
 
-    const totalHoursLogged = clientProjects.reduce((sum, p) => sum + p.usedHours, 0);
+    const totalHoursLogged = clientProjects.reduce((sum, p) => sum + (p.usedHours ?? 0), 0);
     const totalBillable = clientProjects.reduce((sum, p) => {
         if (p.billingMode === 'FIXED_FEE') return sum + (p.budgetAmount || 0);
-        return sum + p.billableHours * (p.globalRate || 0);
+        return sum + (p.billableHours ?? 0) * (p.globalRate || 0);
     }, 0);
 
     const hoursByUser = new Map<string, number>();
-    mockBackend.getEntries().forEach(entry => {
+    entries.forEach(entry => {
         if (clientProjects.some(p => p.id === entry.projectId)) {
-            hoursByUser.set(entry.userId, (hoursByUser.get(entry.userId) || 0) + entry.durationMinutes);
+            hoursByUser.set(entry.userId, (hoursByUser.get(entry.userId) || 0) + durationToSeconds(entry));
         }
     });
     const topEmployees = Array.from(hoursByUser.entries())
-        .map(([userId, minutes]) => {
-            const user = mockBackend.getUsers().find(u => u.id === userId);
-            return user ? { user, hours: Math.round(minutes / 60) } : null;
+        .map(([userId, seconds]) => {
+            const user = users.find(u => u.id === userId);
+            return user ? { user, hours: Math.round((seconds / 3600) * 100) / 100 } : null;
         })
         .filter((e): e is { user: User; hours: number } => e !== null)
         .sort((a, b) => b.hours - a.hours)
@@ -86,7 +96,7 @@ const ClientDetail: React.FC = () => {
 
     const teamRows = clientProjects.flatMap(p =>
         p.teamMembers.map(m => {
-            const user = mockBackend.getUsers().find(u => u.id === m.userId);
+            const user = users.find(u => u.id === m.userId);
             return { member: m, projectName: p.name, projectCurrency: p.currency, user };
         })
     );
@@ -202,7 +212,7 @@ const ClientDetail: React.FC = () => {
                             </div>
                             <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
                                 <div className="text-xs text-slate-500 uppercase font-semibold mb-1">Hours Logged</div>
-                                <div className="text-2xl font-bold text-slate-900">{totalHoursLogged.toLocaleString()}h</div>
+                                <div className="text-2xl font-bold text-slate-900">{totalHoursLogged.toFixed(2)}h</div>
                             </div>
                             <div className="bg-white p-4 rounded-xl border border-slate-100 shadow-sm">
                                 <div className="text-xs text-slate-500 uppercase font-semibold mb-1">Pending Invoices</div>
@@ -347,8 +357,8 @@ const ClientDetail: React.FC = () => {
                                         </td>
                                         <td className="px-6 py-4 text-slate-600">{p.type}</td>
                                         <td className="px-6 py-4 text-slate-600">
-                                            <div className="font-medium text-slate-900">{p.usedHours}h</div>
-                                            <div className="text-xs text-slate-400">{Math.round((p.usedHours / Math.max(p.estimatedHours, 1)) * 100)}% used</div>
+                                            <div className="font-medium text-slate-900">{(p.usedHours ?? 0).toFixed(2)}h</div>
+                                            <div className="text-xs text-slate-400">{Math.round(((p.usedHours ?? 0) / Math.max(p.estimatedHours, 1)) * 100)}% used</div>
                                         </td>
                                         <td className="px-6 py-4 text-slate-600">
                                             {p.billingMode === 'FIXED_FEE'

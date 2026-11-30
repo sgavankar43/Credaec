@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
+import type { Project, TimeEntry } from '../../types/schema';
+import { durationToSeconds } from '../../lib/duration';
 
 interface BudgetBurnData {
     name: string;
@@ -12,15 +14,18 @@ const ProjectBudgetBurnChart: React.FC = () => {
     const [chartData, setChartData] = useState<BudgetBurnData[]>([]);
 
     useEffect(() => {
-        const loadData = () => {
-            const projects = mockBackend.getProjects();
-            const entries = mockBackend.getEntries();
+        const loadData = async () => {
+            const [projects, entries] = await Promise.all([
+                apiClient.get<Project[]>('/projects'),
+                apiClient.get<TimeEntry[]>('/entries'),
+            ]);
             const activeProjects = projects.filter(p => p.status === 'ACTIVE');
 
             const data = activeProjects.map(project => {
                 const projectEntries = entries.filter(e => e.projectId === project.id);
-                // Calculate actual hours used
-                const actualHours = projectEntries.reduce((sum, e) => sum + (e.durationMinutes || 0), 0) / 60;
+                // Calculate actual hours used from exact seconds
+                const actualSeconds = projectEntries.reduce((sum, e) => sum + durationToSeconds(e), 0);
+                const actualHours = actualSeconds / 3600;
 
                 // Determine planned/budget hours
                 // If budgetAmount exists, use that (assuming simplistic $1 = 1hr for demo if no rate).
@@ -29,8 +34,8 @@ const ProjectBudgetBurnChart: React.FC = () => {
 
                 return {
                     name: project.name.split(' ').slice(0, 2).join(' '), // Shorten name
-                    planned: Math.round(plannedHours),
-                    actual: Math.round(actualHours)
+                    planned: Math.round(plannedHours * 100) / 100,
+                    actual: Math.round(actualHours * 100) / 100
                 };
             }).filter(item => item.planned > 0 || item.actual > 0) // Only show relevant projects
                 .sort((a, b) => b.planned - a.planned) // Sort by biggest projects

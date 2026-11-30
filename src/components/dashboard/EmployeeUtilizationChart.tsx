@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
+import type { TimeEntry, User } from '../../types/schema';
 import { startOfMonth, endOfMonth, isWithinInterval, parseISO } from 'date-fns';
 import { X, ExternalLink } from 'lucide-react';
+import { durationToSeconds } from '../../lib/duration';
 
 interface UtilizationData {
     name: string;
@@ -20,9 +22,12 @@ const EmployeeUtilizationChart: React.FC = () => {
     const [fullData, setFullData] = useState<UtilizationData[]>([]);
 
     useEffect(() => {
-        const loadData = () => {
-            const users = mockBackend.getUsers().filter(u => u.name !== 'Admin User');
-            const entries = mockBackend.getEntries();
+        const loadData = async () => {
+            const [users, entries] = await Promise.all([
+                apiClient.get<User[]>('/users'),
+                apiClient.get<TimeEntry[]>('/entries'),
+            ]);
+            const filteredUsers = users.filter(u => u.name !== 'Admin User');
             const now = new Date();
             const monthStart = startOfMonth(now);
             const monthEnd = endOfMonth(now);
@@ -30,18 +35,18 @@ const EmployeeUtilizationChart: React.FC = () => {
             // Assume standard working hours per month is 160h
             const STANDARD_CAPACITY = 160;
 
-            const data = users.map(user => {
+            const data = filteredUsers.map(user => {
                 // Get user's entries for this month
                 const userEntries = entries.filter(e =>
                     e.userId === user.id &&
                     isWithinInterval(parseISO(e.date), { start: monthStart, end: monthEnd })
                 );
 
-                const billableMinutes = userEntries
+                const billableSeconds = userEntries
                     .filter(e => e.isBillable)
-                    .reduce((sum, e) => sum + e.durationMinutes, 0);
+                    .reduce((sum, e) => sum + durationToSeconds(e), 0);
 
-                const billableHours = billableMinutes / 60;
+                const billableHours = billableSeconds / 3600;
 
                 // Utilization = Billable Hours / Capacity * 100
                 // Default capacity 160h
@@ -52,7 +57,7 @@ const EmployeeUtilizationChart: React.FC = () => {
                     shortName: user.name.split(' ')[0], // First name only for chart
                     utilization: utilization > 100 ? 100 : utilization, // Cap at 100 for viz if needed, or allow over,
                     rawUtilization: utilization,
-                    billableHours: Math.round(billableHours),
+                    billableHours: Math.round(billableHours * 100) / 100,
                     totalCapacity: STANDARD_CAPACITY,
                     designation: user.designation
                 };
@@ -92,7 +97,7 @@ const EmployeeUtilizationChart: React.FC = () => {
                             />
                             <Bar dataKey="utilization" radius={[0, 4, 4, 0]} barSize={20} name="Utilization %">
                                 {chartData.map((entry, index) => (
-                                    <Cell key={`cell-${index}`} fill={entry.utilization < 50 ? '#f59e0b' : entry.utilization < 20 ? '#ef4444' : '#3b82f6'} />
+                                    <Cell key={`cell-${index}`} fill={entry.utilization < 20 ? '#ef4444' : entry.utilization < 50 ? '#f59e0b' : '#3b82f6'} />
                                 ))}
                             </Bar>
                         </BarChart>

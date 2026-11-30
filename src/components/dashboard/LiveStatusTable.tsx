@@ -1,53 +1,59 @@
 
 import React, { useState, useEffect } from 'react';
-import { mockBackend } from '../../services/mockBackend';
-import type { TimeEntry } from '../../types/schema';
+import { timerService, type ActiveTimer } from '../../services/timerService';
+import { apiClient } from '../../services/apiClient';
 
-interface ActiveTimer extends TimeEntry {
-    userName: string;
+interface LiveTimer extends ActiveTimer {
     projectName: string;
     taskCategory: string;
-    durationSeconds: number;
 }
 
 const LiveStatusTable: React.FC = () => {
-    const [activeTimers, setActiveTimers] = useState<ActiveTimer[]>([]);
+    const [activeTimers, setActiveTimers] = useState<LiveTimer[]>([]);
 
     useEffect(() => {
-        const fetchTimers = () => {
-            const entries = mockBackend.getAllActiveTimers();
-            const users = mockBackend.getUsers();
-            const projects = mockBackend.getProjects();
+        let cancelled = false;
 
-            const enriched = entries.map(entry => {
-                const user = users.find(u => u.id === entry.userId);
-                const project = projects.find(p => p.id === entry.projectId);
+        const fetchTimers = async () => {
+            try {
+                const [timers, projects, categories] = await Promise.all([
+                    timerService.getAllActiveTimers(),
+                    apiClient.get<{ id: string; name: string }[]>('/projects'),
+                    apiClient.get<{ id: string; name: string }[]>('/categories'),
+                ]);
 
-                return {
-                    ...entry,
-                    userName: user?.name || 'Unknown User',
-                    projectName: project?.name || 'Unknown Project',
-                    taskCategory: entry.categoryId, // Fallback to ID for now, or lookup category
-                    durationSeconds: entry.durationMinutes * 60 // Mock conversion
-                } as ActiveTimer;
-            });
-            setActiveTimers(enriched);
+                if (cancelled) return;
+
+                const enriched = timers.map(timer => {
+                    const project = projects.find(p => p.id === timer.projectId);
+                    const category = categories.find(c => c.id === timer.categoryId);
+
+                    return {
+                        ...timer,
+                        projectName: project?.name || 'Unknown Project',
+                        taskCategory: category?.name || timer.categoryId,
+                    };
+                });
+                setActiveTimers(enriched);
+            } catch {
+                if (!cancelled) setActiveTimers([]);
+            }
         };
 
         fetchTimers();
-
-        // Poll every 5 seconds
         const interval = setInterval(fetchTimers, 5000);
 
-        return () => clearInterval(interval);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
     }, []);
 
-    // Helper to format duration HH:MM:SS
     const formatDuration = (seconds: number) => {
         const h = Math.floor(seconds / 3600);
         const m = Math.floor((seconds % 3600) / 60);
         const s = seconds % 60;
-        return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')} `;
+        return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
     };
 
     return (
@@ -82,11 +88,15 @@ const LiveStatusTable: React.FC = () => {
                                     </td>
                                     <td className="px-4 py-3">
                                         <div className="flex items-center space-x-2">
-                                            <span className="px-2 py-0.5 rounded text-xs font-semibold uppercase tracking-wide bg-emerald-100 text-emerald-700">
-                                                RUNNING
+                                            <span className={`px-2 py-0.5 rounded text-xs font-semibold uppercase tracking-wide ${
+                                                timer.status === 'RUNNING'
+                                                    ? 'bg-emerald-100 text-emerald-700'
+                                                    : 'bg-amber-100 text-amber-700'
+                                            }`}>
+                                                {timer.status}
                                             </span>
                                             <span className="text-xs font-mono font-medium text-slate-600">
-                                                {formatDuration(timer.durationSeconds)}
+                                                {formatDuration(timer.elapsedSeconds)}
                                             </span>
                                         </div>
                                     </td>
@@ -99,7 +109,6 @@ const LiveStatusTable: React.FC = () => {
                                 </td>
                             </tr>
                         )}
-                        {/* Mock Offline Users for completeness if needed, or just show active */}
                     </tbody>
                 </table>
             </div>

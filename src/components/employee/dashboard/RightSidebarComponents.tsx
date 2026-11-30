@@ -1,18 +1,26 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Play, Bell } from 'lucide-react';
+import { cn } from '../../../lib/utils';
 import { useAuth } from '../../../hooks/useAuth';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { notificationService, type Notification } from '../../../services/authService';
+import type { Project } from '../../../types/schema';
 
 export const MyProjectsCard: React.FC = () => {
     const { user } = useAuth();
+    const [projects, setProjects] = useState<Project[]>([]);
 
-    const projects = React.useMemo(() => {
-        if (!user) return [];
-        return mockBackend.getProjects().filter(p =>
-            p.teamMembers?.some(m => m.userId === user.id)
-        ).slice(0, 5);
+    useEffect(() => {
+        apiClient.get<Project[]>('/projects')
+            .then(all => {
+                if (!user) return [];
+                return all.filter(p =>
+                    p.teamMembers?.some(m => m.userId === user.id)
+                ).slice(0, 5);
+            })
+            .then(setProjects)
+            .catch(() => setProjects([]));
     }, [user]);
 
     return (
@@ -82,13 +90,4 @@ export const NotificationsCard: React.FC = () => {
     );
 };
 
-function formatMinutes(minutes: number) {
-    const h = Math.floor(minutes / 60);
-    const m = minutes % 60;
-    return `${h}h ${m}m`;
-}
-
-// Small cn helper so we don't need to import the full utils for one class
-function cn(...classes: (string | false | undefined)[]) {
-    return classes.filter(Boolean).join(' ');
-}
+export default MyProjectsCard;

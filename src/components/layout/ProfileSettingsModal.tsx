@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
-import { X, User, Settings, Mail, Shield, Smartphone, Globe, Moon, Bell, Sun } from 'lucide-react';
+import { X, User, Settings, Mail, Shield, BadgeCheck, Globe, Bell } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { useTheme } from '../../hooks/useTheme';
 import { useLanguage } from '../../hooks/useLanguage';
 import { useToast } from '../../hooks/useToast';
+import { apiClient } from '../../services/apiClient';
 import type { Language } from '../../context/LanguageContext';
 
 interface ProfileSettingsModalProps {
@@ -15,13 +15,39 @@ interface ProfileSettingsModalProps {
 
 const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onClose, initialTab = 'PROFILE' }) => {
     const { user } = useAuth();
-    const { isDarkMode, toggleTheme } = useTheme();
     const { language, setLanguage, t } = useLanguage();
-    const { success } = useToast();
     const [activeTab, setActiveTab] = useState<'PROFILE' | 'SETTINGS'>(initialTab);
 
-    // Mock Settings State
     const [emailNotifs, setEmailNotifs] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const { success: toastSuccess, error: toastError } = useToast();
+
+    useEffect(() => {
+        if (!isOpen) return;
+        apiClient.get<{ emailPrefs?: { taskAssign?: boolean; taskUpdate?: boolean; approval?: boolean } }>('/auth/me')
+            .then(me => {
+                const prefs = me.emailPrefs;
+                if (prefs) setEmailNotifs(!!(prefs.taskAssign || prefs.taskUpdate || prefs.approval));
+            })
+            .catch(() => {});
+    }, [isOpen]);
+
+    const handleSave = async () => {
+        setSaving(true);
+        try {
+            await apiClient.put('/auth/preferences', {
+                taskAssign: emailNotifs,
+                taskUpdate: emailNotifs,
+                approval: emailNotifs,
+            });
+            toastSuccess('Settings Saved!');
+            onClose();
+        } catch {
+            toastError('Could not save your notification settings.');
+        } finally {
+            setSaving(false);
+        }
+    };
 
     if (!isOpen) return null;
 
@@ -95,15 +121,15 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
                                 </div>
                                 <div className="space-y-1">
                                     <label className="text-xs font-medium text-gray-500 dark:text-slate-400 uppercase tracking-wider flex items-center">
-                                        <Smartphone className="h-3 w-3 mr-1.5" /> Phone
+                                        <BadgeCheck className="h-3 w-3 mr-1.5" /> Department
                                     </label>
-                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">+1 (555) 000-0000</p>
+                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">{user?.department || '—'}</p>
                                 </div>
                                 <div className="space-y-1">
                                     <label className="text-xs font-medium text-gray-500 dark:text-slate-400 uppercase tracking-wider flex items-center">
-                                        <Globe className="h-3 w-3 mr-1.5" /> Location
+                                        <BadgeCheck className="h-3 w-3 mr-1.5" /> Employee ID
                                     </label>
-                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">New York, USA</p>
+                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">{user?.id}</p>
                                 </div>
                             </div>
                         </div>
@@ -130,24 +156,7 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
                                         </label>
                                     </div>
 
-                                    {/* Setting Item - Dark Mode */}
-                                    <div className="flex items-center justify-between p-4 rounded-lg border border-gray-200 dark:border-slate-700 hover:border-blue-200 dark:hover:border-blue-800 hover:bg-blue-50/30 dark:hover:bg-blue-900/10 transition-all">
-                                        <div className="flex items-center space-x-3">
-                                            <div className="p-2 bg-purple-100 dark:bg-purple-900/40 rounded-lg text-purple-600 dark:text-purple-400">
-                                                {isDarkMode ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
-                                            </div>
-                                            <div>
-                                                <p className="font-medium text-gray-900 dark:text-white">Dark Mode</p>
-                                                <p className="text-sm text-gray-500 dark:text-slate-400">Switch to a darker interface theme</p>
-                                            </div>
-                                        </div>
-                                        <label className="relative inline-flex items-center cursor-pointer">
-                                            <input type="checkbox" checked={isDarkMode} onChange={toggleTheme} className="sr-only peer" />
-                                            <div className="w-11 h-6 bg-gray-200 dark:bg-slate-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-purple-100 dark:peer-focus:ring-purple-900 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
-                                        </label>
-                                    </div>
-
-                                    {/* Setting Item */}
+                                    {/* Setting Item - Language */}
                                     <div className="flex items-center justify-between p-4 rounded-lg border border-gray-200 dark:border-slate-700 hover:border-blue-200 dark:hover:border-blue-800 hover:bg-blue-50/30 dark:hover:bg-blue-900/10 transition-all">
                                         <div className="flex items-center space-x-3">
                                             <div className="p-2 bg-emerald-100 dark:bg-emerald-900/40 rounded-lg text-emerald-600 dark:text-emerald-400">
@@ -186,14 +195,11 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
                     </button>
                     {activeTab === 'SETTINGS' && (
                         <button
-                            className="ml-3 px-4 py-2 bg-blue-600 border border-transparent rounded-lg text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-                            onClick={() => {
-                                // Mock Save
-                                success('Settings Saved!');
-                                onClose();
-                            }}
+                            className="ml-3 px-4 py-2 bg-blue-600 border border-transparent rounded-lg text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-60"
+                            onClick={handleSave}
+                            disabled={saving}
                         >
-                            Save Changes
+                            {saving ? 'Saving…' : 'Save Changes'}
                         </button>
                     )}
                 </div>

@@ -23,7 +23,7 @@ const ClientSummaryReport: React.FC<ClientSummaryReportProps> = ({ dataset }) =>
         .filter(c => c.rangeBillableMinutes > 0 || c.rangeMinutes > 0)
         .map(c => ({
             name: c.name.length > 14 ? `${c.name.substring(0, 13)}…` : c.name,
-            hours: +(c.rangeBillableMinutes / 60).toFixed(1),
+            hours: +(c.rangeBillableMinutes / 60).toFixed(2),
         }));
 
     const hasData = dataset.totals.totalMinutes > 0;

@@ -32,13 +32,13 @@ const EmployeeProductivityReport: React.FC<EmployeeProductivityReportProps> = ({
 
     const chartData = dataset.employees.map(e => ({
         name: e.name.split(' ')[0],
-        billable: +(e.billableMinutes / 60).toFixed(1),
-        nonBillable: +(e.nonBillableMinutes / 60).toFixed(1),
+        billable: +(e.billableMinutes / 60).toFixed(2),
+        nonBillable: +(e.nonBillableMinutes / 60).toFixed(2),
     }));
 
     const utilizationData = [
-        { name: 'Billable', value: +(dataset.totals.billableMinutes / 60).toFixed(1), color: '#3b82f6' },
-        { name: 'Non-Billable', value: +(dataset.totals.nonBillableMinutes / 60).toFixed(1), color: '#e2e8f0' },
+        { name: 'Billable', value: +(dataset.totals.billableMinutes / 60).toFixed(2), color: '#3b82f6' },
+        { name: 'Non-Billable', value: +(dataset.totals.nonBillableMinutes / 60).toFixed(2), color: '#e2e8f0' },
     ];
 
     const hasData = dataset.totals.totalMinutes > 0;

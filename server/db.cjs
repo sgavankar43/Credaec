@@ -3,17 +3,34 @@ const fs = require('fs');
 const bcrypt = require('bcryptjs');
 
 const DATA_DIR = path.join(__dirname, 'data');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
+// TS_DB_FILE lets QA run against an isolated copy without touching production data.
+const DB_FILE = process.env.TS_DB_FILE
+    ? path.resolve(process.env.TS_DB_FILE)
+    : path.join(DATA_DIR, 'db.json');
 
-if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+if (!fs.existsSync(path.dirname(DB_FILE))) {
+    fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 }
 
 function loadDb() {
     if (fs.existsSync(DB_FILE)) {
-        return JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
+        const data = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
+        if (!data.activeTimers) data.activeTimers = [];
+        if (!data.entries) data.entries = [];
+        if (!data.projects) data.projects = [];
+        if (!data.clients) data.clients = [];
+        if (!data.taskCategories) data.taskCategories = [];
+        if (!data.invoices) data.invoices = [];
+        if (!data.approvals) data.approvals = [];
+        if (!data.availability) data.availability = [];
+        if (!data.payrollRuns) data.payrollRuns = [];
+        if (!data.payrollRecords) data.payrollRecords = [];
+        if (!data.employeeRates) data.employeeRates = [];
+        if (!data.auditLogs) data.auditLogs = [];
+        if (!data.settings) data.settings = {};
+        return data;
     }
-    return { users: [], notifications: [], passwordResetTokens: [], refreshTokens: [] };
+    return { users: [], notifications: [], passwordResetTokens: [], refreshTokens: [], activeTimers: [], entries: [], projects: [], clients: [], taskCategories: [], invoices: [], approvals: [], availability: [], payrollRuns: [], payrollRecords: [], employeeRates: [], auditLogs: [], settings: {} };
 }
 
 function saveDb(data) {
@@ -22,47 +39,71 @@ function saveDb(data) {
 
 function initDb() {
     const data = loadDb();
+    let changed = false;
     if (data.users.length === 0) {
         seedUsers(data);
-        saveDb(data);
+        changed = true;
     }
+    if (!data.taskCategories || data.taskCategories.length === 0) {
+        data.taskCategories = [
+            { id: 'cat_eng', name: 'Engineering Design' },
+            { id: 'cat_draft', name: 'Drafting' },
+            { id: 'cat_model', name: 'Modelling (RISA/ETABS)' },
+            { id: 'cat_review', name: 'Review & Coordination' },
+            { id: 'cat_calls', name: 'Client Calls' },
+            { id: 'cat_meeting', name: 'Internal Meeting' },
+            { id: 'cat_training', name: 'Training' },
+            { id: 'cat_rework', name: 'Rework / Revisions' },
+        ];
+        changed = true;
+    }
+    if (changed) saveDb(data);
     return data;
 }
 
 function seedUsers(data) {
-    const ADMIN_USER = {
-        id: 'CRED001/06-22',
-        name: 'DHIRAJ VASU',
-        email: 'dhiraj@credaec.in',
-        role: 'ADMIN',
-        department: 'Management',
-        designation: 'CEO',
-        avatarInitials: 'DV',
-        hourlyCostRate: 150,
-    };
-
     const defaultPassword = 'Credence@2026';
     const hash = bcrypt.hashSync(defaultPassword, 10);
+    const now = new Date().toISOString();
 
-    data.users = [{
-        id: ADMIN_USER.id,
-        name: ADMIN_USER.name,
-        email: ADMIN_USER.email,
+    const employees = [
+        { id: 'CRED001/06-22', name: 'Dhiraj Vasu', email: 'dhiraj@credaec.in', role: 'ADMIN', department: 'Top Management', designation: 'Co-Founder & CEO', initials: 'DV' },
+        { id: 'CRED002/06-22', name: 'Gaurav Kumar', email: 'gaurav@credaec.in', role: 'ADMIN', department: 'Top Management', designation: 'Co-Founder & COO', initials: 'GK' },
+        { id: 'CRED003/02-24', name: 'Yogesh Dabhole', email: 'yogesh@credaec.in', role: 'ADMIN', department: 'Top Management', designation: 'Co-Founder & MD', initials: 'YD' },
+        { id: 'CRED004/08-22', name: 'Naresh Prajapati', email: 'naresh@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Sr. Structural Design Engineer', initials: 'NP' },
+        { id: 'CRED006/02-24', name: 'Abhishek Jondhalekar', email: 'abhishek@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Sr. Structural CAD Engineer', initials: 'AJ' },
+        { id: 'CRED007/05-24', name: 'Rajnandini Lad', email: 'rajnandini@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural CAD Engineer', initials: 'RL' },
+        { id: 'CRED008/10-24', name: 'Swanand Patil', email: 'swanand@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural CAD Engineer', initials: 'SP' },
+        { id: 'CRED012/06-25', name: 'Disha Patil', email: 'disha@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural Engineer', initials: 'DP' },
+        { id: 'CRED013/06-25', name: 'Prerana Shinde', email: 'prerana@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural Design Engineer', initials: 'PS' },
+        { id: 'CRED014/06-25', name: 'Pranali Patil', email: 'pranali@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural CAD Engineer', initials: 'PP' },
+        { id: 'CRED015/06-25', name: 'Rohit More', email: 'rohit@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural CAD Engineer', initials: 'RM' },
+        { id: 'CRED021/01-26', name: 'Kailas Mirajkar', email: 'kailas@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural CAD Engineer', initials: 'KM' },
+        { id: 'CRED023/01-26', name: 'Ravirekhela Ajith', email: 'ajith@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural Design Engineer', initials: 'RA' },
+        { id: 'CRED024/04-26', name: 'Unnati Parmar', email: 'unnati@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural Design Engineer', initials: 'UP' },
+        { id: 'CRED025/04-26', name: 'Pranay Gujar', email: 'pranay@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural Design Engineer', initials: 'PG' },
+        { id: 'CRED027/03-26', name: 'Anisha Bhosale', email: 'anisha@credaec.in', role: 'EMPLOYEE', department: 'Structural Department', designation: 'Jr. Structural Design Intern', initials: 'AB' },
+    ];
+
+    data.users = employees.map(e => ({
+        id: e.id,
+        name: e.name,
+        email: e.email,
         password_hash: hash,
-        role: ADMIN_USER.role,
-        department: ADMIN_USER.department,
-        designation: ADMIN_USER.designation,
-        avatar_initials: ADMIN_USER.avatarInitials,
+        role: e.role,
+        department: e.department,
+        designation: e.designation,
+        avatar_initials: e.initials,
         status: 'ACTIVE',
-        hourly_cost_rate: ADMIN_USER.hourlyCostRate,
+        hourly_cost_rate: e.role === 'ADMIN' ? 0 : 0,
         email_prefs_task_assign: 1,
         email_prefs_task_update: 1,
         email_prefs_approval: 1,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-    }];
+        created_at: now,
+        updated_at: now,
+    }));
 
-    console.log(`Seeded admin user (default password: ${defaultPassword})`);
+    console.log(`Seeded ${employees.length} Credence employees (default password: ${defaultPassword})`);
 }
 
 const db = {

@@ -1,22 +1,28 @@
-import React, { useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { cn } from '../../../lib/utils';
 import { useAuth } from '../../../hooks/useAuth';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, isSameDay, parseISO, isWithinInterval } from 'date-fns';
+import { durationToSeconds } from '../../../lib/duration';
+import type { TimeEntry } from '../../../types/schema';
 
 const TimesheetSnapshot: React.FC = () => {
     const { user } = useAuth();
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
 
-    // Dynamic Data Calculation
+    useEffect(() => {
+        if (!user) return;
+        apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}`)
+            .then(setEntries)
+            .catch(() => setEntries([]));
+    }, [user]);
+
     const { weekData, totalHours, weekRangeStr } = useMemo(() => {
         const today = new Date();
-        const start = startOfWeek(today, { weekStartsOn: 1 }); // Monday
+        const start = startOfWeek(today, { weekStartsOn: 1 });
         const end = endOfWeek(today, { weekStartsOn: 1 });
 
         const weekDays = eachDayOfInterval({ start, end });
-
-        // Fetch entries
-        const entries = user ? mockBackend.getEntries(user.id) : [];
         const weekEntries = entries.filter(e => isWithinInterval(parseISO(e.date), { start, end }));
 
         let total = 0;
@@ -24,37 +30,34 @@ const TimesheetSnapshot: React.FC = () => {
         const data = weekDays.map(day => {
             const dateStr = format(day, 'yyyy-MM-dd');
             const dayEntries = weekEntries.filter(e => e.date === dateStr);
-            const dayHours = dayEntries.reduce((acc, e) => acc + (e.durationMinutes / 60), 0);
+            const daySeconds = dayEntries.reduce((acc, e) => acc + durationToSeconds(e), 0);
+            const dayHours = daySeconds / 3600;
 
             total += dayHours;
 
-            // Check if any entry is billable
             const anyBillable = dayEntries.some(e => e.isBillable);
 
             return {
                 date: dateStr,
-                dayName: format(day, 'EEE'), // Mon, Tue...
+                dayName: format(day, 'EEE'),
                 hours: dayHours,
                 billable: anyBillable,
                 isToday: isSameDay(day, today)
             };
         });
 
-        // Format Range String
         const rangeStr = `${format(start, 'MMM dd')} – ${format(end, 'MMM dd')}`;
 
         return { weekData: data, totalHours: total, weekRangeStr: rangeStr };
-    }, [user]);
+    }, [entries]);
 
-    // Format hours for display (e.g. 8.5)
     const formatHours = (h: number) => {
         if (h === 0) return '-';
-        return Number.isInteger(h) ? h : h.toFixed(1);
+        return Number.isInteger(h) ? h : h.toFixed(2);
     };
 
     return (
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col h-full">
-            {/* Header */}
             <div className="p-5 border-b border-slate-100 flex items-center justify-between">
                 <div>
                     <h3 className="font-semibold text-slate-900">This Week Timesheet</h3>
@@ -68,7 +71,6 @@ const TimesheetSnapshot: React.FC = () => {
                 </button>
             </div>
 
-            {/* Body: Weekly Grid Mini View */}
             <div className="p-5 flex-1">
                 <div className="grid grid-cols-7 gap-2 h-full">
                     {weekData.map((day) => (
@@ -97,7 +99,6 @@ const TimesheetSnapshot: React.FC = () => {
                 </div>
             </div>
 
-            {/* Footer */}
             <div className="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
                 <div className="flex items-center text-xs text-slate-500">
                     <span className="h-1.5 w-1.5 rounded-full bg-slate-300 mr-2" />

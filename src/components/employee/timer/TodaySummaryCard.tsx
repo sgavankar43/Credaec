@@ -1,25 +1,18 @@
 import React from 'react';
 import { Clock } from 'lucide-react';
+import { formatDuration } from '../../../lib/duration';
 
 interface TodaySummaryCardProps {
-    dailyTotal: number; // minutes
-    billable: number; // minutes
-    nonBillable: number; // minutes
+    dailyTotalSeconds: number;
+    billableSeconds: number;
+    nonBillableSeconds: number;
 }
 
-const TodaySummaryCard: React.FC<TodaySummaryCardProps> = ({ dailyTotal, billable, nonBillable }) => {
-    const hours = Math.floor(dailyTotal / 60);
-    const minutes = dailyTotal % 60;
+const GOAL_SECONDS = 8 * 3600;
 
-    const billableH = Math.floor(billable / 60);
-    const billableM = billable % 60;
-
-    const nonBillableH = Math.floor(nonBillable / 60);
-    const nonBillableM = nonBillable % 60;
-
-    const goal = 480; // 8 hours in minutes
-    const progress = Math.min((dailyTotal / goal) * 100, 100);
-    const onTarget = dailyTotal >= (goal * 0.9); // simplistic "on target"
+const TodaySummaryCard: React.FC<TodaySummaryCardProps> = ({ dailyTotalSeconds, billableSeconds, nonBillableSeconds }) => {
+    const progress = Math.min((dailyTotalSeconds / GOAL_SECONDS) * 100, 100);
+    const onTarget = dailyTotalSeconds >= GOAL_SECONDS * 0.9;
 
     return (
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
@@ -30,7 +23,7 @@ const TodaySummaryCard: React.FC<TodaySummaryCardProps> = ({ dailyTotal, billabl
             </div>
 
             <div className="flex items-center justify-between mb-2">
-                <span className="text-3xl font-bold text-slate-900">{hours}<span className="text-xl font-normal text-slate-500">h</span> {minutes}<span className="text-xl font-normal text-slate-500">m</span></span>
+                <span className="text-3xl font-bold text-slate-900 tabular-nums">{formatDuration(dailyTotalSeconds)}</span>
                 <div className="text-right">
                     <div className={`text-xs font-bold uppercase tracking-wide ${onTarget ? 'text-emerald-600' : 'text-amber-600'}`}>
                         {onTarget ? 'On Target' : 'Keep Going'}
@@ -47,11 +40,11 @@ const TodaySummaryCard: React.FC<TodaySummaryCardProps> = ({ dailyTotal, billabl
             <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-100">
                 <div>
                     <div className="text-xs text-slate-500 mb-0.5">Billable</div>
-                    <div className="font-semibold text-slate-900">{billableH}h {billableM}m</div>
+                    <div className="font-semibold text-slate-900 tabular-nums">{formatDuration(billableSeconds)}</div>
                 </div>
                 <div>
                     <div className="text-xs text-slate-500 mb-0.5">Non-billable</div>
-                    <div className="font-semibold text-slate-900">{nonBillableH}h {nonBillableM}m</div>
+                    <div className="font-semibold text-slate-900 tabular-nums">{formatDuration(nonBillableSeconds)}</div>
                 </div>
             </div>
 

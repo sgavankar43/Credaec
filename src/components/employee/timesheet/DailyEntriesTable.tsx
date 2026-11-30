@@ -1,6 +1,7 @@
 import React from 'react';
 import { cn } from '../../../lib/utils';
 import { DollarSign, FileText, Calendar, Trash2, Edit2, Plus } from 'lucide-react';
+import { formatDuration } from '../../../lib/duration';
 
 // Define interface for Entry
 export interface TimeEntryRow {
@@ -45,7 +46,7 @@ const DailyEntriesTable: React.FC<DailyEntriesTableProps> = ({
                     Entries for {dateDisplay}
                 </h3>
                 <div className="text-sm font-medium text-slate-700">
-                    Total: <span className="font-bold text-slate-900">{totalHours}h</span>
+                    Total: <span className="font-bold text-slate-900">{formatDuration(totalHours * 3600)}</span>
                 </div>
             </div>
 

@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Search, Filter, MoreHorizontal, Mail, Shield, User as UserIcon, Trash2, UserCog, Power } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Plus, Search, Filter, MoreHorizontal, Mail, Shield, User as UserIcon, Trash2, UserCog, Power, Pencil } from 'lucide-react';
 import { userService, type ApiUser } from '../../services/authService';
 import { useAuth } from '../../hooks/useAuth';
-import AddEmployeeModal from '../../components/admin/team/AddEmployeeModal';
+import EmployeeModal from '../../components/admin/team/AddEmployeeModal';
 import { useToast } from '../../hooks/useToast';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 const TeamPage: React.FC = () => {
@@ -11,8 +12,15 @@ const TeamPage: React.FC = () => {
     const { user: currentUser } = useAuth();
     const [users, setUsers] = useState<ApiUser[]>([]);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+    const [editingUser, setEditingUser] = useState<ApiUser | null>(null);
     const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
     const [userToDelete, setUserToDelete] = useState<ApiUser | null>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const activeMenuIdRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        activeMenuIdRef.current = activeMenuId;
+    });
 
     const refreshUsers = async () => {
         try {
@@ -26,19 +34,31 @@ const TeamPage: React.FC = () => {
         refreshUsers();
     }, []);
 
+    useRefreshOnFocus(() => { refreshUsers(); });
+
+    useEffect(() => {
+        const handler = (e: MouseEvent) => {
+            if (activeMenuIdRef.current && menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setActiveMenuId(null);
+            }
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, []);
+
     const getRoleBadge = (role: string) => {
         if (role === 'ADMIN') {
             return (
-                <span className="inline-flex items-center px-2 py-1 rounded text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-100">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-100">
                     <Shield className="h-3 w-3 mr-1" />
-                    ADMIN
+                    Admin
                 </span>
             );
         }
         return (
-            <span className="inline-flex items-center px-2 py-1 rounded text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100">
                 <UserIcon className="h-3 w-3 mr-1" />
-                EMPLOYEE
+                Employee
             </span>
         );
     };
@@ -46,14 +66,14 @@ const TeamPage: React.FC = () => {
     const getStatusBadge = (status: string) => {
         if (status === 'ACTIVE') {
             return (
-                <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
-                    ACTIVE
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-100">
+                    Active
                 </span>
             );
         }
         return (
-            <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                INACTIVE
+            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                Inactive
             </span>
         );
     };
@@ -140,7 +160,7 @@ const TeamPage: React.FC = () => {
             </div>
 
             {/* Table */}
-            <div className="bg-white border border-slate-200 rounded-b-xl overflow-hidden shadow-sm">
+            <div ref={menuRef} className="bg-white border border-slate-200 rounded-b-xl overflow-hidden shadow-sm">
                 <table className="w-full text-sm text-left">
                     <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
                         <tr>
@@ -192,7 +212,15 @@ const TeamPage: React.FC = () => {
                                             <MoreHorizontal className="h-5 w-5" />
                                         </button>
                                         {activeMenuId === user.id && (
-                                            <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-10 animate-in fade-in duration-150">
+                                            <div className="absolute right-0 mt-2 w-52 bg-white rounded-lg shadow-lg border border-slate-200 py-1 z-10 animate-in fade-in duration-150">
+                                                <button
+                                                    onClick={() => { setEditingUser(user); setActiveMenuId(null); }}
+                                                    className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center"
+                                                >
+                                                    <Pencil className="h-4 w-4 mr-2 text-slate-400" />
+                                                    Edit Details
+                                                </button>
+                                                <div className="h-px bg-slate-100 my-1"></div>
                                                 <button
                                                     onClick={() => handleToggleRole(user)}
                                                     className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center"
@@ -235,10 +263,11 @@ const TeamPage: React.FC = () => {
                 onCancel={() => setUserToDelete(null)}
             />
 
-            <AddEmployeeModal
-                isOpen={isAddModalOpen}
-                onClose={() => setIsAddModalOpen(false)}
-                onSuccess={refreshUsers}
+            <EmployeeModal
+                isOpen={isAddModalOpen || !!editingUser}
+                onClose={() => { setIsAddModalOpen(false); setEditingUser(null); }}
+                onSuccess={() => { refreshUsers(); setIsAddModalOpen(false); setEditingUser(null); }}
+                editingUser={editingUser}
             />
 
         </div>

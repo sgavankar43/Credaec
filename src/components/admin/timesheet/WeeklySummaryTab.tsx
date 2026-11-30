@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { FileText, CheckCircle, XCircle, Lock } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { isWithinInterval, parseISO } from 'date-fns';
 import { resolveDateRange } from '../../../utils/dateRange';
 import { useToast } from '../../../hooks/useToast';
+import type { TimeEntry, User, Project } from '../../../types/schema';
+import { durationToSeconds } from '../../../lib/duration';
 
 interface WeeklySummaryTabProps {
     onViewDetail: (employeeId: string) => void;
@@ -23,22 +25,24 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
     dateRange
 }) => {
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-    const [, setDataVersion] = useState(0);
+    const [employees, setEmployees] = useState<User[]>([]);
+    const [allEntries, setAllEntries] = useState<TimeEntry[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
     const { success, info } = useToast();
 
-    const refreshData = () => setDataVersion(v => v + 1);
+    useEffect(() => {
+        apiClient.get<User[]>('/users').then(users => setEmployees(users.filter(u => u.role === 'EMPLOYEE'))).catch(() => {});
+        apiClient.get<Project[]>('/projects').then(setProjects).catch(() => {});
+        apiClient.get<TimeEntry[]>('/entries').then(setAllEntries).catch(() => {});
+    }, []);
 
-    // Real Data Aggregation
-    const employees = mockBackend.getUsers().filter(u => u.role === 'EMPLOYEE');
     const range = resolveDateRange(dateRange);
-    // Filter Logic
-    const allEntries = mockBackend.getEntries().filter(entry => {
+
+    const filteredEntries = allEntries.filter(entry => {
         if (filterEmployeeId !== 'all' && entry.userId !== filterEmployeeId) return false;
         if (filterProjectId !== 'all' && entry.projectId !== filterProjectId) return false;
         if (filterClientId !== 'all') {
-            // Need to lookup project for this entry to check client
-            // Optimized: we could pre-fetch project map, but for mock data find is fine
-            const project = mockBackend.getProjects().find(p => p.id === entry.projectId);
+            const project = projects.find(p => p.id === entry.projectId);
             if (project?.clientId !== filterClientId) return false;
         }
         if (filterStatus !== 'all' && entry.status !== filterStatus) return false;
@@ -51,21 +55,24 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
     const hasActiveFilters = filterEmployeeId !== 'all' || filterProjectId !== 'all' || filterClientId !== 'all' || filterStatus !== 'all';
 
     const weeklySummaries = employees.map((emp) => {
-        const userEntries = allEntries.filter(e => e.userId === emp.id);
+        const userEntries = filteredEntries.filter(e => e.userId === emp.id);
 
-        const totalMinutes = userEntries.reduce((sum, e) => sum + e.durationMinutes, 0);
-        const billableMinutes = userEntries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
-        const nonBillableMinutes = totalMinutes - billableMinutes;
+        const totalSeconds = userEntries.reduce((sum, e) => sum + durationToSeconds(e), 0);
+        const billableSeconds = userEntries.filter(e => e.isBillable).reduce((sum, e) => sum + durationToSeconds(e), 0);
+        const nonBillableSeconds = totalSeconds - billableSeconds;
         const latestDate = userEntries.reduce((max, e) => e.date > max ? e.date : max, '');
 
-        // Determine status based on entries
         let status = 'DRAFT';
         if (userEntries.length > 0) {
             if (userEntries.some(e => e.status === 'REJECTED')) status = 'REJECTED';
-            else if (userEntries.every(e => e.status === 'APPROVED')) status = 'APPROVED';
+            else if (userEntries.every(e => e.status === 'APPROVED' || e.status === 'LOCKED')) status = 'APPROVED';
             else if (userEntries.some(e => e.status === 'SUBMITTED')) status = 'SUBMITTED';
             else if (userEntries.every(e => e.status === 'LOCKED')) status = 'LOCKED';
         }
+
+        const approver = [...userEntries]
+            .reverse()
+            .find(e => (e.status === 'APPROVED' || e.status === 'LOCKED') && e.approvedBy)?.approvedBy;
 
         return {
             id: emp.id,
@@ -73,12 +80,12 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
             avatarInitials: emp.avatarInitials,
             department: emp.department,
             weekRange: weekRangeLabel,
-            totalHours: totalMinutes / 60,
-            billableHours: billableMinutes / 60,
-            nonBillableHours: nonBillableMinutes / 60,
+            totalHours: totalSeconds / 3600,
+            billableHours: billableSeconds / 3600,
+            nonBillableHours: nonBillableSeconds / 3600,
             status: status,
             submittedDate: latestDate || '-',
-            approvedBy: status === 'APPROVED' ? 'Dhiraj Vasu' : '-',
+            approvedBy: approver || '-',
         };
     }).filter(s => !hasActiveFilters || s.totalHours > 0);
 
@@ -100,50 +107,58 @@ const WeeklySummaryTab: React.FC<WeeklySummaryTabProps> = ({
         }
     };
 
-    const handleRowApprove = (employeeId: string, employeeName: string) => {
-        const userEntries = allEntries.filter(e => e.userId === employeeId && e.status !== 'APPROVED' && e.status !== 'LOCKED');
+    const reloadEntries = () => {
+        apiClient.get<TimeEntry[]>('/entries').then(setAllEntries).catch(() => {});
+    };
+
+    const handleRowApprove = async (employeeId: string, employeeName: string) => {
+        const userEntries = filteredEntries.filter(e => e.userId === employeeId && e.status !== 'APPROVED' && e.status !== 'LOCKED');
         if (userEntries.length === 0) {
             info(`No open entries for ${employeeName}.`);
             return;
         }
-        userEntries.forEach(e => mockBackend.updateEntryStatus(e.id, 'APPROVED'));
-        refreshData();
+        await Promise.all(userEntries.map(e => apiClient.put(`/entries/${e.id}`, { status: 'APPROVED' })));
+        reloadEntries();
         success(`Approved ${userEntries.length} entr${userEntries.length === 1 ? 'y' : 'ies'} for ${employeeName}.`);
     };
 
-    const handleRowReject = (employeeId: string, employeeName: string) => {
-        const userEntries = allEntries.filter(e => e.userId === employeeId && e.status !== 'APPROVED' && e.status !== 'LOCKED');
+    const handleRowReject = async (employeeId: string, employeeName: string) => {
+        const userEntries = filteredEntries.filter(e => e.userId === employeeId && e.status !== 'APPROVED' && e.status !== 'LOCKED');
         if (userEntries.length === 0) {
             info(`No open entries for ${employeeName}.`);
             return;
         }
-        userEntries.forEach(e => mockBackend.updateEntryStatus(e.id, 'REJECTED'));
-        refreshData();
+        await Promise.all(userEntries.map(e => apiClient.put(`/entries/${e.id}`, { status: 'REJECTED' })));
+        reloadEntries();
         success(`Rejected ${userEntries.length} entr${userEntries.length === 1 ? 'y' : 'ies'} for ${employeeName}.`);
     };
 
-    const handleBulkApprove = () => {
+    const handleBulkApprove = async () => {
         let count = 0;
+        const promises: Promise<unknown>[] = [];
         selectedIds.forEach(id => {
-            allEntries.filter(e => e.userId === id && e.status !== 'APPROVED' && e.status !== 'LOCKED')
-                .forEach(e => { mockBackend.updateEntryStatus(e.id, 'APPROVED'); count++; });
+            filteredEntries.filter(e => e.userId === id && e.status !== 'APPROVED' && e.status !== 'LOCKED')
+                .forEach(e => { promises.push(apiClient.put(`/entries/${e.id}`, { status: 'APPROVED' })); count++; });
         });
         if (count > 0) {
-            refreshData();
+            await Promise.all(promises);
+            reloadEntries();
             success(`Bulk approved ${count} entr${count === 1 ? 'y' : 'ies'}.`);
         } else {
             info('No open entries in the selected rows.');
         }
     };
 
-    const handleBulkLock = () => {
+    const handleBulkLock = async () => {
         let count = 0;
+        const promises: Promise<unknown>[] = [];
         selectedIds.forEach(id => {
-            allEntries.filter(e => e.userId === id && e.status !== 'LOCKED')
-                .forEach(e => { mockBackend.updateEntryStatus(e.id, 'LOCKED'); count++; });
+            filteredEntries.filter(e => e.userId === id && e.status !== 'LOCKED')
+                .forEach(e => { promises.push(apiClient.put(`/entries/${e.id}`, { status: 'LOCKED' })); count++; });
         });
         if (count > 0) {
-            refreshData();
+            await Promise.all(promises);
+            reloadEntries();
             success(`Locked ${count} entr${count === 1 ? 'y' : 'ies'}.`);
         } else {
             info('Nothing to lock in the selected rows.');

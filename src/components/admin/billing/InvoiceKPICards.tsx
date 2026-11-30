@@ -9,7 +9,8 @@ import {
     Briefcase
 } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { Invoice } from '../../../services/mockBackend';
+import { formatCurrency, normalizeCurrency } from '../../../lib/currency';
+import type { Invoice } from '../../../types/schema';
 
 interface InvoiceKPICardsProps {
     invoices: Invoice[];
@@ -19,6 +20,21 @@ interface InvoiceKPICardsProps {
 
 const InvoiceKPICards: React.FC<InvoiceKPICardsProps> = ({ invoices, onFilterStatus, activeFilter }) => {
 
+    // Invoices can carry different currencies, so totals are summed per currency
+    // instead of being added together.
+    const sumByCurrency = (key: 'totalAmount' | 'balanceAmount') =>
+        invoices.reduce<Record<string, number>>((acc, invoice) => {
+            const currency = normalizeCurrency(invoice.currency);
+            acc[currency] = (acc[currency] || 0) + (Number(invoice[key]) || 0);
+            return acc;
+        }, {});
+
+    const formatTotals = (totals: Record<string, number>) => {
+        const entries = Object.entries(totals).filter(([, value]) => value !== 0);
+        if (entries.length === 0) return formatCurrency(0, 'INR');
+        return entries.map(([currency, value]) => formatCurrency(value, currency)).join(' · ');
+    };
+
     // Stats Calculation
     const stats = {
         total: invoices.length,
@@ -27,10 +43,8 @@ const InvoiceKPICards: React.FC<InvoiceKPICardsProps> = ({ invoices, onFilterSta
         partial: invoices.filter(i => i.status === 'PARTIAL').length,
         paid: invoices.filter(i => i.status === 'PAID').length,
         overdue: invoices.filter(i => i.status === 'OVERDUE').length,
-
-        // Sums (assuming mostly SINGLE currency or converted, ignoring currency mixing for mock MVP)
-        totalBilled: invoices.reduce((acc, curr) => acc + curr.totalAmount, 0),
-        pendingReceivable: invoices.reduce((acc, curr) => acc + curr.balanceAmount, 0),
+        totalBilled: formatTotals(sumByCurrency('totalAmount')),
+        pendingReceivable: formatTotals(sumByCurrency('balanceAmount')),
     };
 
     const cards = [
@@ -83,7 +97,7 @@ const InvoiceKPICards: React.FC<InvoiceKPICardsProps> = ({ invoices, onFilterSta
                 <div className="p-6 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-between">
                     <div>
                         <p className="text-sm font-medium text-slate-500 mb-1">Total Billed Amount</p>
-                        <h3 className="text-3xl font-bold text-slate-900">${stats.totalBilled.toLocaleString()}</h3>
+                        <h3 className="text-2xl font-bold text-slate-900" title={stats.totalBilled}>{stats.totalBilled}</h3>
                     </div>
                     <div className="p-3 rounded-lg bg-indigo-50 text-indigo-600">
                         <Briefcase className="h-8 w-8" />
@@ -92,7 +106,7 @@ const InvoiceKPICards: React.FC<InvoiceKPICardsProps> = ({ invoices, onFilterSta
                 <div className="p-6 bg-white rounded-xl shadow-sm border border-slate-100 flex items-center justify-between">
                     <div>
                         <p className="text-sm font-medium text-slate-500 mb-1">Pending Receivable</p>
-                        <h3 className="text-3xl font-bold text-slate-900">${stats.pendingReceivable.toLocaleString()}</h3>
+                        <h3 className="text-2xl font-bold text-slate-900" title={stats.pendingReceivable}>{stats.pendingReceivable}</h3>
                     </div>
                     <div className="p-3 rounded-lg bg-emerald-50 text-emerald-600">
                         <DollarSign className="h-8 w-8" />

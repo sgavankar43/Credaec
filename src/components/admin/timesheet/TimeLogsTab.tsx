@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, MessageSquare } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { format, parseISO, isWithinInterval } from 'date-fns';
 import { resolveDateRange } from '../../../utils/dateRange';
+import type { TimeEntry, User, Project, TaskCategory } from '../../../types/schema';
+import { formatDuration, durationToSeconds } from '../../../lib/duration';
 
 interface TimeLogsTabProps {
     filterEmployeeId: string;
@@ -34,46 +36,46 @@ const TimeLogsTab: React.FC<TimeLogsTabProps> = ({
     const [logs, setLogs] = useState<EnrichedLog[]>([]);
 
     useEffect(() => {
-        let entries = mockBackend.getEntries();
-        const users = mockBackend.getUsers();
-        const projects = mockBackend.getProjects();
-        const categories = mockBackend.getTaskCategories();
-        const range = resolveDateRange(dateRange);
+        const loadLogs = async () => {
+            let entries = await apiClient.get<TimeEntry[]>('/entries');
+            const users = await apiClient.get<User[]>('/users');
+            const projects = await apiClient.get<Project[]>('/projects');
+            const categories = await apiClient.get<TaskCategory[]>('/categories');
+            const range = resolveDateRange(dateRange);
 
-        // Apply Filters
-        if (filterEmployeeId !== 'all') entries = entries.filter(e => e.userId === filterEmployeeId);
-        if (filterProjectId !== 'all') entries = entries.filter(e => e.projectId === filterProjectId);
-        if (filterClientId !== 'all') {
-            const clientProjects = projects.filter(p => p.clientId === filterClientId).map(p => p.id);
-            entries = entries.filter(e => clientProjects.includes(e.projectId));
-        }
-        if (filterStatus !== 'all') entries = entries.filter(e => e.status === filterStatus);
-        entries = entries.filter(e => isWithinInterval(parseISO(e.date), { start: range.start, end: range.end }));
+            // Apply Filters
+            if (filterEmployeeId !== 'all') entries = entries.filter(e => e.userId === filterEmployeeId);
+            if (filterProjectId !== 'all') entries = entries.filter(e => e.projectId === filterProjectId);
+            if (filterClientId !== 'all') {
+                const clientProjects = projects.filter(p => p.clientId === filterClientId).map(p => p.id);
+                entries = entries.filter(e => clientProjects.includes(e.projectId));
+            }
+            if (filterStatus !== 'all') entries = entries.filter(e => e.status === filterStatus);
+            entries = entries.filter(e => isWithinInterval(parseISO(e.date), { start: range.start, end: range.end }));
 
-        entries = [...entries].sort((a, b) => b.date.localeCompare(a.date));
+            entries = [...entries].sort((a, b) => b.date.localeCompare(a.date));
 
-        const enrichedLogs = entries.map(entry => {
-            const user = users.find(u => u.id === entry.userId);
-            const project = projects.find(p => p.id === entry.projectId);
-            const category = categories.find(c => c.id === entry.categoryId);
+            const enrichedLogs = entries.map(entry => {
+                const user = users.find(u => u.id === entry.userId);
+                const project = projects.find(p => p.id === entry.projectId);
+                const category = categories.find(c => c.id === entry.categoryId);
 
-            const hours = Math.floor(entry.durationMinutes / 60);
-            const minutes = entry.durationMinutes % 60;
+                return {
+                    id: entry.id,
+                    date: format(parseISO(entry.date), 'MMM dd'),
+                    employee: user ? user.name : 'Unknown User',
+                    project: project ? project.name : 'Unknown Project',
+                    task: category ? category.name : entry.categoryId,
+                    duration: formatDuration(durationToSeconds(entry)),
+                    billable: entry.isBillable,
+                    status: entry.status,
+                    notes: entry.description || ''
+                };
+            });
 
-            return {
-                id: entry.id,
-                date: format(parseISO(entry.date), 'MMM dd'),
-                employee: user ? user.name : 'Unknown User',
-                project: project ? project.name : 'Unknown Project',
-                task: category ? category.name : entry.categoryId,
-                duration: `${hours}h ${minutes}m`,
-                billable: entry.isBillable,
-                status: entry.status,
-                notes: entry.description || ''
-            };
-        });
-
-        setLogs(enrichedLogs);
+            setLogs(enrichedLogs);
+        };
+        loadLogs();
     }, [filterEmployeeId, filterProjectId, filterClientId, filterStatus, dateRange]);
 
     return (

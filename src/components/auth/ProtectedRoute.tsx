@@ -27,6 +27,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requiredRole 
     }
 
     if (requiredRole && user.role !== requiredRole) {
+        // ADMIN can access both admin and employee views
+        if (requiredRole === 'EMPLOYEE' && user.role === 'ADMIN') {
+            return <>{children}</>;
+        }
         return <Navigate to={user.role === 'ADMIN' ? '/admin/dashboard' : '/employee/dashboard'} replace />;
     }
 

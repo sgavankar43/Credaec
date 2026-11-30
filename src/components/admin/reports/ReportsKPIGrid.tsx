@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Clock, TrendingUp, Briefcase, DollarSign, PieChart, Layers, FileCheck, Users } from 'lucide-react';
 import KPICard from '../../dashboard/KPICard';
 import { formatHoursDecimal, formatMoney } from '../../../services/reportData';
 import type { ReportDataset, ReportTabId } from '../../../services/reportData';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 
 interface ReportsKPIGridProps {
     reportType: ReportTabId;
@@ -19,6 +19,11 @@ const pctChange = (current: number, previous: number): { trend?: string; trendUp
 
 const ReportsKPIGrid: React.FC<ReportsKPIGridProps> = ({ reportType, dataset }) => {
     const { totals, prevTotals, finance, rangeLabel } = dataset;
+    const [totalCategories, setTotalCategories] = useState(0);
+
+    useEffect(() => {
+        apiClient.get<{ id: string }[]>('/categories').then(cats => setTotalCategories(cats.length)).catch(() => {});
+    }, []);
 
     const renderProductivityKPIs = () => (
         <>
@@ -135,7 +140,7 @@ const ReportsKPIGrid: React.FC<ReportsKPIGridProps> = ({ reportType, dataset }) 
                 <KPICard
                     title="Active Categories"
                     value={totals.categoryCount}
-                    subValue={`of ${mockBackend.getTaskCategories().length} defined`}
+                    subValue={`of ${totalCategories} defined`}
                     icon={Layers}
                 />
                 <KPICard

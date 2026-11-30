@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { X, CheckCircle, XCircle, FileText, DollarSign, AlertTriangle } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { ApprovalRequest } from '../../../services/mockBackend';
+import type { ApprovalRequest } from '../../../types/schema';
+import { durationToSeconds, formatDuration } from '../../../lib/duration';
 
 interface TimesheetReviewDrawerProps {
     isOpen: boolean;
@@ -13,6 +14,10 @@ interface TimesheetReviewDrawerProps {
 
 type TabId = 'summary' | 'details' | 'cost' | 'history';
 
+const formatMoney = (amount: number) => `₹${Math.round(amount).toLocaleString('en-IN')}`;
+const exactHours = (seconds?: number, fallbackHours?: number) =>
+    (seconds != null ? seconds / 3600 : (fallbackHours || 0)).toFixed(2);
+
 const TimesheetReviewDrawer: React.FC<TimesheetReviewDrawerProps> = ({
     isOpen,
     onClose,
@@ -23,6 +28,11 @@ const TimesheetReviewDrawer: React.FC<TimesheetReviewDrawerProps> = ({
     const [activeTab, setActiveTab] = useState<TabId>('summary');
 
     if (!isOpen || !approval) return null;
+
+    const projectSeconds = new Map<string, number>();
+    (approval.entries || []).forEach(entry => {
+        projectSeconds.set(entry.projectName, (projectSeconds.get(entry.projectName) || 0) + durationToSeconds(entry));
+    });
 
     return (
         <div className="fixed inset-0 z-50 flex justify-end">
@@ -68,11 +78,11 @@ const TimesheetReviewDrawer: React.FC<TimesheetReviewDrawerProps> = ({
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="p-4 bg-blue-50 rounded-xl border border-blue-100">
                                     <div className="text-sm text-blue-600 font-medium">Total Hours</div>
-                                    <div className="text-2xl font-bold text-blue-900">{approval.totalHours.toFixed(1)}</div>
+                                    <div className="text-2xl font-bold text-blue-900">{exactHours(approval.totalSeconds, approval.totalHours)}</div>
                                 </div>
                                 <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-100">
                                     <div className="text-sm text-emerald-600 font-medium">Billable Hours</div>
-                                    <div className="text-2xl font-bold text-emerald-900">{approval.billableHours.toFixed(1)}</div>
+                                    <div className="text-2xl font-bold text-emerald-900">{exactHours(approval.billableSeconds, approval.billableHours)}</div>
                                 </div>
                             </div>
 
@@ -85,7 +95,9 @@ const TimesheetReviewDrawer: React.FC<TimesheetReviewDrawerProps> = ({
                                                 <div className="w-2 h-8 bg-blue-500 rounded-full mr-3"></div>
                                                 <span className="font-medium text-slate-700">{proj}</span>
                                             </div>
-                                            <span className="text-slate-500 font-mono">{(approval.totalHours / approval.projects.length).toFixed(1)}h</span>
+                                            <span className="text-slate-500 font-mono">
+                                                {projectSeconds.has(proj) ? formatDuration(projectSeconds.get(proj) || 0) : '—'}
+                                            </span>
                                         </div>
                                     ))}
                                 </div>
@@ -94,11 +106,45 @@ const TimesheetReviewDrawer: React.FC<TimesheetReviewDrawerProps> = ({
                     )}
 
                     {activeTab === 'details' && (
-                        <div className="text-center py-10 text-slate-500">
-                            <FileText className="h-12 w-12 mx-auto text-slate-300 mb-3" />
-                            <p>Detailed daily time logs would be listed here.</p>
-                            <p className="text-xs mt-1">(Mock Data - No granular entries available)</p>
-                        </div>
+                        approval.entries && approval.entries.length > 0 ? (
+                            <div className="space-y-3">
+                                {approval.entries.map(entry => (
+                                    <div key={entry.id} className="p-4 border border-slate-200 rounded-xl">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="font-medium text-slate-900">{entry.projectName}</span>
+                                                    <span className="text-xs text-slate-400">{entry.date}</span>
+                                                    <span className={cn(
+                                                        "px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide",
+                                                        entry.status === 'APPROVED' || entry.status === 'LOCKED' ? "bg-emerald-100 text-emerald-700" :
+                                                            entry.status === 'REJECTED' ? "bg-rose-100 text-rose-700" :
+                                                                entry.status === 'SUBMITTED' ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
+                                                    )}>
+                                                        {entry.status}
+                                                    </span>
+                                                </div>
+                                                <div className="text-sm text-slate-500 mt-1">{entry.categoryName}</div>
+                                                {entry.description && (
+                                                    <div className="text-sm text-slate-600 mt-2">{entry.description}</div>
+                                                )}
+                                            </div>
+                                            <div className="text-right shrink-0">
+                                                <div className="font-mono font-semibold text-slate-900">{formatDuration(durationToSeconds(entry))}</div>
+                                                <div className={cn("text-xs font-medium", entry.isBillable ? "text-emerald-600" : "text-slate-400")}>
+                                                    {entry.isBillable ? 'Billable' : 'Non-billable'}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="text-center py-10 text-slate-500">
+                                <FileText className="h-12 w-12 mx-auto text-slate-300 mb-3" />
+                                <p>No detailed entries recorded for this week.</p>
+                            </div>
+                        )
                     )}
 
                     {activeTab === 'cost' && (
@@ -110,38 +156,30 @@ const TimesheetReviewDrawer: React.FC<TimesheetReviewDrawerProps> = ({
                                 <div className="space-y-3">
                                     <div className="flex justify-between text-sm">
                                         <span className="text-slate-500">Employee Cost Rate</span>
-                                        <span className="font-mono text-slate-700">$45.00 / hr</span>
+                                        <span className="font-mono text-slate-700">{formatMoney(approval.costRate || 0)} / hr</span>
                                     </div>
                                     <div className="flex justify-between text-sm">
                                         <span className="text-slate-500">Total Labor Cost</span>
-                                        <span className="font-mono font-bold text-slate-900">${(approval.totalHours * 45).toFixed(2)}</span>
+                                        <span className="font-mono font-bold text-slate-900">
+                                            {formatMoney(approval.totalCost ?? (approval.totalSeconds != null ? approval.totalSeconds / 3600 : approval.totalHours) * (approval.costRate || 0))}
+                                        </span>
                                     </div>
                                     <div className="border-t border-slate-200 my-2"></div>
                                     <div className="flex justify-between text-sm">
                                         <span className="text-slate-500">Est. Billable Amount</span>
-                                        <span className="font-mono font-bold text-emerald-600">${(approval.billableHours * 120).toFixed(2)}</span>
+                                        <span className="font-mono font-bold text-emerald-600">{formatMoney(approval.billableValue || 0)}</span>
                                     </div>
                                 </div>
                             </div>
                             <div className="p-3 bg-amber-50 rounded-lg text-xs text-amber-700 flex items-start">
                                 <AlertTriangle className="h-4 w-4 mr-2 flex-shrink-0 mt-0.5" />
-                                This tab is visible only to Admins. Project Managers cannot see cost rates.
+                                Cost rates come from the employee's payroll rate or profile cost rate. Billable value uses each project's configured rate.
                             </div>
                         </div>
                     )}
 
                     {activeTab === 'history' && (
                         <div className="space-y-4">
-                            <div className="flex space-x-3">
-                                <div className="flex-shrink-0 mt-1">
-                                    <div className="h-2 w-2 rounded-full bg-slate-300 ring-4 ring-white"></div>
-                                </div>
-                                <div className="flex-1 pb-4 border-l border-slate-100 pl-4 ml-[-5px]">
-                                    <p className="text-sm text-slate-900 font-medium">System Generated</p>
-                                    <p className="text-xs text-slate-500">Overdue alert triggered</p>
-                                    <p className="text-xs text-slate-400 mt-1">Today at 9:00 AM</p>
-                                </div>
-                            </div>
                             <div className="flex space-x-3">
                                 <div className="flex-shrink-0 mt-1">
                                     <div className="h-2 w-2 rounded-full bg-blue-500 ring-4 ring-white"></div>
@@ -152,6 +190,24 @@ const TimesheetReviewDrawer: React.FC<TimesheetReviewDrawerProps> = ({
                                     <p className="text-xs text-slate-400 mt-1">{approval.submittedOn}</p>
                                 </div>
                             </div>
+                            {(approval.status === 'APPROVED' || approval.status === 'REJECTED') && (
+                                <div className="flex space-x-3">
+                                    <div className="flex-shrink-0 mt-1">
+                                        <div className={cn("h-2 w-2 rounded-full ring-4 ring-white", approval.status === 'APPROVED' ? "bg-emerald-500" : "bg-rose-500")}></div>
+                                    </div>
+                                    <div className="flex-1 pb-4 border-l border-slate-100 pl-4 ml-[-5px]">
+                                        <p className="text-sm text-slate-900 font-medium">{approval.approvedBy || 'Administrator'}</p>
+                                        <p className="text-xs text-slate-500">
+                                            {approval.status === 'APPROVED' ? 'Approved the timesheet' : 'Rejected the timesheet'}
+                                        </p>
+                                        {approval.lastUpdated && (
+                                            <p className="text-xs text-slate-400 mt-1">
+                                                {new Date(approval.lastUpdated).toLocaleString()}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

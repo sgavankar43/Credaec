@@ -1,16 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Lock, Mail, ArrowRight } from 'lucide-react';
+import { Lock, Mail, ArrowRight, Clock, BarChart3, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 
 const MicrosoftIcon = () => (
-    <svg className="h-5 w-5 mr-2" viewBox="0 0 23 23" xmlns="http://www.w3.org/2000/svg">
+    <svg className="h-5 w-5" viewBox="0 0 23 23" xmlns="http://www.w3.org/2000/svg">
         <path fill="#f35022" d="M1 1h10v10H1z" />
         <path fill="#81bc06" d="M12 1h10v10H12z" />
         <path fill="#05a6f0" d="M1 12h10v10H1z" />
         <path fill="#ffba08" d="M12 12h10v10H12z" />
     </svg>
+);
+
+const StatItem = ({ value, label }: { value: string; label: string }) => (
+    <div className="text-center">
+        <div className="text-2xl font-bold text-white">{value}</div>
+        <div className="text-xs text-white/60 mt-0.5">{label}</div>
+    </div>
 );
 
 const LoginPage: React.FC = () => {
@@ -47,71 +54,148 @@ const LoginPage: React.FC = () => {
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-4xl flex overflow-hidden min-h-[600px]">
-                {/* Left Side - Hero / Branding */}
-                <div className="hidden md:flex w-1/2 bg-slate-900 text-white p-12 flex-col justify-between relative">
-                    <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80')] opacity-10 bg-cover bg-center" />
+        <div className="min-h-screen flex">
+            {/* Left Panel - Brand with Background Image */}
+            <div className="hidden lg:flex lg:w-[55%] relative overflow-hidden flex-col justify-between">
+                {/* Background Image */}
+                <div
+                    className="absolute inset-0 bg-cover bg-center bg-no-repeat"
+                    style={{ backgroundImage: 'url(/team-bg.png)' }}
+                />
+                {/* Gradient overlay: light tint at top → solid dark at bottom */}
+                <div className="absolute inset-0 bg-gradient-to-b from-[#001f3f]/40 via-[#001f3f]/60 to-[#001f3f]/98" />
 
-                    <div className="relative z-10">
-                        <h1 className="text-3xl font-bold tracking-wider mb-2">CREDENCE</h1>
-                        <p className="text-slate-400">Time Tracking & Project Management</p>
-                    </div>
-
-                    <div className="relative z-10">
-                        <h2 className="text-2xl font-semibold mb-4">Welcome Back</h2>
-                        <p className="text-slate-300 leading-relaxed">
-                            Streamline your workflow, track your progress, and collaborate seamlessly with your team.
-                        </p>
-                    </div>
-
-                    <div className="relative z-10 text-xs text-slate-500">
-                        © 2024 Credence Inc. All rights reserved.
+                {/* Logo - top left, image visible behind */}
+                <div className="relative z-10 p-8 xl:p-10">
+                    <div className="bg-white rounded-xl px-4 py-3 shadow-lg w-fit">
+                        <img
+                            src="/credence-logo.png"
+                            alt="Credence AEC Innovations"
+                            className="h-12 w-auto"
+                        />
                     </div>
                 </div>
 
-                {/* Right Side - Login Form */}
-                <div className="w-full md:w-1/2 p-8 md:p-12 flex flex-col justify-center">
-                    <div className="mb-8 text-center md:text-left">
-                        <h2 className="text-2xl font-bold text-slate-900">Sign In to your account</h2>
-                        <p className="text-slate-500 mt-2">Enter your details to access the workspace.</p>
+                {/* Content - anchored to bottom where gradient is darkest */}
+                <div className="relative z-10 p-8 xl:p-10 space-y-6">
+                    <div className="space-y-3">
+                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F7941D]/20 border border-[#F7941D]/30">
+                            <div className="w-1.5 h-1.5 rounded-full bg-[#F7941D]" />
+                            <span className="text-xs font-medium text-[#FFA940]">Built for AEC professionals</span>
+                        </div>
+                        <h2 className="text-3xl xl:text-4xl font-bold text-white leading-tight drop-shadow-lg">
+                            Track every hour.<br />
+                            <span className="text-[#F7941D]">Deliver every project.</span>
+                        </h2>
+                        <p className="text-sm text-white/80 leading-relaxed drop-shadow-md">
+                            Time tracking platform for architecture, engineering &amp; construction firms. Monitor budgets, track hours, and generate reports.
+                        </p>
                     </div>
 
-                    <form onSubmit={handleLogin} className="space-y-5">
+                    {/* Feature Highlights */}
+                    <div className="grid grid-cols-3 gap-4 pt-4 border-t border-white/15">
+                        <div className="flex items-start gap-2.5">
+                            <div className="p-1.5 rounded-md bg-white/10 shrink-0">
+                                <Clock className="h-4 w-4 text-[#F7941D]" />
+                            </div>
+                            <div>
+                                <div className="text-xs font-semibold text-white drop-shadow">Time Tracking</div>
+                                <div className="text-[10px] text-white/60 mt-0.5">Timer &amp; manual entry</div>
+                            </div>
+                        </div>
+                        <div className="flex items-start gap-2.5">
+                            <div className="p-1.5 rounded-md bg-white/10 shrink-0">
+                                <BarChart3 className="h-4 w-4 text-[#F7941D]" />
+                            </div>
+                            <div>
+                                <div className="text-xs font-semibold text-white drop-shadow">Project Reports</div>
+                                <div className="text-[10px] text-white/60 mt-0.5">Budget vs actuals</div>
+                            </div>
+                        </div>
+                        <div className="flex items-start gap-2.5">
+                            <div className="p-1.5 rounded-md bg-white/10 shrink-0">
+                                <CheckCircle2 className="h-4 w-4 text-[#F7941D]" />
+                            </div>
+                            <div>
+                                <div className="text-xs font-semibold text-white drop-shadow">Task Management</div>
+                                <div className="text-[10px] text-white/60 mt-0.5">Assign &amp; track</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Stats */}
+                    <div className="flex items-center justify-between pt-4 border-t border-white/15">
+                        <StatItem value="100%" label="Billable accuracy" />
+                        <div className="w-px h-8 bg-white/15" />
+                        <StatItem value="Real-time" label="Project visibility" />
+                        <div className="w-px h-8 bg-white/15" />
+                        <StatItem value="Automated" label="Client reports" />
+                    </div>
+
+                    {/* Bottom */}
+                    <div className="flex items-center justify-between pt-2">
+                        <div className="text-[10px] text-white/40">
+                            &copy; {new Date().getFullYear()} Credence AEC Innovations Pvt Ltd
+                        </div>
+                        <div className="text-[10px] text-white/40">
+                            Complete Design Excellence
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {/* Right Panel - Login Form */}
+            <div className="w-full lg:w-[45%] flex items-center justify-center p-6 sm:p-12 bg-white">
+                <div className="w-full max-w-sm space-y-8">
+                    {/* Mobile Logo */}
+                    <div className="lg:hidden flex justify-center mb-4">
+                        <div className="bg-slate-50 rounded-xl p-3">
+                            <img src="/credence-logo.png" alt="Credence AEC Innovations" className="h-12 w-auto" />
+                        </div>
+                    </div>
+
+                    {/* Header */}
+                    <div className="space-y-1">
+                        <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Welcome back</h2>
+                        <p className="text-sm text-slate-500">Sign in to your account to continue</p>
+                    </div>
+
+                    {/* Form */}
+                    <form onSubmit={handleLogin} className="space-y-4">
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
+                            <label className="block text-sm font-medium text-slate-700 mb-1.5">Email address</label>
                             <div className="relative">
-                                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+                                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-slate-400" />
                                 <input
                                     type="email"
                                     required
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
-                                    className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none text-slate-900"
-                                    placeholder="name@company.com"
+                                    className="w-full pl-11 pr-4 py-3 bg-slate-50 rounded-lg border border-slate-200 focus:border-[#0066B3] focus:ring-2 focus:ring-[#0066B3]/10 transition-all outline-none text-slate-900 placeholder:text-slate-400"
+                                    placeholder="name@credaec.in"
                                 />
                             </div>
                         </div>
 
                         <div>
-                            <div className="flex items-center justify-between mb-1">
+                            <div className="flex items-center justify-between mb-1.5">
                                 <label className="block text-sm font-medium text-slate-700">Password</label>
                                 <Link
                                     to="/forgot-password"
-                                    className="text-sm text-blue-600 hover:text-blue-700 font-medium"
+                                    className="text-xs text-[#0066B3] hover:text-[#003D7A] font-medium transition-colors"
                                 >
                                     Forgot password?
                                 </Link>
                             </div>
                             <div className="relative">
-                                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+                                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-slate-400" />
                                 <input
                                     type="password"
                                     required
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none text-slate-900"
-                                    placeholder="••••••••"
+                                    className="w-full pl-11 pr-4 py-3 bg-slate-50 rounded-lg border border-slate-200 focus:border-[#0066B3] focus:ring-2 focus:ring-[#0066B3]/10 transition-all outline-none text-slate-900 placeholder:text-slate-400"
+                                    placeholder="Enter your password"
                                 />
                             </div>
                         </div>
@@ -119,40 +203,42 @@ const LoginPage: React.FC = () => {
                         <button
                             type="submit"
                             disabled={loading}
-                            className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 focus:ring-4 focus:ring-blue-200 transition-all flex items-center justify-center"
+                            className="w-full bg-[#0066B3] hover:bg-[#003D7A] text-white py-3 rounded-lg font-semibold shadow-sm focus:ring-2 focus:ring-[#0066B3]/20 transition-all flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed group"
                         >
                             {loading ? (
                                 <span className="inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-white"></span>
                             ) : (
                                 <>
-                                    Sign In <ArrowRight className="ml-2 h-4 w-4" />
+                                    Sign In
+                                    <ArrowRight className="ml-2 h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
                                 </>
                             )}
                         </button>
                     </form>
 
-                    <div className="relative my-8">
+                    {/* Divider */}
+                    <div className="relative">
                         <div className="absolute inset-0 flex items-center">
-                            <span className="w-full border-t border-slate-200" />
+                            <div className="w-full border-t border-slate-200"></div>
                         </div>
-                        <div className="relative flex justify-center text-xs uppercase">
-                            <span className="bg-white px-2 text-slate-500">Or continue with</span>
+                        <div className="relative flex justify-center text-xs">
+                            <span className="px-3 bg-white text-slate-400 font-medium">or</span>
                         </div>
                     </div>
 
+                    {/* Microsoft SSO */}
                     <button
                         onClick={handleMicrosoftLogin}
-                        className="w-full flex items-center justify-center px-4 py-2.5 border border-slate-200 rounded-lg shadow-sm bg-white text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                        className="w-full flex items-center justify-center gap-2.5 px-4 py-3 border border-slate-200 rounded-lg bg-white hover:bg-slate-50 text-sm font-medium text-slate-700 transition-all"
                     >
                         <MicrosoftIcon />
                         Sign in with Microsoft
                     </button>
 
-                    <div className="mt-8 pt-6 border-t border-slate-100 text-center">
-                        <div className="text-xs text-slate-400 mb-2">
-                            SSO enabled for Enterprise Integration
-                        </div>
-                    </div>
+                    {/* Footer */}
+                    <p className="text-center text-xs text-slate-400 pt-4">
+                        Protected by enterprise-grade security
+                    </p>
                 </div>
             </div>
         </div>

@@ -1,28 +1,33 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
 import type { TimeEntry } from '../../types/schema';
+import { durationToSeconds } from '../../lib/duration';
 
 const UtilizationChart: React.FC = () => {
-    const { data, utilization } = useMemo(() => {
-        const entries: TimeEntry[] = mockBackend.getEntries();
-        const totalMinutes = entries.reduce((acc, curr) => acc + curr.durationMinutes, 0);
-        const billableMinutes = entries.filter(e => e.isBillable).reduce((acc, curr) => acc + curr.durationMinutes, 0);
-        const nonBillableMinutes = totalMinutes - billableMinutes;
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
 
-        // Convert to hours for display
-        const billableHours = Math.round(billableMinutes / 60);
-        const nonBillableHours = Math.round(nonBillableMinutes / 60);
-
-        const chartData = [
-            { name: 'Billable', value: billableHours, color: '#3b82f6' }, // Blue
-            { name: 'Non-Billable', value: nonBillableHours, color: '#94a3b8' }, // Slate
-        ];
-
-        const utilPct = totalMinutes > 0 ? Math.round((billableMinutes / totalMinutes) * 100) : 0;
-
-        return { data: chartData, utilization: utilPct };
+    useEffect(() => {
+        apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
+        const interval = setInterval(() => {
+            apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
+        }, 5000);
+        return () => clearInterval(interval);
     }, []);
+
+    const totalSeconds = entries.reduce((acc, curr) => acc + durationToSeconds(curr), 0);
+    const billableSeconds = entries.filter(e => e.isBillable).reduce((acc, curr) => acc + durationToSeconds(curr), 0);
+    const nonBillableSeconds = totalSeconds - billableSeconds;
+
+    const billableHours = Math.round((billableSeconds / 3600) * 100) / 100;
+    const nonBillableHours = Math.round((nonBillableSeconds / 3600) * 100) / 100;
+
+    const data = [
+        { name: 'Billable', value: billableHours, color: '#3b82f6' },
+        { name: 'Non-Billable', value: nonBillableHours, color: '#94a3b8' },
+    ];
+
+    const utilization = totalSeconds > 0 ? Math.round((billableSeconds / totalSeconds) * 100) : 0;
 
     return (
         <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm">

@@ -11,11 +11,12 @@ interface ProjectCardProps {
 
 const ProjectCard: React.FC<ProjectCardProps> = ({ project, onStartTimer, onViewDetails }) => {
 
-    // Mock computed values for UI demo
-    const loggedHours = 18.5;
-    const billablePercent = 72;
-    const allowedCategories = ['Engineering', 'Drafting', 'Modelling'];
-    const remainingCategories = 2; // "+2 more"
+    const loggedHours = project.usedHours ?? 0;
+    const billableHours = project.billableHours ?? 0;
+    const billablePercent = loggedHours > 0 ? Math.round((billableHours / loggedHours) * 100) : 0;
+    const estimatedHours = project.estimatedHours || 0;
+    const progressPct = estimatedHours > 0 ? Math.min(Math.round((loggedHours / estimatedHours) * 100), 100) : 0;
+    const categoryCount = project.allowedCategoryIds?.length ?? 0;
 
     return (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow group flex flex-col h-full">
@@ -58,7 +59,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, onStartTimer, onView
                 <div className="space-y-3 mb-6">
                     <div className="flex items-center text-xs text-slate-500">
                         <User className="h-3.5 w-3.5 mr-2 text-slate-400" />
-                        Manager: <span className="text-slate-700 font-medium ml-1">Sarah Jenkins</span>
+                        Manager: <span className="text-slate-700 font-medium ml-1">{project.managerName || 'Unassigned'}</span>
                     </div>
                     <div className="flex items-center text-xs text-slate-500">
                         <Calendar className="h-3.5 w-3.5 mr-2 text-slate-400" />
@@ -69,13 +70,16 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, onStartTimer, onView
                 {/* Progress / Hours */}
                 <div className="mb-6 bg-slate-50 rounded-lg p-3 border border-slate-100">
                     <div className="flex justify-between items-baseline mb-1">
-                        <span className="text-xs font-semibold text-slate-600">Logged this month</span>
-                        <span className="text-sm font-bold text-slate-900">{loggedHours}h</span>
+                        <span className="text-xs font-semibold text-slate-600">Logged to date</span>
+                        <span className="text-sm font-bold text-slate-900 tabular-nums">{loggedHours.toFixed(2)}h</span>
                     </div>
                     <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                        <div className="bg-blue-500 h-1.5 rounded-full" style={{ width: '45%' }}></div>
+                        <div className="bg-blue-500 h-1.5 rounded-full" style={{ width: `${progressPct}%` }}></div>
                     </div>
-                    <div className="flex justify-end mt-1.5">
+                    <div className="flex justify-between mt-1.5">
+                        <span className="text-[10px] text-slate-500">
+                            {estimatedHours > 0 ? `${progressPct}% of ${estimatedHours}h estimate` : 'No estimate set'}
+                        </span>
                         <span className="text-[10px] text-emerald-600 font-medium bg-emerald-50 px-1.5 py-0.5 rounded">
                             {billablePercent}% Billable
                         </span>
@@ -86,13 +90,8 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, onStartTimer, onView
                 <div className="mt-auto">
                     <p className="text-[10px] uppercase font-bold text-slate-400 mb-2 tracking-wide">Allowed Tasks</p>
                     <div className="flex flex-wrap gap-2">
-                        {allowedCategories.map(cat => (
-                            <span key={cat} className="text-xs font-medium text-slate-600 bg-white border border-slate-200 px-2 py-1 rounded-md shadow-sm">
-                                {cat}
-                            </span>
-                        ))}
-                        <span className="text-xs font-medium text-slate-400 bg-slate-50 border border-slate-100 px-2 py-1 rounded-md">
-                            +{remainingCategories} more
+                        <span className="text-xs font-medium text-slate-600 bg-white border border-slate-200 px-2 py-1 rounded-md shadow-sm">
+                            {categoryCount > 0 ? `${categoryCount} ${categoryCount === 1 ? 'category' : 'categories'}` : 'All categories'}
                         </span>
                     </div>
                 </div>

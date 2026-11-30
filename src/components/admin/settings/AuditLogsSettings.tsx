@@ -12,7 +12,7 @@ import AuditLogDrawer from '../../admin/audit/AuditLogDrawer';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const AuditLogsSettings: React.FC = () => {
-    const { success, info } = useToast();
+    const { success, info, error } = useToast();
     const [logs, setLogs] = useState<AuditLog[]>([]);
     const [stats, setStats] = useState<AuditStats | null>(null);
     const [selectedLogId, setSelectedLogId] = useState<string | null>(null);
@@ -23,14 +23,17 @@ const AuditLogsSettings: React.FC = () => {
         loadData();
     }, []);
 
-    const loadData = () => {
+    const loadData = async () => {
         setIsRefreshing(true);
-        // Simulate network delay
-        setTimeout(() => {
-            setLogs(auditService.getLogs());
-            setStats(auditService.getStats());
+        try {
+            const data = await auditService.getLogs();
+            setLogs(data);
+            setStats(auditService.computeStats(data));
+        } catch {
+            error('Could not load audit logs from the server.');
+        } finally {
             setIsRefreshing(false);
-        }, 600);
+        }
     };
 
     const filteredLogs = useMemo(() => {
@@ -97,7 +100,7 @@ const AuditLogsSettings: React.FC = () => {
         success(`Exported ${filteredLogs.length} audit log entries.`);
     };
 
-    const selectedLog = selectedLogId ? auditService.getLogDetails(selectedLogId) || null : null;
+    const selectedLog = selectedLogId ? logs.find(log => log.id === selectedLogId) || null : null;
 
     return (
         <div className="space-y-6">

@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Plus, Search, Filter, MoreVertical, X, Building2, Mail, Phone, DollarSign, Power, Trash2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useNavigate } from 'react-router-dom';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
 import { useToast } from '../../hooks/useToast';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import type { Client } from '../../types/schema';
+import type { Client, Project } from '../../types/schema';
 
 const ClientListPage: React.FC = () => {
     const navigate = useNavigate();
@@ -13,10 +14,20 @@ const ClientListPage: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [showFilters, setShowFilters] = useState(false);
     const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
-    const [clients, setClients] = useState<Client[]>(mockBackend.getClients());
+    const [clients, setClients] = useState<Client[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
     const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const filterRef = useRef<HTMLDivElement>(null);
+    const activeMenuIdRef = useRef<string | null>(null);
+    const showFiltersRef = useRef(false);
+
+    useEffect(() => {
+        activeMenuIdRef.current = activeMenuId;
+        showFiltersRef.current = showFilters;
+    });
     const [formData, setFormData] = useState({
         name: '',
         companyName: '',
@@ -26,7 +37,29 @@ const ClientListPage: React.FC = () => {
         status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE'
     });
 
-    const refreshClients = () => setClients(mockBackend.getClients());
+    const refreshClients = () => {
+        apiClient.get<Client[]>('/clients').then(setClients).catch(() => {});
+    };
+
+    useEffect(() => {
+        refreshClients();
+        apiClient.get<Project[]>('/projects').then(setProjects).catch(() => {});
+    }, []);
+
+    useRefreshOnFocus(refreshClients);
+
+    useEffect(() => {
+        const handler = (e: MouseEvent) => {
+            if (activeMenuIdRef.current && menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setActiveMenuId(null);
+            }
+            if (showFiltersRef.current && filterRef.current && !filterRef.current.contains(e.target as Node)) {
+                setShowFilters(false);
+            }
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, []);
 
     const handleOpenModal = () => setIsModalOpen(true);
     const handleCloseModal = () => {
@@ -41,9 +74,9 @@ const ClientListPage: React.FC = () => {
         });
     };
 
-    const handleSubmit = (e: React.FormEvent) => {
+    const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        mockBackend.addClient({
+        await apiClient.post('/clients', {
             name: formData.name,
             companyName: formData.companyName || formData.name,
             email: formData.email,
@@ -56,9 +89,9 @@ const ClientListPage: React.FC = () => {
         success(`Client "${formData.name}" created successfully.`);
     };
 
-    const handleToggleStatus = (client: Client) => {
+    const handleToggleStatus = async (client: Client) => {
         const newStatus = client.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-        mockBackend.updateClient(client.id, { status: newStatus });
+        await apiClient.put(`/clients/${client.id}`, { status: newStatus });
         refreshClients();
         setActiveMenuId(null);
         success(`${client.name} is now ${newStatus.toLowerCase()}.`);
@@ -69,9 +102,9 @@ const ClientListPage: React.FC = () => {
         setActiveMenuId(null);
     };
 
-    const confirmDelete = () => {
+    const confirmDelete = async () => {
         if (clientToDelete) {
-            mockBackend.deleteClient(clientToDelete.id);
+            await apiClient.delete(`/clients/${clientToDelete.id}`);
             refreshClients();
             success(`Client "${clientToDelete.name}" removed.`);
         }
@@ -84,7 +117,7 @@ const ClientListPage: React.FC = () => {
             c.companyName.toLowerCase().includes(searchTerm.toLowerCase()))
     );
     const projectCounts = new Map<string, number>();
-    mockBackend.getProjects().forEach(p => {
+    projects.forEach(p => {
         projectCounts.set(p.clientId, (projectCounts.get(p.clientId) || 0) + 1);
     });
 
@@ -118,7 +151,7 @@ const ClientListPage: React.FC = () => {
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
                 </div>
-                <div className="relative">
+                <div ref={filterRef} className="relative">
                     <button
                         onClick={() => setShowFilters(s => !s)}
                         className={cn(
@@ -152,7 +185,7 @@ const ClientListPage: React.FC = () => {
             </div>
 
             {/* Clients Table */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden">
+            <div ref={menuRef} className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden">
                 <table className="w-full text-left text-sm">
                     <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-100">
                         <tr>

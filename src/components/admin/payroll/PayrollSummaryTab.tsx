@@ -1,7 +1,7 @@
 import React from 'react';
 import { Edit3, MoreVertical, Download, CheckCircle, PauseCircle, Lock } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { PayrollRecord } from '../../../services/mockBackend';
+import type { PayrollRecord } from '../../../types/schema';
 
 interface PayrollSummaryTabProps {
     data: PayrollRecord[];

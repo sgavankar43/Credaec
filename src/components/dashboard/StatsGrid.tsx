@@ -1,54 +1,63 @@
 import React, { useEffect, useState } from 'react';
 import KPICard from './KPICard';
 import { Clock, AlertTriangle, DollarSign, Zap, PieChart, Briefcase, TrendingUp, AlertCircle } from 'lucide-react';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
 import { startOfMonth, endOfMonth, isWithinInterval, parseISO } from 'date-fns';
+import { durationToSeconds, formatHoursFromSeconds } from '../../lib/duration';
+import type { Project, TimeEntry, User } from '../../types/schema';
 
 const StatsGrid: React.FC = () => {
     const [stats, setStats] = useState({
-        totalHours: 0,
+        totalHours: '0.00',
         billablePercentage: 0,
-        billableHours: 0,
+        billableHours: '0.00',
         pendingApprovals: 0,
         totalRevenue: 0,
         totalCost: 0,
         activeProjects: 0,
-        overBudgetCount: 0
+        overBudgetCount: 0,
+        avgHoursPerEmployee: '0.00',
+        activeEmployees: 0
     });
 
     useEffect(() => {
-        const calculateStats = () => {
-            const projects = mockBackend.getProjects();
-            const entries = mockBackend.getEntries();
-            const users = mockBackend.getUsers();
+        const calculateStats = async () => {
+            const [projects, entries, users] = await Promise.all([
+                apiClient.get<Project[]>('/projects'),
+                apiClient.get<TimeEntry[]>('/entries'),
+                apiClient.get<User[]>('/users'),
+            ]);
 
             // 1. Time Stats (Current Month)
             const now = new Date();
             const monthStart = startOfMonth(now);
             const monthEnd = endOfMonth(now);
 
-            let monthTotalMinutes = 0;
-            let monthBillableMinutes = 0;
+            let monthTotalSeconds = 0;
+            let monthBillableSeconds = 0;
             let totalCostVal = 0;
 
             entries.forEach(entry => {
                 const entryDate = parseISO(entry.date);
                 if (isWithinInterval(entryDate, { start: monthStart, end: monthEnd })) {
-                    monthTotalMinutes += entry.durationMinutes;
+                    const seconds = durationToSeconds(entry);
+                    monthTotalSeconds += seconds;
                     if (entry.isBillable) {
-                        monthBillableMinutes += entry.durationMinutes;
+                        monthBillableSeconds += seconds;
                     }
 
-                    // Cost Calculation
+                    // Cost Calculation — exact seconds, rounded to cents once.
                     const user = users.find(u => u.id === entry.userId);
-                    const costRate = user?.hourlyCostRate || 50; // Fallback to $50/hr
-                    totalCostVal += (entry.durationMinutes / 60) * costRate;
+                    const costRate = user?.hourlyCostRate || 0;
+                    totalCostVal += (seconds / 3600) * costRate;
                 }
             });
 
-            const totalHours = Math.round(monthTotalMinutes / 60);
-            const billableHours = Math.round(monthBillableMinutes / 60);
-            const billablePercentage = totalHours > 0 ? Math.round((billableHours / totalHours) * 100) : 0;
+            const totalHours = formatHoursFromSeconds(monthTotalSeconds);
+            const billableHours = formatHoursFromSeconds(monthBillableSeconds);
+            const billablePercentage = monthTotalSeconds > 0
+                ? Math.round((monthBillableSeconds / monthTotalSeconds) * 100)
+                : 0;
 
             // 2. Project Stats
             const activeProjs = projects.filter(p => p.status === 'ACTIVE');
@@ -61,14 +70,16 @@ const StatsGrid: React.FC = () => {
             let overBudget = 0;
             activeProjs.forEach(proj => {
                 const projEntries = entries.filter(e => e.projectId === proj.id && e.isBillable);
-                const usedHours = projEntries.reduce((acc, e) => acc + e.durationMinutes, 0) / 60;
-                // Simple check: if used hours > estimated hours (if budget is hours) or some simplified logic
-                // Using budgetAmount vs calculated value would be better but keeping simple:
-                // If used > 80% of estimated hours
-                if (proj.estimatedHours > 0 && usedHours > proj.estimatedHours) {
+                const usedSeconds = projEntries.reduce((acc, e) => acc + durationToSeconds(e), 0);
+                if (proj.estimatedHours > 0 && usedSeconds > proj.estimatedHours * 3600) {
                     overBudget++;
                 }
             });
+
+            const activeEmployees = users.filter(u => u.role === 'EMPLOYEE' && u.status === 'ACTIVE').length;
+            const avgHoursPerEmployee = activeEmployees > 0
+                ? (monthTotalSeconds / activeEmployees / 3600).toFixed(2)
+                : '0.00';
 
             setStats({
                 totalHours,
@@ -76,9 +87,11 @@ const StatsGrid: React.FC = () => {
                 billableHours,
                 pendingApprovals: pendingParams,
                 totalRevenue: totalProjectValue,
-                totalCost: Math.round(totalCostVal),
+                totalCost: Math.round(totalCostVal * 100) / 100,
                 activeProjects: activeProjs.length,
-                overBudgetCount: overBudget
+                overBudgetCount: overBudget,
+                avgHoursPerEmployee,
+                activeEmployees
             });
         };
 
@@ -93,7 +106,7 @@ const StatsGrid: React.FC = () => {
             {/* Row 1: Hours & Productivity */}
             <KPICard
                 title="Total Hours (Month)"
-                value={`${stats.totalHours.toLocaleString()}h`}
+                value={`${stats.totalHours}h`}
                 trend="Live"
                 trendUp={true}
                 icon={Clock}
@@ -109,10 +122,10 @@ const StatsGrid: React.FC = () => {
             />
 
             <KPICard
-                title="Employee Utilization"
-                value={`${stats.billablePercentage}%`} // Using same metric for demo complexity reduction, real utilization needs capacity
-                subValue="Target: 85%"
-                trend="Stable"
+                title="Avg Hours / Employee"
+                value={`${stats.avgHoursPerEmployee}h`}
+                subValue={`${stats.activeEmployees} active employees`}
+                trend="Month to Date"
                 trendUp={true}
                 icon={TrendingUp}
             />

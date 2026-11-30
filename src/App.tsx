@@ -32,7 +32,6 @@ import TimesheetPage from './pages/Employee/TimesheetPage';
 import MyProjectsPage from './pages/Employee/MyProjects';
 import MyReportsPage from './pages/Employee/MyReports';
 import { AuthProvider } from './context/AuthProvider';
-import { ThemeProvider } from './context/ThemeProvider';
 import { LanguageProvider } from './context/LanguageProvider';
 import { ToastProvider } from './context/ToastProvider';
 import { ToastContainer } from './components/ui/Toast';
@@ -41,9 +40,8 @@ import ProtectedRoute from './components/auth/ProtectedRoute';
 function App() {
   return (
     <ToastProvider>
-      <ThemeProvider>
-        <LanguageProvider>
-          <AuthProvider>
+      <LanguageProvider>
+        <AuthProvider>
             <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <Routes>
               <Route path="/login" element={<LoginPage />} />
@@ -65,6 +63,7 @@ function App() {
                 <Route path="clients/:id" element={<ClientDetail />} />
                 <Route path="projects" element={<ProjectListPage />} />
                 <Route path="projects/new" element={<CreateProjectPage />} />
+                <Route path="projects/:id/edit" element={<CreateProjectPage />} />
                 <Route path="tasks" element={<TaskListPage />} />
                 <Route path="approvals" element={<ApprovalsPage />} />
                 <Route path="team" element={<TeamPage />} />
@@ -94,8 +93,7 @@ function App() {
           </Router>
         </AuthProvider>
       </LanguageProvider>
-    </ThemeProvider>
-  </ToastProvider>
+    </ToastProvider>
   );
 }
 

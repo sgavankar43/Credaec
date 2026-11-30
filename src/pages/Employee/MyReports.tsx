@@ -5,7 +5,8 @@ import ReportsKPICards from '../../components/employee/reports/ReportsKPICards';
 import ReportsCharts from '../../components/employee/reports/ReportsCharts';
 import ReportsBreakdown from '../../components/employee/reports/ReportsBreakdown';
 import ReportsTable from '../../components/employee/reports/ReportsTable';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
+import { durationToSeconds } from '../../lib/duration';
 import type { TimeEntry, Project } from '../../types/schema';
 import { useAuth } from '../../hooks/useAuth';
 import { format, startOfMonth, endOfMonth, parseISO, isWithinInterval, startOfDay, endOfDay } from 'date-fns';
@@ -31,15 +32,21 @@ const MyReportsPage: React.FC = () => {
 
     // Fetch Data
     useEffect(() => {
-        const fetchData = () => {
-            if (user) {
-                const entries = mockBackend.getEntries(user.id);
-                setAllEntries(entries);
+        const fetchData = async () => {
+            try {
+                if (user) {
+                    const entries = await apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}`);
+                    setAllEntries(entries);
+                }
+                const projs = await apiClient.get<Project[]>('/projects');
+                setProjects(projs);
+                const cats = await apiClient.get<{ id: string; name: string }[]>('/categories');
+                setCategories(cats);
+            } catch (err) {
+                console.error('Failed to load reports data:', err);
+            } finally {
+                setLoading(false);
             }
-            const projs = mockBackend.getProjects();
-            setProjects(projs);
-            setCategories(mockBackend.getTaskCategories());
-            setLoading(false);
         };
         fetchData();
     }, [user]);
@@ -76,10 +83,11 @@ const MyReportsPage: React.FC = () => {
         let nonBillableSeconds = 0;
 
         filteredEntries.forEach(e => {
-            totalSeconds += e.durationMinutes * 60;
+            const seconds = durationToSeconds(e);
+            totalSeconds += seconds;
 
-            if (e.isBillable) billableSeconds += e.durationMinutes * 60;
-            else nonBillableSeconds += e.durationMinutes * 60;
+            if (e.isBillable) billableSeconds += seconds;
+            else nonBillableSeconds += seconds;
         });
 
         const totalHours = totalSeconds / 3600;
@@ -92,7 +100,7 @@ const MyReportsPage: React.FC = () => {
             billableHours,
             nonBillableHours,
             billablePercentage,
-            productivity: 94 // Mock for now
+            productivity: billablePercentage
         };
     }, [filteredEntries]);
 
@@ -105,7 +113,7 @@ const MyReportsPage: React.FC = () => {
                 ...entry,
                 projectName: project?.name || 'Unknown Project',
                 taskCategory: category?.name || entry.categoryId,
-                durationSeconds: entry.durationMinutes * 60
+                durationSeconds: durationToSeconds(entry)
             };
         });
     }, [filteredEntries, projects, categories]);
@@ -117,7 +125,7 @@ const MyReportsPage: React.FC = () => {
         const dataMap = new Map<string, number>();
         filteredEntries.forEach(e => {
             const day = format(parseISO(e.date), 'EEE'); // Mon, Tue...
-            dataMap.set(day, (dataMap.get(day) || 0) + ((e.durationMinutes * 60) / 3600));
+            dataMap.set(day, (dataMap.get(day) || 0) + (durationToSeconds(e) / 3600));
         });
 
         // Ensure specific order if needed, or just return entries

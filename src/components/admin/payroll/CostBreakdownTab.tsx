@@ -99,7 +99,7 @@ const CostBreakdownTab: React.FC<CostBreakdownTabProps> = ({ data }) => {
                         <option value="date">Date</option>
                     </select>
                     <span className="text-xs text-slate-400">
-                        {data.length} entries · {totalHours.toFixed(1)}h · {formatCurrency(totalCost)}
+                        {data.length} entries · {totalHours.toFixed(2)}h · {formatCurrency(totalCost)}
                     </span>
                 </div>
                 <button
@@ -148,7 +148,7 @@ const CostBreakdownTab: React.FC<CostBreakdownTabProps> = ({ data }) => {
                                             <td colSpan={4} className="px-4 py-2 text-xs font-semibold text-slate-600 uppercase tracking-wide">
                                                 {groupLabel} <span className="font-normal normal-case text-slate-400">({items.length} {items.length === 1 ? 'entry' : 'entries'})</span>
                                             </td>
-                                            <td className="px-4 py-2 text-center text-xs font-semibold text-slate-700">{groupHours.toFixed(1)}</td>
+                                            <td className="px-4 py-2 text-center text-xs font-semibold text-slate-700">{groupHours.toFixed(2)}</td>
                                             <td colSpan={2}></td>
                                             <td className="px-4 py-2 text-right text-xs font-semibold text-slate-700">{formatCurrency(groupCost)}</td>
                                             <td></td>
@@ -163,7 +163,7 @@ const CostBreakdownTab: React.FC<CostBreakdownTabProps> = ({ data }) => {
                                                         {item.category}
                                                     </span>
                                                 </td>
-                                                <td className="px-4 py-3 text-center font-medium">{item.hours.toFixed(1)}</td>
+                                                <td className="px-4 py-3 text-center font-medium">{item.hours.toFixed(2)}</td>
                                                 <td className="px-4 py-3 text-center">
                                                     {item.isBillable ? (
                                                         <span className="text-emerald-600 text-xs font-semibold">Yes</span>
@@ -186,7 +186,7 @@ const CostBreakdownTab: React.FC<CostBreakdownTabProps> = ({ data }) => {
                             <tr>
                                 <td colSpan={4} className="px-4 py-3 text-right text-slate-600">Totals:</td>
                                 <td className="px-4 py-3 text-center text-slate-900">
-                                    {totalHours.toFixed(1)}
+                                    {totalHours.toFixed(2)}
                                 </td>
                                 <td colSpan={2}></td>
                                 <td className="px-4 py-3 text-right text-slate-900">

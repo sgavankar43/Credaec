@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Save, Calendar } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { useAuth } from '../../../hooks/useAuth';
 import { useToast } from '../../../hooks/useToast';
 import type { Project, TimeEntry, TaskCategory } from '../../../types/schema';
@@ -31,8 +31,8 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
 
     useEffect(() => {
         if (isOpen) {
-            setProjects(mockBackend.getProjects());
-            setCategories(mockBackend.getTaskCategories());
+            apiClient.get<Project[]>('/projects').then(setProjects).catch(() => {});
+            apiClient.get<TaskCategory[]>('/categories').then(setCategories).catch(() => {});
             setFormData(prev => ({
                 ...prev,
                 date: selectedDate || new Date().toISOString().split('T')[0]
@@ -55,8 +55,18 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
 
         const totalMinutes = (Number(formData.hours) * 60) + Number(formData.minutes);
 
-        if (totalMinutes === 0) {
+        if (totalMinutes <= 0) {
             error('Please enter duration (hours or minutes)');
+            return;
+        }
+
+        if (totalMinutes > 1440) {
+            error('A single entry cannot exceed 24 hours');
+            return;
+        }
+
+        if (formData.minutes < 0 || formData.minutes > 59) {
+            error('Minutes must be between 0 and 59');
             return;
         }
 
@@ -80,11 +90,12 @@ const AddEntryModal: React.FC<AddEntryModalProps> = ({ isOpen, onClose, onSave, 
                 startTime,
                 endTime,
                 durationMinutes: totalMinutes,
+                durationSeconds: totalMinutes * 60,
                 status: 'DRAFT',
                 isBillable: formData.isBillable,
                 date: formData.date
             };
-            mockBackend.addEntry(newEntry);
+            await apiClient.post('/entries', newEntry);
             onSave();
             onClose();
         } catch (err) {

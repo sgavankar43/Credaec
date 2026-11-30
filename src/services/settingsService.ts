@@ -1,6 +1,9 @@
+import { apiClient } from './apiClient';
+
 export interface CompanyConfig {
     name: string;
     logoUrl?: string; // Optional
+    email?: string;
     address: string;
     city: string;
     state: string;
@@ -68,17 +71,18 @@ export interface AppSettings {
     };
 }
 
-const DEFAULT_SETTINGS: AppSettings = {
+export const DEFAULT_SETTINGS: AppSettings = {
     company: {
-        name: 'Credence Time Tracker',
-        address: '123 Tech Park',
-        city: 'San Francisco',
-        state: 'CA',
-        country: 'USA',
-        timezone: 'UTC-8',
+        name: 'Credence AEC Innovations',
+        email: 'info@credaec.in',
+        address: 'Mumbai',
+        city: 'Mumbai',
+        state: 'Maharashtra',
+        country: 'India',
+        timezone: 'Asia/Kolkata',
         weekStartDay: 'MONDAY',
-        workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI'],
-        currency: 'USD'
+        workingDays: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'],
+        currency: 'INR'
     },
     timesheet: {
         maxHoursPerDay: 16,
@@ -123,29 +127,21 @@ const DEFAULT_SETTINGS: AppSettings = {
     }
 };
 
-const STORAGE_KEY = 'credence_app_settings_v1';
-
 export const settingsService = {
-    getSettings: (): AppSettings => {
-        const stored = localStorage.getItem(STORAGE_KEY);
-        if (stored) {
-            return { ...DEFAULT_SETTINGS, ...JSON.parse(stored) };
-        }
-        return DEFAULT_SETTINGS;
+    getSettings: async (): Promise<AppSettings> => {
+        const stored = await apiClient.get<Partial<AppSettings>>('/settings').catch(() => ({}) as Partial<AppSettings>);
+        return { ...DEFAULT_SETTINGS, ...stored };
     },
 
-    updateSettings: (newSettings: Partial<AppSettings>): AppSettings => {
-        const current = settingsService.getSettings();
-        const updated = { ...current, ...newSettings };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-        return updated;
+    updateSettings: async (newSettings: Partial<AppSettings>): Promise<AppSettings> => {
+        await apiClient.put('/settings', newSettings);
+        return settingsService.getSettings();
     },
 
-    updateSection: <K extends keyof AppSettings>(section: K, data: Partial<AppSettings[K]>) => {
-        const current = settingsService.getSettings();
+    updateSection: async <K extends keyof AppSettings>(section: K, data: Partial<AppSettings[K]>): Promise<AppSettings> => {
+        const current = await settingsService.getSettings();
         const updatedSection = { ...current[section], ...data };
-        const updated = { ...current, [section]: updatedSection };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-        return updated;
+        await apiClient.put('/settings', { [section]: updatedSection });
+        return settingsService.getSettings();
     }
 };

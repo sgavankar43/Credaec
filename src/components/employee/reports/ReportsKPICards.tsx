@@ -1,6 +1,7 @@
 import React from 'react';
 import { Clock, CheckCircle2, DollarSign, Ban } from 'lucide-react';
 import { cn } from '../../../lib/utils';
+import { formatDuration } from '../../../lib/duration';
 
 interface KPICardProps {
     title: string;
@@ -46,28 +47,27 @@ const ReportsKPICards: React.FC<ReportsKPICardsProps> = ({ stats }) => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
             <KPICard
                 title="Total Hours"
-                value={`${stats.totalHours.toFixed(1)}h`}
-                trend="+12% vs last month" // Placeholder for trend
+                value={formatDuration(stats.totalHours * 3600)}
                 icon={Clock}
                 iconColor="text-blue-600"
             />
             <KPICard
                 title="Billable Hours"
-                value={`${stats.billableHours.toFixed(1)}h`}
-                subValue={`${stats.billablePercentage.toFixed(0)}% of total`}
+                value={formatDuration(stats.billableHours * 3600)}
+                subValue={`${stats.billablePercentage.toFixed(1)}% of total`}
                 icon={DollarSign}
                 iconColor="text-emerald-600"
             />
             <KPICard
                 title="Non-Billable"
-                value={`${stats.nonBillableHours.toFixed(1)}h`}
+                value={formatDuration(stats.nonBillableHours * 3600)}
                 subValue="Training & Internal"
                 icon={Ban}
                 iconColor="text-amber-600"
             />
             <KPICard
                 title="Productivity"
-                value={`${stats.productivity.toFixed(0)}%`}
+                value={`${stats.productivity.toFixed(1)}%`}
                 subValue="Target: 90%"
                 icon={CheckCircle2}
                 iconColor="text-purple-600"

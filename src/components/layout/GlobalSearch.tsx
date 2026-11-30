@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, ArrowRight, User as UserIcon, Briefcase, FileText } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
+import type { Project, User } from '../../types/schema';
 import { useLanguage } from '../../hooks/useLanguage';
+import { useAuth } from '../../hooks/useAuth';
 
 interface SearchResult {
     id: string;
@@ -16,20 +18,47 @@ interface SearchResult {
 const GlobalSearch: React.FC = () => {
     const navigate = useNavigate();
     const { t } = useLanguage();
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'ADMIN';
+    const basePath = isAdmin ? '/admin' : '/employee';
     const [query, setQuery] = useState('');
     const [isOpen, setIsOpen] = useState(false);
     const [results, setResults] = useState<SearchResult[]>([]);
     const [selectedIndex, setSelectedIndex] = useState(0);
     const containerRef = useRef<HTMLDivElement>(null);
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [users, setUsers] = useState<User[]>([]);
 
-    // Static Pages Map
-    const staticPages = useMemo<SearchResult[]>(() => [
-        { id: 'page_dashboard', type: 'PAGE', title: t('Dashboard', 'Dashboard'), path: '/dashboard', icon: <FileText className="h-4 w-4" /> },
-        { id: 'page_timer', type: 'PAGE', title: t('Time Tracker', 'Time Tracker'), path: '/employee/timer', icon: <FileText className="h-4 w-4" /> },
-        { id: 'page_projects', type: 'PAGE', title: t('Projects', 'Projects'), path: '/projects', icon: <Briefcase className="h-4 w-4" /> },
-        { id: 'page_team', type: 'PAGE', title: t('Team Management', 'Team Management'), path: '/team', icon: <UserIcon className="h-4 w-4" /> },
-        { id: 'page_approvals', type: 'PAGE', title: t('Approvals', 'Approvals'), path: '/approvals', icon: <FileText className="h-4 w-4" /> },
-    ], [t]);
+    useEffect(() => {
+        Promise.all([
+            apiClient.get<Project[]>('/projects'),
+            apiClient.get<User[]>('/users/directory'),
+        ]).then(([p, u]) => {
+            setProjects(p);
+            setUsers(u);
+        }).catch(() => {});
+    }, []);
+
+    // Static Pages Map — only routes the signed-in role can actually open.
+    const staticPages = useMemo<SearchResult[]>(() => {
+        if (!isAdmin) {
+            return [
+                { id: 'page_dashboard', type: 'PAGE', title: t('Dashboard', 'Dashboard'), path: '/employee/dashboard', icon: <FileText className="h-4 w-4" /> },
+                { id: 'page_timer', type: 'PAGE', title: t('Time Tracker', 'Time Tracker'), path: '/employee/timer', icon: <FileText className="h-4 w-4" /> },
+                { id: 'page_timesheet', type: 'PAGE', title: t('My Timesheet', 'My Timesheet'), path: '/employee/timesheet', icon: <FileText className="h-4 w-4" /> },
+                { id: 'page_projects', type: 'PAGE', title: t('My Projects', 'My Projects'), path: '/employee/projects', icon: <Briefcase className="h-4 w-4" /> },
+                { id: 'page_reports', type: 'PAGE', title: t('My Reports', 'My Reports'), path: '/employee/reports', icon: <FileText className="h-4 w-4" /> },
+            ];
+        }
+        return [
+            { id: 'page_dashboard', type: 'PAGE', title: t('Dashboard', 'Dashboard'), path: '/admin/dashboard', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_projects', type: 'PAGE', title: t('Projects', 'Projects'), path: '/admin/projects', icon: <Briefcase className="h-4 w-4" /> },
+            { id: 'page_team', type: 'PAGE', title: t('Team Management', 'Team Management'), path: '/admin/team', icon: <UserIcon className="h-4 w-4" /> },
+            { id: 'page_approvals', type: 'PAGE', title: t('Approvals', 'Approvals'), path: '/admin/approvals', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_timesheets', type: 'PAGE', title: t('Timesheets', 'Timesheets'), path: '/admin/timesheets', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_reports', type: 'PAGE', title: t('Reports', 'Reports'), path: '/admin/reports', icon: <FileText className="h-4 w-4" /> },
+        ];
+    }, [t, isAdmin]);
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -58,38 +87,38 @@ const GlobalSearch: React.FC = () => {
         newResults.push(...matchedPages);
 
         // 2. Search Projects (from Backend)
-        const projects = mockBackend.getProjects();
         const matchedProjects = projects
-            .filter(p => p.name.toLowerCase().includes(searchQuery) || p.clientName.toLowerCase().includes(searchQuery))
+            .filter(p => (p.name || '').toLowerCase().includes(searchQuery) || (p.clientName || '').toLowerCase().includes(searchQuery))
             .map(p => ({
                 id: p.id,
                 type: 'PROJECT' as const,
                 title: p.name,
                 subtitle: p.clientName,
-                path: '/projects', // TODO: Go to detail
+                path: `${basePath}/projects`,
                 icon: <Briefcase className="h-4 w-4" />
             }));
         newResults.push(...matchedProjects);
 
-        // 3. Search Employees (from Backend)
-        const users = mockBackend.getUsers();
-        const matchedUsers = users
-            .filter(u => u.name.toLowerCase().includes(searchQuery) || u.email.toLowerCase().includes(searchQuery))
-            .map(u => ({
-                id: u.id,
-                type: 'EMPLOYEE' as const,
-                title: u.name,
-                subtitle: u.designation,
-                path: '/team', // TODO: Go to detail or filter
-                icon: <UserIcon className="h-4 w-4" />
-            }));
-        newResults.push(...matchedUsers);
+        // 3. Search Employees (admin only — employees have no team directory page)
+        if (isAdmin) {
+            const matchedUsers = users
+                .filter(u => (u.name || '').toLowerCase().includes(searchQuery) || (u.email || '').toLowerCase().includes(searchQuery))
+                .map(u => ({
+                    id: u.id,
+                    type: 'EMPLOYEE' as const,
+                    title: u.name,
+                    subtitle: u.designation,
+                    path: '/admin/team',
+                    icon: <UserIcon className="h-4 w-4" />
+                }));
+            newResults.push(...matchedUsers);
+        }
 
         setResults(newResults);
         setIsOpen(true);
         setSelectedIndex(0);
 
-    }, [query, staticPages]);
+    }, [query, staticPages, projects, users, isAdmin, basePath]);
 
     const handleSelect = (result: SearchResult) => {
         setQuery('');

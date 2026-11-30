@@ -1,10 +1,11 @@
 import React from 'react';
+import { formatDuration } from '../../../lib/duration';
 
 interface RecentHistoryEntry {
     id: string;
     projectName: string;
     category: string;
-    durationMinutes: number;
+    durationSeconds: number;
     status: string;
 }
 
@@ -28,6 +29,9 @@ const RecentHistoryCard: React.FC<RecentHistoryCardProps> = ({ entries }) => {
                 <h3 className="font-semibold text-slate-900">Recent History</h3>
             </div>
             <div className="divide-y divide-slate-50">
+                {entries.length === 0 && (
+                    <div className="p-6 text-sm text-slate-500 text-center">No entries logged today yet.</div>
+                )}
                 {entries.map(entry => (
                     <div key={entry.id} className="p-4 hover:bg-slate-50 transition-colors flex items-center justify-between group">
                         <div className="min-w-0 pr-4">
@@ -37,8 +41,8 @@ const RecentHistoryCard: React.FC<RecentHistoryCardProps> = ({ entries }) => {
                             </div>
                         </div>
                         <div className="text-right flex-shrink-0">
-                            <div className="font-mono text-sm font-medium text-slate-700">
-                                {Math.floor(entry.durationMinutes / 60)}h {entry.durationMinutes % 60}m
+                            <div className="font-mono text-sm font-medium text-slate-700 tabular-nums">
+                                {formatDuration(entry.durationSeconds)}
                             </div>
                             <div className="mt-1">{getStatusBadge(entry.status)}</div>
                         </div>

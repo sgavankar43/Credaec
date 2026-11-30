@@ -1,6 +1,6 @@
 import React from 'react';
 import type { SecurityConfig } from '../../../services/settingsService';
-import { Lock, Smartphone, LogOut } from 'lucide-react';
+import { Lock, Smartphone, LogOut, Calendar } from 'lucide-react';
 
 interface SecuritySettingsProps {
     data: SecurityConfig;
@@ -99,8 +99,5 @@ const SecuritySettings: React.FC<SecuritySettingsProps> = ({ data, onChange }) =
         </div>
     );
 };
-
-// Internal Import
-import { Calendar } from 'lucide-react';
 
 export default SecuritySettings;

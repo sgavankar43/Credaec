@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Send, Trash2, CreditCard, Building2, Briefcase, CalendarDays } from 'lucide-react';
-import { mockBackend, type Invoice, type PaymentRecord } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
+import { formatCurrency } from '../../../lib/currency';
+import { useRefreshOnFocus } from '../../../hooks/useRefreshOnFocus';
+import type { Invoice, PaymentRecord } from '../../../types/schema';
 import { useToast } from '../../../hooks/useToast';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
 import { cn } from '../../../lib/utils';
@@ -36,13 +39,14 @@ const InvoiceDetailPage: React.FC = () => {
         notes: ''
     });
 
-    const reload = () => {
+    const reload = async () => {
         if (!id) return;
-        const found = mockBackend.getInvoices().find(i => i.id === id);
-        if (found) {
+        try {
+            const found = await apiClient.get<Invoice>(`/invoices/${id}`);
             setInvoice(found);
-            setPaymentForm(prev => ({ ...prev, amount: found.balanceAmount }));
-        } else {
+            setNotFound(false);
+            setPaymentForm(prev => ({ ...prev, amount: prev.amount || found.balanceAmount }));
+        } catch {
             setNotFound(true);
         }
     };
@@ -51,6 +55,8 @@ const InvoiceDetailPage: React.FC = () => {
         reload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id]);
+
+    useRefreshOnFocus(reload);
 
     if (notFound) {
         return (
@@ -71,38 +77,41 @@ const InvoiceDetailPage: React.FC = () => {
         return <div className="p-8 text-center text-slate-500">Loading invoice...</div>;
     }
 
-    const handleSend = () => {
-        mockBackend.updateInvoiceStatus(invoice.id, 'SENT');
+    const items = invoice.items || [];
+    const payments = invoice.payments || [];
+
+    const handleSend = async () => {
+        await apiClient.put(`/invoices/${invoice.id}`, { status: 'SENT' });
         reload();
         success(`Invoice ${invoice.invoiceNo} marked as sent.`);
     };
 
-    const handleDelete = () => {
-        mockBackend.deleteInvoice(invoice.id);
+    const handleDelete = async () => {
+        await apiClient.delete(`/invoices/${invoice.id}`);
         success(`Invoice ${invoice.invoiceNo} deleted.`);
         navigate('/admin/billing/invoices');
     };
 
-    const handleRecordPayment = () => {
+    const handleRecordPayment = async () => {
         if (!paymentForm.amount || paymentForm.amount <= 0) {
             error('Please enter a valid payment amount.');
             return;
         }
         if (paymentForm.amount > invoice.balanceAmount) {
-            error(`Payment cannot exceed the outstanding balance ($${invoice.balanceAmount.toFixed(2)}).`);
+            error(`Payment cannot exceed the outstanding balance (${formatCurrency(invoice.balanceAmount, invoice.currency)}).`);
             return;
         }
-        mockBackend.recordPayment(invoice.id, {
+        await apiClient.post(`/invoices/${invoice.id}/payments`, {
             amount: paymentForm.amount,
             date: paymentForm.date,
             mode: paymentForm.mode,
             referenceNo: paymentForm.referenceNo || undefined,
             notes: paymentForm.notes || undefined
         });
-        setPaymentForm(prev => ({ ...prev, referenceNo: '', notes: '' }));
+        setPaymentForm(prev => ({ ...prev, amount: 0, referenceNo: '', notes: '' }));
         reload();
         setActiveTab('payments');
-        success(`Payment of $${paymentForm.amount.toFixed(2)} recorded for ${invoice.invoiceNo}.`);
+        success(`Payment of ${formatCurrency(paymentForm.amount, invoice.currency)} recorded for ${invoice.invoiceNo}.`);
     };
 
     return (
@@ -121,7 +130,7 @@ const InvoiceDetailPage: React.FC = () => {
                             </span>
                         </div>
                         <p className="text-sm text-slate-500 mt-1">
-                            {invoice.clientName} · {invoice.projectName}
+                            {invoice.clientName || 'No client'} · {invoice.projectName || 'No project'}
                         </p>
                     </div>
                 </div>
@@ -151,7 +160,7 @@ const InvoiceDetailPage: React.FC = () => {
                     <div className="flex items-center text-xs text-slate-500 uppercase font-semibold mb-2">
                         <Building2 className="h-3.5 w-3.5 mr-1.5" /> Client
                     </div>
-                    <div className="text-sm font-medium text-slate-900">{invoice.clientName}</div>
+                    <div className="text-sm font-medium text-slate-900">{invoice.clientName || '—'}</div>
                 </div>
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                     <div className="flex items-center text-xs text-slate-500 uppercase font-semibold mb-2">
@@ -170,7 +179,7 @@ const InvoiceDetailPage: React.FC = () => {
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
                     <div className="text-xs text-slate-500 uppercase font-semibold mb-2">Outstanding Balance</div>
                     <div className={cn('text-sm font-bold', invoice.balanceAmount > 0 ? 'text-amber-600' : 'text-emerald-600')}>
-                        ${invoice.balanceAmount.toFixed(2)} {invoice.currency}
+                        {formatCurrency(invoice.balanceAmount, invoice.currency)} <span className="text-xs font-medium text-slate-400">{invoice.currency}</span>
                     </div>
                 </div>
             </div>
@@ -180,7 +189,7 @@ const InvoiceDetailPage: React.FC = () => {
                 <nav className="-mb-px flex space-x-8">
                     {([
                         { id: 'details', label: 'Invoice Details' },
-                        { id: 'payments', label: `Payments (${invoice.payments.length})` }
+                        { id: 'payments', label: `Payments (${payments.length})` }
                     ] as const).map(tab => (
                         <button
                             key={tab.id}
@@ -211,17 +220,19 @@ const InvoiceDetailPage: React.FC = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {invoice.items.map(item => (
+                                {items.map(item => (
                                     <tr key={item.id} className="border-b border-slate-100">
                                         <td className="px-6 py-4 text-slate-900">{item.description || '—'}</td>
                                         <td className="px-6 py-4 text-right text-slate-500">{item.quantity}</td>
-                                        <td className="px-6 py-4 text-right text-slate-500">${item.unitPrice.toFixed(2)}</td>
-                                        <td className="px-6 py-4 text-right font-medium text-slate-900">${item.amount.toFixed(2)}</td>
+                                        <td className="px-6 py-4 text-right text-slate-500">{formatCurrency(item.unitPrice, invoice.currency)}</td>
+                                        <td className="px-6 py-4 text-right font-medium text-slate-900">{formatCurrency(item.amount, invoice.currency)}</td>
                                     </tr>
                                 ))}
-                                {invoice.items.length === 0 && (
+                                {items.length === 0 && (
                                     <tr>
-                                        <td colSpan={4} className="px-6 py-8 text-center text-slate-400">No line items.</td>
+                                        <td colSpan={4} className="px-6 py-8 text-center text-slate-400">
+                                            No line items. This invoice was saved with a lump-sum total.
+                                        </td>
                                     </tr>
                                 )}
                             </tbody>
@@ -237,25 +248,31 @@ const InvoiceDetailPage: React.FC = () => {
                     <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-3">
                         <div className="flex justify-between text-sm text-slate-600">
                             <span>Subtotal</span>
-                            <span>${invoice.subtotal.toFixed(2)}</span>
+                            <span>{formatCurrency(invoice.subtotal, invoice.currency)}</span>
                         </div>
                         <div className="flex justify-between text-sm text-slate-600">
                             <span>Tax</span>
-                            <span>${invoice.taxAmount.toFixed(2)}</span>
+                            <span>{formatCurrency(invoice.taxAmount, invoice.currency)}</span>
                         </div>
+                        {!!invoice.discount && (
+                            <div className="flex justify-between text-sm text-slate-600">
+                                <span>Discount</span>
+                                <span>-{formatCurrency(invoice.discount, invoice.currency)}</span>
+                            </div>
+                        )}
                         <div className="flex justify-between text-sm text-slate-600">
                             <span>Total</span>
-                            <span className="font-semibold text-slate-900">${invoice.totalAmount.toFixed(2)}</span>
+                            <span className="font-semibold text-slate-900">{formatCurrency(invoice.totalAmount, invoice.currency)}</span>
                         </div>
                         <div className="h-px bg-slate-200 my-2" />
                         <div className="flex justify-between text-sm text-slate-600">
                             <span>Paid</span>
-                            <span className="text-emerald-600">${invoice.paidAmount.toFixed(2)}</span>
+                            <span className="text-emerald-600">{formatCurrency(invoice.paidAmount, invoice.currency)}</span>
                         </div>
                         <div className="flex justify-between text-sm">
                             <span className="text-slate-600">Balance Due</span>
                             <span className={cn('font-bold', invoice.balanceAmount > 0 ? 'text-amber-600' : 'text-emerald-600')}>
-                                ${invoice.balanceAmount.toFixed(2)}
+                                {formatCurrency(invoice.balanceAmount, invoice.currency)}
                             </span>
                         </div>
                     </div>
@@ -275,15 +292,15 @@ const InvoiceDetailPage: React.FC = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {invoice.payments.map(p => (
+                                {payments.map(p => (
                                     <tr key={p.id} className="border-b border-slate-100">
-                                        <td className="px-6 py-4 text-slate-900">{p.date}</td>
-                                        <td className="px-6 py-4 text-slate-500">{p.mode}</td>
+                                        <td className="px-6 py-4 text-slate-900">{p.date || '—'}</td>
+                                        <td className="px-6 py-4 text-slate-500">{p.mode.replace('_', ' ')}</td>
                                         <td className="px-6 py-4 text-slate-500">{p.referenceNo || '—'}</td>
-                                        <td className="px-6 py-4 text-right font-medium text-emerald-600">${p.amount.toFixed(2)}</td>
+                                        <td className="px-6 py-4 text-right font-medium text-emerald-600">{formatCurrency(p.amount, invoice.currency)}</td>
                                     </tr>
                                 ))}
-                                {invoice.payments.length === 0 && (
+                                {payments.length === 0 && (
                                     <tr>
                                         <td colSpan={4} className="px-6 py-8 text-center text-slate-400">No payments recorded yet.</td>
                                     </tr>
@@ -298,7 +315,9 @@ const InvoiceDetailPage: React.FC = () => {
                                 <CreditCard className="h-4 w-4 mr-2" /> Record Payment
                             </h3>
                             <div>
-                                <label className="block text-xs font-medium text-slate-500 mb-1">Amount (Balance: ${invoice.balanceAmount.toFixed(2)})</label>
+                                <label className="block text-xs font-medium text-slate-500 mb-1">
+                                    Amount (Balance: {formatCurrency(invoice.balanceAmount, invoice.currency)})
+                                </label>
                                 <input
                                     type="number"
                                     min={0}

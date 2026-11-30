@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const db = require('../db.cjs');
 const { authenticate } = require('../middleware/auth.cjs');
 const emailService = require('../services/emailService.cjs');
+const { writeAudit } = require('../services/audit.cjs');
 
 const router = express.Router();
 
@@ -30,11 +31,29 @@ router.post('/login', (req, res) => {
 
     const user = db.users.findByEmail(email);
     if (!user || user.status !== 'ACTIVE') {
+        writeAudit({
+            req,
+            actor: { id: 'unknown', name: String(email), role: 'GUEST', email: String(email) },
+            module: 'SECURITY',
+            action: 'FAILED_LOGIN',
+            severity: 'WARNING',
+            target: { type: 'USER', name: String(email) },
+            summary: `Failed sign-in attempt for ${email}`,
+        });
         return res.status(401).json({ error: 'Invalid email or password' });
     }
 
     const valid = bcrypt.compareSync(password, user.password_hash);
     if (!valid) {
+        writeAudit({
+            req,
+            actor: { id: user.id, name: user.name, role: 'GUEST', email: user.email },
+            module: 'SECURITY',
+            action: 'FAILED_LOGIN',
+            severity: 'WARNING',
+            target: { type: 'USER', id: user.id, name: user.name },
+            summary: `Incorrect password for ${user.email}`,
+        });
         return res.status(401).json({ error: 'Invalid email or password' });
     }
 
@@ -43,7 +62,15 @@ router.post('/login', (req, res) => {
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
     db.refreshTokens.create({ token: refreshToken, user_id: user.id, expires_at: expiresAt });
-    db.users.update(user.id, {});
+
+    writeAudit({
+        req,
+        actor: user,
+        module: 'SECURITY',
+        action: 'LOGIN',
+        target: { type: 'USER', id: user.id, name: user.name },
+        summary: `${user.name} signed in`,
+    });
 
     res.json({
         accessToken,
@@ -77,8 +104,13 @@ router.post('/refresh-token', (req, res) => {
         return res.status(401).json({ error: 'User not found or inactive' });
     }
 
+    // Rotate on use so a leaked refresh token can only be replayed once.
+    db.refreshTokens.delete(refreshToken);
+    const rotatedToken = generateRefreshToken();
+    db.refreshTokens.create({ token: rotatedToken, user_id: user.id, expires_at: stored.expires_at });
+
     const newAccessToken = generateAccessToken(user);
-    res.json({ accessToken: newAccessToken });
+    res.json({ accessToken: newAccessToken, refreshToken: rotatedToken });
 });
 
 // GET /api/auth/me
@@ -100,6 +132,47 @@ router.get('/me', authenticate, (req, res) => {
             taskAssign: !!user.email_prefs_task_assign,
             taskUpdate: !!user.email_prefs_task_update,
             approval: !!user.email_prefs_approval,
+        },
+    });
+});
+
+// PUT /api/auth/preferences — personal email notification preferences
+router.put('/preferences', authenticate, (req, res) => {
+    const user = db.users.findById(req.user.id);
+    if (!user || user.status !== 'ACTIVE') {
+        return res.status(401).json({ error: 'User not found or inactive' });
+    }
+
+    const body = req.body || {};
+    const keys = { taskAssign: 'email_prefs_task_assign', taskUpdate: 'email_prefs_task_update', approval: 'email_prefs_approval' };
+    const updates = {};
+    for (const [field, column] of Object.entries(keys)) {
+        if (body[field] === undefined) continue;
+        if (typeof body[field] !== 'boolean') {
+            return res.status(400).json({ error: `${field} must be a boolean` });
+        }
+        updates[column] = body[field] ? 1 : 0;
+    }
+
+    if (Object.keys(updates).length === 0) {
+        return res.status(400).json({ error: 'No preferences supplied' });
+    }
+
+    db.users.update(user.id, updates);
+    writeAudit({
+        req,
+        module: 'SETTINGS',
+        action: 'UPDATE',
+        target: { type: 'USER', id: user.id, name: user.name },
+        summary: `${user.name} updated email notification preferences`,
+    });
+
+    const updated = db.users.findById(user.id);
+    res.json({
+        emailPrefs: {
+            taskAssign: !!updated.email_prefs_task_assign,
+            taskUpdate: !!updated.email_prefs_task_update,
+            approval: !!updated.email_prefs_approval,
         },
     });
 });
@@ -132,6 +205,15 @@ router.post('/change-password', authenticate, (req, res) => {
 
     const tmpl = emailService.passwordChangedAlertTemplate(user);
     emailService.sendEmail(user.email, tmpl.subject, tmpl.html).catch(() => {});
+
+    writeAudit({
+        req,
+        module: 'SECURITY',
+        action: 'UPDATE',
+        severity: 'WARNING',
+        target: { type: 'USER', id: user.id, name: user.name },
+        summary: `${user.name} changed their password`,
+    });
 
     res.json({ message: 'Password changed successfully' });
 });
@@ -181,6 +263,17 @@ router.post('/reset-password', (req, res) => {
     db.users.update(resetToken.user_id, { password_hash: newHash });
     db.passwordResetTokens.markUsed(token);
     db.refreshTokens.deleteByUserId(resetToken.user_id);
+
+    const resetUser = db.users.findById(resetToken.user_id);
+    writeAudit({
+        req,
+        actor: resetUser,
+        module: 'SECURITY',
+        action: 'UPDATE',
+        severity: 'WARNING',
+        target: { type: 'USER', id: resetToken.user_id, name: resetUser ? resetUser.name : resetToken.user_id },
+        summary: `Password reset completed for ${resetUser ? resetUser.email : resetToken.user_id}`,
+    });
 
     res.json({ message: 'Password reset successfully' });
 });

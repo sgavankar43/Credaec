@@ -10,8 +10,10 @@ import type { TimeEntryRow } from '../../components/employee/timesheet/DailyEntr
 import { WeeklySummaryCard, ValidationChecklist } from '../../components/employee/timesheet/TimesheetSidebar';
 import SubmitModal from '../../components/employee/timesheet/SubmitModal';
 import { useAuth } from '../../hooks/useAuth';
-import { mockBackend } from '../../services/mockBackend';
-import type { TimeEntry, TaskCategory } from '../../types/schema';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
+import { apiClient } from '../../services/apiClient';
+import { formatDuration, durationToSeconds } from '../../lib/duration';
+import type { TimeEntry, TaskCategory, Project } from '../../types/schema';
 import { useLocation } from 'react-router-dom';
 import { format, startOfWeek, addDays, isSameDay, parseISO } from 'date-fns';
 
@@ -19,21 +21,21 @@ const TimesheetPage: React.FC = () => {
     const { user } = useAuth();
 
     // 1. Data State
-    const [status, setStatus] = useState<TimesheetStatus>('DRAFT');
     const [selectedDate, setSelectedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
     const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
     const [isAddEntryModalOpen, setIsAddEntryModalOpen] = useState(false);
     const [entries, setEntries] = useState<TimeEntry[]>([]);
     const [categories, setCategories] = useState<TaskCategory[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
 
     const location = useLocation();
 
     // 2. Load User Data
     useEffect(() => {
         if (user) {
-            const userEntries = mockBackend.getEntries(user.id);
-            setEntries(userEntries);
-            setCategories(mockBackend.getTaskCategories());
+            apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}`).then(setEntries).catch(() => {});
+            apiClient.get<TaskCategory[]>('/categories').then(setCategories).catch(() => {});
+            apiClient.get<Project[]>('/projects').then(setProjects).catch(() => {});
         }
     }, [user]);
 
@@ -57,8 +59,8 @@ const TimesheetPage: React.FC = () => {
             // Filter entries for this day
             const dayEntries = entries.filter(e => e.date === dateStr);
 
-            const totalHours = dayEntries.reduce((sum, e) => sum + e.durationMinutes / 60, 0);
-            const billableHours = dayEntries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes / 60, 0);
+            const totalHours = dayEntries.reduce((sum, e) => sum + durationToSeconds(e) / 3600, 0);
+            const billableHours = dayEntries.filter(e => e.isBillable).reduce((sum, e) => sum + durationToSeconds(e) / 3600, 0);
 
             return {
                 date: dateStr,
@@ -86,41 +88,49 @@ const TimesheetPage: React.FC = () => {
             id: e.id,
             startTime: formatTime(e.startTime),
             endTime: formatTime(e.endTime),
-            duration: `${Math.floor(e.durationMinutes / 60)}h ${e.durationMinutes % 60}m`,
-            project: mockBackend.getProjectById(e.projectId)?.name || 'Unknown Project',
+            duration: formatDuration(durationToSeconds(e)),
+            project: projects.find(p => p.id === e.projectId)?.name || 'Unknown Project',
             category: categories.find(c => c.id === e.categoryId)?.name || e.categoryId,
             notes: e.description,
             isBillable: e.isBillable,
             status: e.status
         }));
-    }, [entries, selectedDate, categories]);
+    }, [entries, selectedDate, categories, projects]);
 
     // 5. Logic
-    const isLocked = status === 'SUBMITTED' || status === 'APPROVED' || status === 'LOCKED';
     const weekDates = weekStats.map(d => d.date);
     const totalWeekHours = weekStats.reduce((acc, curr) => acc + curr.totalHours, 0);
     const billableWeekHours = weekStats.reduce((acc, curr) => acc + curr.billableHours, 0);
 
+    // The week status is derived from the entries themselves, not a local guess.
+    const derivedStatus: TimesheetStatus = useMemo(() => {
+        const weekEntries = entries.filter(e => weekDates.includes(e.date));
+        if (weekEntries.length === 0) return 'DRAFT';
+        if (weekEntries.some(e => e.status === 'REJECTED')) return 'REJECTED';
+        if (weekEntries.every(e => e.status === 'LOCKED')) return 'LOCKED';
+        if (weekEntries.some(e => e.status === 'SUBMITTED')) return 'SUBMITTED';
+        if (weekEntries.every(e => e.status === 'APPROVED' || e.status === 'LOCKED')) return 'APPROVED';
+        return 'DRAFT';
+    }, [entries, weekDates]);
+
+    const isLocked = derivedStatus === 'SUBMITTED' || derivedStatus === 'APPROVED' || derivedStatus === 'LOCKED';
+
     const validationErrors: string[] = [];
-    const canSubmit = status === 'DRAFT' && totalWeekHours > 0;
+    const canSubmit = derivedStatus === 'DRAFT' && totalWeekHours > 0;
 
     const handleSubmit = () => {
         setIsSubmitModalOpen(true);
     };
 
-    const confirmSubmit = () => {
-        setStatus('SUBMITTED');
+    const confirmSubmit = async () => {
         setIsSubmitModalOpen(false);
-        // Mark all draft entries for this week as submitted
         if (user) {
-            const updated = mockBackend.getEntries(user.id).map(entry => {
-                if (weekDates.includes(entry.date) && entry.status === 'DRAFT') {
-                    return { ...entry, status: 'SUBMITTED' as const };
-                }
-                return entry;
-            });
-            localStorage.setItem('credence_entries_v1', JSON.stringify(updated));
-            setEntries(updated);
+            const draftEntries = entries.filter(e => weekDates.includes(e.date) && e.status === 'DRAFT');
+            await Promise.allSettled(
+                draftEntries.map(entry => apiClient.put<TimeEntry>(`/entries/${entry.id}`, { status: 'SUBMITTED' }))
+            );
+            const refreshed = await apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}`).catch(() => entries);
+            setEntries(refreshed);
         }
     };
 
@@ -138,10 +148,11 @@ const TimesheetPage: React.FC = () => {
 
     const refreshData = () => {
         if (user) {
-            const userEntries = mockBackend.getEntries(user.id);
-            setEntries(userEntries);
+            apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}`).then(setEntries).catch(() => {});
         }
     };
+
+    useRefreshOnFocus(refreshData);
 
     // Safe date formatting
     const currentDayStat = weekStats.find(d => d.date === selectedDate);
@@ -162,7 +173,7 @@ const TimesheetPage: React.FC = () => {
             />
 
             {/* Status Banner */}
-            <StatusBanner status={status} rejectionReason={undefined} />
+            <StatusBanner status={derivedStatus} rejectionReason={undefined} />
 
             <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
 
@@ -184,7 +195,7 @@ const TimesheetPage: React.FC = () => {
                                     <span>{dayName}</span>
                                 </h3>
                                 <p className="text-xs text-slate-500 mt-1">
-                                    {currentDayEntries.length} entries • {currentDayStat?.totalHours.toFixed(1)}h total
+                                    {currentDayEntries.length} entries • {formatDuration((currentDayStat?.totalHours || 0) * 3600)} total
                                 </p>
                             </div>
 
@@ -204,12 +215,11 @@ const TimesheetPage: React.FC = () => {
                                     entries={currentDayEntries}
                                     isLocked={isLocked}
                                     dateDisplay={new Date(selectedDate).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
-                                    totalHours={Number(entries.filter(e => e.date === selectedDate).reduce((acc, curr) => acc + curr.durationMinutes / 60, 0).toFixed(1))}
+                                    totalHours={entries.filter(e => e.date === selectedDate).reduce((acc, curr) => acc + durationToSeconds(curr) / 3600, 0)}
                                     // Todo: Implement these handlers
                                     onEdit={(id) => console.log('Edit', id)}
                                     onDelete={(id) => {
-                                        mockBackend.deleteEntry(id);
-                                        refreshData();
+                                        apiClient.delete(`/entries/${id}`).then(() => refreshData()).catch(() => {});
                                     }}
                                     onView={(id) => console.log('View', id)}
                                     onAdd={handleAddEntry}
@@ -230,6 +240,7 @@ const TimesheetPage: React.FC = () => {
                         totalHours={totalWeekHours}
                         billableHours={billableWeekHours}
                         expectedHours={40}
+                        daysWorked={weekStats.filter(d => d.totalHours > 0).length}
                     />
 
                     <ValidationChecklist

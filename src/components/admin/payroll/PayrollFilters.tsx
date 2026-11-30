@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Calendar, Users, Briefcase, RotateCcw, Search } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
+import type { User } from '../../../types/schema';
 import { createDefaultPayrollFilters, getRecentPeriods, type PayrollFilterState } from '../../../services/payrollFilterService';
 
 interface PayrollFiltersProps {
@@ -9,13 +10,22 @@ interface PayrollFiltersProps {
 }
 
 const PayrollFilters: React.FC<PayrollFiltersProps> = ({ filters, onFilterChange }) => {
+    const [departments, setDepartments] = useState<string[]>([]);
+    const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+
+    useEffect(() => {
+        Promise.all([
+            apiClient.get<User[]>('/users'),
+            apiClient.get<{ id: string; name: string }[]>('/projects'),
+        ]).then(([users, projs]) => {
+            setDepartments(Array.from(new Set(users.map(u => u.department).filter((d): d is string => !!d))).sort());
+            setProjects(projs);
+        }).catch(() => {});
+    }, []);
 
     const handleChange = <K extends keyof PayrollFilterState>(key: K, value: PayrollFilterState[K]) => {
         onFilterChange({ ...filters, [key]: value });
     };
-
-    const departments = Array.from(new Set(mockBackend.getUsers().map(u => u.department))).sort();
-    const projects = mockBackend.getProjects();
 
     return (
         <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4 mb-6">

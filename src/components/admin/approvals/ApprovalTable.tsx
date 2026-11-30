@@ -1,7 +1,7 @@
 import React from 'react';
 import { Eye, CheckCircle, XCircle, AlertCircle, Clock } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { ApprovalRequest } from '../../../services/mockBackend';
+import type { ApprovalRequest } from '../../../types/schema';
 
 interface ApprovalTableProps {
     data: ApprovalRequest[];
@@ -103,9 +103,9 @@ const ApprovalTable: React.FC<ApprovalTableProps> = ({
                                         </div>
                                     </td>
                                     <td className="px-4 py-4 text-slate-600">{item.weekRange}</td>
-                                    <td className="px-4 py-4 font-mono font-medium text-slate-900">{item.totalHours.toFixed(1)}</td>
-                                    <td className="px-4 py-4 text-emerald-600 font-medium">{item.billableHours.toFixed(1)}</td>
-                                    <td className="px-4 py-4 text-slate-500">{item.nonBillableHours.toFixed(1)}</td>
+                                    <td className="px-4 py-4 font-mono font-medium text-slate-900">{item.totalHours.toFixed(2)}</td>
+                                    <td className="px-4 py-4 text-emerald-600 font-medium">{item.billableHours.toFixed(2)}</td>
+                                    <td className="px-4 py-4 text-slate-500">{item.nonBillableHours.toFixed(2)}</td>
                                     <td className="px-4 py-4 text-slate-600">
                                         <div className="flex flex-col">
                                             <span className="truncate max-w-[150px]" title={item.projects.join(', ')}>
@@ -165,13 +165,8 @@ const ApprovalTable: React.FC<ApprovalTableProps> = ({
                     </tbody>
                 </table>
             </div>
-            {/* Pagination Logic (Simple Mock) */}
             <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex items-center justify-between">
                 <span className="text-sm text-slate-500">Showing <span className="font-medium text-slate-900">{data.length}</span> results</span>
-                <div className="flex space-x-2">
-                    <button className="px-3 py-1 border border-slate-300 rounded bg-white text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50">Previous</button>
-                    <button className="px-3 py-1 border border-slate-300 rounded bg-white text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50">Next</button>
-                </div>
             </div>
         </div>
     );

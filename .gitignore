@@ -13,7 +13,7 @@ dist-ssr
 *.local
 
 # Local deployment files
-server.cjs
+/server.cjs
 start-timesheet.bat
 
 # Environment and database

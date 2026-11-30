@@ -6,7 +6,7 @@ import type { ProjectStatusFilter } from '../../components/employee/projects/Fil
 import ProjectsGrid from '../../components/employee/projects/ProjectsGrid';
 import EmptyState from '../../components/employee/projects/EmptyState';
 import type { Project } from '../../types/schema';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
 
 import { useAuth } from '../../hooks/useAuth';
 
@@ -21,14 +21,15 @@ const MyProjectsPage: React.FC = () => {
     const [mockProjects, setMockProjects] = useState<Project[]>([]);
 
     React.useEffect(() => {
-        // Filter projects where logged-in user is in the team
-        const allProjects = mockBackend.getProjects();
-        if (user) {
-            const assignedProjects = allProjects.filter(p =>
-                p.teamMembers && p.teamMembers.some(member => member.userId === user.id)
-            );
-            setMockProjects(assignedProjects);
-        }
+        // Fetch all projects and filter where logged-in user is in the team
+        apiClient.get<Project[]>('/projects').then(allProjects => {
+            if (user) {
+                const assignedProjects = allProjects.filter(p =>
+                    p.teamMembers && p.teamMembers.some(member => member.userId === user.id)
+                );
+                setMockProjects(assignedProjects);
+            }
+        }).catch(() => {});
     }, [user]);
 
     // Filter Logic

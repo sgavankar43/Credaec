@@ -1,50 +1,70 @@
 import React, { useEffect, useState } from 'react';
 import { PauseCircle, MonitorPlay, Clock, Pause, Play } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
-import type { TimeEntry } from '../../../types/schema';
+import { timerService, type ActiveTimer } from '../../../services/timerService';
+import { apiClient } from '../../../services/apiClient';
 import { useToast } from '../../../hooks/useToast';
 
-interface ActiveTimer extends TimeEntry {
-    userName: string;
+interface LiveTimer extends ActiveTimer {
     projectName: string;
     categoryName: string;
 }
 
 const LiveTrackingTab: React.FC = () => {
-    const [liveTimers, setLiveTimers] = useState<ActiveTimer[]>([]);
+    const [liveTimers, setLiveTimers] = useState<LiveTimer[]>([]);
     const { success } = useToast();
 
     useEffect(() => {
-        // Poll for active timers
-        const fetchTimers = () => {
-            const users = mockBackend.getUsers();
-            const projects = mockBackend.getProjects();
-            const categories = mockBackend.getTaskCategories();
+        let cancelled = false;
 
-            const timers = mockBackend.getAllActiveTimers().map(timer => {
-                const user = users.find(u => u.id === timer.userId);
-                const project = projects.find(p => p.id === timer.projectId);
-                const category = categories.find(c => c.id === timer.categoryId);
-                return {
-                    ...timer,
-                    userName: user?.name || 'Unknown User',
-                    projectName: project?.name || 'Unknown Project',
-                    categoryName: category?.name || timer.categoryId,
-                };
-            });
-            setLiveTimers(timers);
+        const fetchTimers = async () => {
+            try {
+                const [timers, projects, categories] = await Promise.all([
+                    timerService.getAllActiveTimers(),
+                    apiClient.get<{ id: string; name: string }[]>('/projects'),
+                    apiClient.get<{ id: string; name: string }[]>('/categories'),
+                ]);
+
+                if (cancelled) return;
+
+                const enriched = timers.map(timer => {
+                    const project = projects.find(p => p.id === timer.projectId);
+                    const category = categories.find(c => c.id === timer.categoryId);
+                    return {
+                        ...timer,
+                        projectName: project?.name || 'Unknown Project',
+                        categoryName: category?.name || timer.categoryId,
+                    };
+                });
+                setLiveTimers(enriched);
+            } catch {
+                if (!cancelled) setLiveTimers([]);
+            }
         };
 
         fetchTimers();
-        const interval = setInterval(fetchTimers, 5000); // Update every 5s
+        const interval = setInterval(fetchTimers, 5000);
 
-        return () => clearInterval(interval);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
     }, []);
 
-    const handleForceStop = (timer: ActiveTimer) => {
-        mockBackend.stopTimer(timer.userId);
-        setLiveTimers(prev => prev.filter(t => t.userId !== timer.userId));
-        success(`Timer for ${timer.userName} stopped. A draft entry was saved.`);
+    const handleForceStop = async (timer: LiveTimer) => {
+        try {
+            await timerService.stopTimer(timer.userId);
+            setLiveTimers(prev => prev.filter(t => t.userId !== timer.userId));
+            success(`Timer for ${timer.userName} stopped. A draft entry was saved.`);
+        } catch {
+            // silently fail
+        }
+    };
+
+    const formatElapsed = (seconds: number) => {
+        const h = Math.floor(seconds / 3600);
+        const m = Math.floor((seconds % 3600) / 60);
+        const s = seconds % 60;
+        return `${h}h ${m.toString().padStart(2, '0')}m ${s.toString().padStart(2, '0')}s`;
     };
 
     return (
@@ -90,8 +110,8 @@ const LiveTrackingTab: React.FC = () => {
                             </div>
 
                             <div className="pt-3 border-t border-slate-100 flex justify-between items-center">
-                                <div className="text-xl font-mono font-bold text-blue-600 flex items-center gap-2">
-                                    {Math.floor(timer.durationMinutes / 60)}h {timer.durationMinutes % 60}m
+                                <div className="text-lg font-mono font-bold text-blue-600 flex items-center gap-2">
+                                    {formatElapsed(timer.elapsedSeconds)}
                                     {timer.status === 'RUNNING' && <Play className="w-3 h-3 text-blue-400" />}
                                 </div>
                                 <button

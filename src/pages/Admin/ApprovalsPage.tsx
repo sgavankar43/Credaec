@@ -1,17 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { CheckCircle, XCircle, RefreshCw, Download, Bell } from 'lucide-react';
-import { mockBackend, type ApprovalRequest } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
+import type { ApprovalRequest, Project, User } from '../../types/schema';
 import ApprovalKPICards from '../../components/admin/approvals/ApprovalKPICards';
 import ApprovalFilters, { type ApprovalFilterState } from '../../components/admin/approvals/ApprovalFilters';
 import ApprovalTable from '../../components/admin/approvals/ApprovalTable';
 import TimesheetReviewDrawer from '../../components/admin/approvals/TimesheetReviewDrawer';
 import { useToast } from '../../hooks/useToast';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 const ApprovalsPage: React.FC = () => {
     const { success, error } = useToast();
     const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
     const [filteredApprovals, setFilteredApprovals] = useState<ApprovalRequest[]>([]);
+    const [employees, setEmployees] = useState<User[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [selectedApproval, setSelectedApproval] = useState<ApprovalRequest | null>(null);
@@ -19,7 +23,7 @@ const ApprovalsPage: React.FC = () => {
 
     // Filters State
     const [filters, setFilters] = useState<ApprovalFilterState>({
-        dateRange: 'this_week',
+        dateRange: 'all',
         employeeIds: [],
         projectIds: [],
         status: 'ALL',
@@ -30,22 +34,92 @@ const ApprovalsPage: React.FC = () => {
         searchQuery: ''
     });
 
-    // Fetch Data
-    const refreshData = () => {
-        const data = mockBackend.getApprovals();
+    const refreshData = async () => {
+        const data = await apiClient.get<ApprovalRequest[]>('/approvals');
         setApprovals(data);
     };
 
     useEffect(() => {
         refreshData();
+        Promise.all([
+            apiClient.get<User[]>('/users'),
+            apiClient.get<Project[]>('/projects'),
+        ]).then(([users, projectList]) => {
+            setEmployees(users.filter(u => u.role === 'EMPLOYEE').sort((a, b) => a.name.localeCompare(b.name)));
+            setProjects(projectList);
+        }).catch(() => {});
     }, []);
+
+    useRefreshOnFocus(refreshData);
 
     // Apply Filters
     useEffect(() => {
+        const isoLocal = (d: Date) =>
+            `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const startOfWeek = (date: Date) => {
+            const d = new Date(date);
+            const offset = (d.getDay() + 6) % 7;
+            d.setDate(d.getDate() - offset);
+            d.setHours(0, 0, 0, 0);
+            return d;
+        };
+
+        const now = new Date();
+        const thisWeekStart = startOfWeek(now);
+        const lastWeekStart = new Date(thisWeekStart);
+        lastWeekStart.setDate(lastWeekStart.getDate() - 7);
+        const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+
         let result = [...approvals];
 
         if (filters.status !== 'ALL') {
             result = result.filter(item => item.status === filters.status);
+        }
+
+        if (filters.employeeIds.length > 0) {
+            result = result.filter(item => filters.employeeIds.includes(item.employeeId));
+        }
+
+        if (filters.projectIds.length > 0) {
+            result = result.filter(item =>
+                (item.projectIds || []).some(id => filters.projectIds.includes(id))
+            );
+        }
+
+        if (filters.billableType === 'BILLABLE') {
+            result = result.filter(item => item.billableHours > 0);
+        } else if (filters.billableType === 'NON_BILLABLE') {
+            result = result.filter(item => item.nonBillableHours > 0);
+        }
+
+        if (filters.minHours) {
+            const min = Number(filters.minHours);
+            if (Number.isFinite(min)) result = result.filter(item => item.totalHours >= min);
+        }
+
+        if (filters.delayDays) {
+            const days = Number(filters.delayDays);
+            if (Number.isFinite(days)) {
+                result = result.filter(item => {
+                    if (!item.submittedAt) return false;
+                    const age = (Date.now() - new Date(item.submittedAt).getTime()) / (24 * 60 * 60 * 1000);
+                    return age >= days;
+                });
+            }
+        }
+
+        if (filters.dateRange !== 'custom') {
+            result = result.filter(item => {
+                if (!item.weekStartDate) return true;
+                const week = new Date(`${item.weekStartDate}T00:00:00`);
+                if (filters.dateRange === 'this_week') return item.weekStartDate === isoLocal(thisWeekStart);
+                if (filters.dateRange === 'last_week') return item.weekStartDate === isoLocal(lastWeekStart);
+                if (filters.dateRange === 'this_month') return week >= thisMonthStart && week < nextMonthStart;
+                if (filters.dateRange === 'last_month') return week >= lastMonthStart && week < thisMonthStart;
+                return true;
+            });
         }
 
         if (filters.searchQuery) {
@@ -55,8 +129,6 @@ const ApprovalsPage: React.FC = () => {
                 item.projects.some(p => p.toLowerCase().includes(query))
             );
         }
-
-        // Add more filter logic here as needed (date, employee, etc.)
 
         setFilteredApprovals(result);
     }, [approvals, filters]);
@@ -110,8 +182,8 @@ const ApprovalsPage: React.FC = () => {
         setIsDrawerOpen(true);
     };
 
-    const handleApprove = (id: string) => {
-        mockBackend.updateApprovalStatus(id, 'APPROVED');
+    const handleApprove = async (id: string) => {
+        await apiClient.put(`/approvals/${id}`, { status: 'APPROVED' });
         const updated = approvals.map(a => a.id === id ? { ...a, status: 'APPROVED' as const } : a);
         setApprovals(updated);
         // If drawer open, update that too
@@ -127,8 +199,8 @@ const ApprovalsPage: React.FC = () => {
         if (item) success(`Timesheet for ${item.employeeName} approved.`);
     };
 
-    const handleReject = (id: string) => {
-        mockBackend.updateApprovalStatus(id, 'REJECTED');
+    const handleReject = async (id: string) => {
+        await apiClient.put(`/approvals/${id}`, { status: 'REJECTED' });
         const updated = approvals.map(a => a.id === id ? { ...a, status: 'REJECTED' as const } : a);
         setApprovals(updated);
         if (selectedApproval?.id === id) {
@@ -158,11 +230,11 @@ const ApprovalsPage: React.FC = () => {
         setPendingBulkAction('reject');
     };
 
-    const confirmBulkAction = () => {
+    const confirmBulkAction = async () => {
         if (!pendingBulkAction) return;
 
         const newStatus = pendingBulkAction === 'approve' ? 'APPROVED' as const : 'REJECTED' as const;
-        selectedIds.forEach(id => mockBackend.updateApprovalStatus(id, newStatus));
+        await Promise.all(selectedIds.map(id => apiClient.put(`/approvals/${id}`, { status: newStatus })));
         const updated = approvals.map(a => selectedIds.includes(a.id) ? { ...a, status: newStatus } : a);
         setApprovals(updated);
         const count = selectedIds.length;
@@ -242,6 +314,8 @@ const ApprovalsPage: React.FC = () => {
             <ApprovalFilters
                 filters={filters}
                 onFilterChange={setFilters}
+                employees={employees}
+                projects={projects}
             />
 
             {/* Table */}

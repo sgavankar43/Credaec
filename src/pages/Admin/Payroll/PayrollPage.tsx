@@ -9,13 +9,24 @@ import PayrollSummaryTab from '../../../components/admin/payroll/PayrollSummaryT
 import CostBreakdownTab, { type CostingEntry } from '../../../components/admin/payroll/CostBreakdownTab';
 import ProjectCostingTab, { type ProjectCosting } from '../../../components/admin/payroll/ProjectCostingTab';
 import PayrollExceptionsTab, { type PayrollException } from '../../../components/admin/payroll/PayrollExceptionsTab';
-import { mockBackend, parsePeriod, type PayrollRun, type PayrollRecord } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
+import type { PayrollRun, PayrollRecord, TimeEntry, User, Project, TaskCategory } from '../../../types/schema';
 import { downloadCsv, csvEscape } from '../../../services/reportData';
 import { Clock, Users, Briefcase, AlertTriangle, X } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useToast } from '../../../hooks/useToast';
+import { durationToSeconds } from '../../../lib/duration';
 
-const roundHours = (minutes: number) => Math.round(minutes / 6) / 10;
+const parsePeriod = (period: string): string => {
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const [mon, year] = period.trim().split(/\s+/);
+    const idx = months.indexOf(mon);
+    if (idx === -1 || !/^\d{4}$/.test(year)) return '';
+    return `${year}-${String(idx + 1).padStart(2, '0')}`;
+};
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const secondsToHours = (seconds: number) => round2(seconds / 3600);
 
 const toCsv = (rows: (string | number)[][]): string =>
     rows.map(r => r.map(csvEscape).join(',')).join('\n');
@@ -31,18 +42,39 @@ const PayrollPage: React.FC = () => {
     const [adjustments, setAdjustments] = useState({ overtimeHours: 0, overtimeAmount: 0, bonus: 0, deductions: 0 });
 
     const [filters, setFilters] = useState<PayrollFilterState>(createDefaultPayrollFilters);
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
+    const [users, setUsers] = useState<User[]>([]);
+    const [rates, setRates] = useState<{ employeeId: string; hourlyRate: number }[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [categories, setCategories] = useState<TaskCategory[]>([]);
 
-    const loadPeriodData = (period: string) => {
-        const runs = mockBackend.getPayrollRuns();
+    useEffect(() => {
+        Promise.all([
+            apiClient.get<TimeEntry[]>('/entries'),
+            apiClient.get<User[]>('/users'),
+            apiClient.get<{ employeeId: string; hourlyRate: number }[]>('/payroll/rates'),
+            apiClient.get<Project[]>('/projects'),
+            apiClient.get<TaskCategory[]>('/categories'),
+        ]).then(([e, u, r, p, c]) => {
+            setEntries(e);
+            setUsers(u);
+            setRates(r);
+            setProjects(p);
+            setCategories(c);
+        }).catch(() => {});
+    }, []);
+
+    const loadPeriodData = async (period: string) => {
+        const runs = await apiClient.get<PayrollRun[]>('/payroll/runs');
         const run = runs.find(r => r.period === period);
 
         if (run) {
             setCurrentRun(run);
-            setRecords(mockBackend.getPayrollRecords(run.id));
+            setRecords(await apiClient.get<PayrollRecord[]>(`/payroll/runs/${run.id}/records`));
         } else {
-            const newRun = mockBackend.calculatePayroll(period, {});
+            const newRun = await apiClient.post<PayrollRun>('/payroll/calculate', { period });
             setCurrentRun(newRun);
-            setRecords(mockBackend.getPayrollRecords(newRun.id));
+            setRecords(await apiClient.get<PayrollRecord[]>(`/payroll/runs/${newRun.id}/records`));
         }
     };
 
@@ -51,10 +83,11 @@ const PayrollPage: React.FC = () => {
         setSelectedIds([]);
     }, [filters.period]);
 
-    const refreshRecords = (run: PayrollRun | null) => {
+    const refreshRecords = async (run: PayrollRun | null) => {
         if (!run) return;
-        setCurrentRun(mockBackend.getPayrollRuns().find(r => r.id === run.id) || run);
-        setRecords(mockBackend.getPayrollRecords(run.id));
+        const runs = await apiClient.get<PayrollRun[]>('/payroll/runs');
+        setCurrentRun(runs.find(r => r.id === run.id) || run);
+        setRecords(await apiClient.get<PayrollRecord[]>(`/payroll/runs/${run.id}/records`));
     };
 
     const handleRefresh = () => {
@@ -62,24 +95,24 @@ const PayrollPage: React.FC = () => {
         success('Payroll data refreshed.');
     };
 
-    const handleGenerate = () => {
-        const newRun = mockBackend.calculatePayroll(filters.period, {});
-        refreshRecords(newRun);
+    const handleGenerate = async () => {
+        const newRun = await apiClient.post<PayrollRun>('/payroll/calculate', { period: filters.period });
+        await refreshRecords(newRun);
         success(`Payroll generated for ${filters.period}`);
     };
 
-    const handleLock = () => {
+    const handleLock = async () => {
         if (currentRun) {
-            mockBackend.lockPayroll(currentRun.id);
-            refreshRecords(currentRun);
+            await apiClient.post(`/payroll/runs/${currentRun.id}/lock`);
+            await refreshRecords(currentRun);
             success(`Payroll for ${currentRun.period} locked.`);
         }
     };
 
-    const handleStatusChange = (recordId: string, status: PayrollRecord['status']) => {
-        const updated = mockBackend.updatePayrollRecord(recordId, { status });
+    const handleStatusChange = async (recordId: string, status: PayrollRecord['status']) => {
+        const updated = await apiClient.put<PayrollRecord>(`/payroll/records/${recordId}`, { status });
         if (updated) {
-            refreshRecords(currentRun);
+            await refreshRecords(currentRun);
             success(`${updated.employeeName} marked as ${status === 'PAID' ? 'Paid' : status === 'HOLD' ? 'On Hold' : status}.`);
         }
     };
@@ -94,10 +127,10 @@ const PayrollPage: React.FC = () => {
         });
     };
 
-    const handleAdjustments = (recordId: string, adjustments: { overtimeHours: number; overtimeAmount: number; bonus: number; deductions: number }) => {
-        const updated = mockBackend.updatePayrollRecord(recordId, adjustments);
+    const handleAdjustments = async (recordId: string, adjustments: { overtimeHours: number; overtimeAmount: number; bonus: number; deductions: number }) => {
+        const updated = await apiClient.put<PayrollRecord>(`/payroll/records/${recordId}`, adjustments);
         if (updated) {
-            refreshRecords(currentRun);
+            await refreshRecords(currentRun);
             success(`Adjustments saved for ${updated.employeeName}. New total: $${updated.totalPayable.toLocaleString()}.`);
         }
     };
@@ -150,11 +183,7 @@ const PayrollPage: React.FC = () => {
 
     // --- Derived data from real timesheet entries for the selected period ---
     const periodKey = parsePeriod(filters.period);
-    const periodEntries = mockBackend.getEntries().filter(e => !periodKey || e.date.startsWith(periodKey));
-    const users = mockBackend.getUsers();
-    const rates = mockBackend.getEmployeeRates();
-    const projects = mockBackend.getProjects();
-    const categories = mockBackend.getTaskCategories();
+    const periodEntries = entries.filter(e => !periodKey || e.date.startsWith(periodKey));
 
     const rateFor = (userId: string) => rates.find(r => r.employeeId === userId)?.hourlyRate ?? 0;
     const entryStatus = (status: string): CostingEntry['status'] =>
@@ -172,7 +201,8 @@ const PayrollPage: React.FC = () => {
         .filter(e => (filters.projectId === 'all' || e.projectId === filters.projectId))
         .filter(e => (filters.billingType === 'ALL') || (filters.billingType === 'BILLABLE' ? e.isBillable : !e.isBillable))
         .map(e => {
-            const hours = Math.round((e.durationMinutes / 60) * 100) / 100;
+            const seconds = durationToSeconds(e);
+            const hours = secondsToHours(seconds);
             const rate = rateFor(e.userId);
             return {
                 id: e.id,
@@ -183,7 +213,7 @@ const PayrollPage: React.FC = () => {
                 hours,
                 isBillable: e.isBillable,
                 hourlyRate: rate,
-                costAmount: Math.round(hours * rate * 100) / 100,
+                costAmount: round2((seconds / 3600) * rate),
                 status: entryStatus(e.status)
             };
         });
@@ -192,11 +222,11 @@ const PayrollPage: React.FC = () => {
         .filter(p => filters.projectId !== 'all' ? p.id === filters.projectId : periodEntries.some(e => e.projectId === p.id))
         .map(p => {
             const projEntries = periodEntries.filter(e => e.projectId === p.id);
-            const actualMinutes = projEntries.reduce((sum, e) => sum + e.durationMinutes, 0);
-            const billableMinutes = projEntries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
-            const actualHours = roundHours(actualMinutes);
-            const billableHours = roundHours(billableMinutes);
-            const employeeCost = Math.round(projEntries.reduce((sum, e) => sum + (e.durationMinutes / 60) * rateFor(e.userId), 0));
+            const actualSeconds = projEntries.reduce((sum, e) => sum + durationToSeconds(e), 0);
+            const billableSeconds = projEntries.filter(e => e.isBillable).reduce((sum, e) => sum + durationToSeconds(e), 0);
+            const actualHours = secondsToHours(actualSeconds);
+            const billableHours = secondsToHours(billableSeconds);
+            const employeeCost = round2(projEntries.reduce((sum, e) => sum + (durationToSeconds(e) / 3600) * rateFor(e.userId), 0));
             const estBilling = (() => {
                 if (p.type === 'INTERNAL') return 0;
                 if (p.billingMode === 'FIXED_FEE' && p.budgetAmount) {
@@ -206,8 +236,8 @@ const PayrollPage: React.FC = () => {
                     return Math.round(billableHours * p.globalRate);
                 }
                 return Math.round(projEntries.filter(e => e.isBillable).reduce((sum, e) => {
-                    const member = p.teamMembers.find(m => m.userId === e.userId);
-                    return sum + (e.durationMinutes / 60) * (member?.billableRate ?? 0);
+                    const member = p.teamMembers.find((m: { userId: string; billableRate?: number }) => m.userId === e.userId);
+                    return sum + (durationToSeconds(e) / 3600) * (member?.billableRate ?? 0);
                 }, 0));
             })();
             return {
@@ -237,13 +267,13 @@ const PayrollPage: React.FC = () => {
             });
         }
     });
-    const minutesByDay = new Map<string, number>();
+    const secondsByDay = new Map<string, number>();
     periodEntries.forEach(e => {
         const key = `${e.userId}|${e.date}`;
-        minutesByDay.set(key, (minutesByDay.get(key) || 0) + e.durationMinutes);
+        secondsByDay.set(key, (secondsByDay.get(key) || 0) + durationToSeconds(e));
     });
-    minutesByDay.forEach((minutes, key) => {
-        if (minutes > 720) {
+    secondsByDay.forEach((seconds, key) => {
+        if (seconds > 12 * 3600) {
             const [userId, date] = key.split('|');
             exceptions.push({
                 id: `ex_high_${key.replace(/\|/g, '_')}`,
@@ -251,14 +281,14 @@ const PayrollPage: React.FC = () => {
                 employeeName: users.find(u => u.id === userId)?.name || userId,
                 date,
                 project: 'Multiple',
-                details: `Logged ${(minutes / 60).toFixed(1)} hours in a single day (limit 12).`,
+                details: `Logged ${(seconds / 3600).toFixed(2)} hours in a single day (limit 12).`,
                 severity: 'MEDIUM'
             });
         }
     });
     const duplicateCounts = new Map<string, number>();
     periodEntries.forEach(e => {
-        const key = `${e.userId}|${e.projectId}|${e.date}|${e.durationMinutes}`;
+        const key = `${e.userId}|${e.projectId}|${e.date}|${durationToSeconds(e)}`;
         duplicateCounts.set(key, (duplicateCounts.get(key) || 0) + 1);
     });
     duplicateCounts.forEach((count, key) => {
@@ -289,7 +319,7 @@ const PayrollPage: React.FC = () => {
     const billableHours = records.reduce((sum, r) => sum + r.billableHours, 0);
     const nonBillableHours = records.reduce((sum, r) => sum + r.nonBillableHours, 0);
     const projectCost = records.reduce((sum, r) => sum + r.billableHours * r.hourlyRate, 0);
-    const pendingHours = roundHours(periodEntries.filter(e => e.status === 'SUBMITTED').reduce((sum, e) => sum + e.durationMinutes, 0));
+    const pendingHours = secondsToHours(periodEntries.filter(e => e.status === 'SUBMITTED').reduce((sum, e) => sum + durationToSeconds(e), 0));
 
     const visibleSelectedIds = selectedIds.filter(id => filteredRecords.some(r => r.id === id));
 

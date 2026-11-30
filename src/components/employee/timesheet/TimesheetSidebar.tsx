@@ -1,13 +1,15 @@
 import React from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { formatDuration } from '../../../lib/duration';
 
 interface WeeklySummaryCardProps {
     totalHours: number;
     billableHours: number;
     expectedHours: number;
+    daysWorked?: number;
 }
 
-export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({ totalHours, billableHours, expectedHours }) => {
+export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({ totalHours, billableHours, expectedHours, daysWorked }) => {
     // Calculate percentages
     const percentage = Math.round((totalHours / expectedHours) * 100) || 0;
     const billablePercentage = Math.round((billableHours / totalHours) * 100) || 0;
@@ -21,7 +23,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({ totalHours
             </div>
             <div className="p-5">
                 <div className="flex items-baseline justify-between mb-4">
-                    <span className="text-3xl font-bold text-slate-900">{totalHours.toFixed(1)}<span className="text-lg font-normal text-slate-500">h</span></span>
+                    <span className="text-3xl font-bold text-slate-900 tabular-nums">{formatDuration(totalHours * 3600)}</span>
                     <span className="text-xs font-medium text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full border border-emerald-100">
                         {percentage}% of Target
                     </span>
@@ -30,7 +32,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({ totalHours
                 <div className="space-y-3">
                     <div className="flex justify-between text-sm">
                         <span className="text-slate-500">Billable</span>
-                        <span className="font-medium text-slate-900">{billableHours.toFixed(1)}h</span>
+                        <span className="font-medium text-slate-900 tabular-nums">{formatDuration(billableHours * 3600)}</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
                         <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${billablePercentage}%` }}></div>
@@ -38,7 +40,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({ totalHours
 
                     <div className="flex justify-between text-sm pt-2">
                         <span className="text-slate-500">Non-Billable</span>
-                        <span className="font-medium text-slate-900">{nonBillableHours.toFixed(1)}h</span>
+                        <span className="font-medium text-slate-900 tabular-nums">{formatDuration(nonBillableHours * 3600)}</span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
                         <div className="bg-slate-400 h-1.5 rounded-full" style={{ width: `${nonBillablePercentage}%` }}></div>
@@ -48,7 +50,7 @@ export const WeeklySummaryCard: React.FC<WeeklySummaryCardProps> = ({ totalHours
                 <div className="mt-6 pt-4 border-t border-slate-100 grid grid-cols-2 gap-4 text-center">
                     <div>
                         <div className="text-xs text-slate-500">Days Worked</div>
-                        <div className="font-semibold text-slate-900">5</div>
+                        <div className="font-semibold text-slate-900">{daysWorked ?? 0}</div>
                     </div>
                     <div>
                         <div className="text-xs text-slate-500">Billable %</div>
@@ -66,8 +68,6 @@ interface ValidationChecklistProps {
 }
 
 export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({ errors }) => {
-    const hasErrors = errors.length > 0;
-
     return (
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100">
@@ -79,8 +79,17 @@ export const ValidationChecklist: React.FC<ValidationChecklistProps> = ({ errors
                     All entries added
                 </div>
                 <div className="flex items-center text-sm text-slate-600">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500 mr-2" />
-                    All entries reviewed
+                    {errors.length === 0 ? (
+                        <>
+                            <CheckCircle2 className="h-4 w-4 text-emerald-500 mr-2" />
+                            All entries valid
+                        </>
+                    ) : (
+                        <>
+                            <AlertCircle className="h-4 w-4 text-rose-500 mr-2" />
+                            {errors.length} issue{errors.length === 1 ? '' : 's'} to fix
+                        </>
+                    )}
                 </div>
                 <div className="flex items-center text-sm text-slate-600">
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 mr-2" />

@@ -19,8 +19,8 @@ interface ReportsTableProps {
 const ReportsTable: React.FC<ReportsTableProps> = ({ entries, searchQuery, onSearchChange }) => {
     // Filter by search query (Project or Task Category)
     const filteredEntries = entries.filter(e =>
-        e.projectName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        e.taskCategory.toLowerCase().includes(searchQuery.toLowerCase())
+        (e.projectName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (e.taskCategory || '').toLowerCase().includes(searchQuery.toLowerCase())
     );
 
     const formatDuration = (seconds: number) => {

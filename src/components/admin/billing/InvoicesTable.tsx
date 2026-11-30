@@ -1,7 +1,8 @@
 import React from 'react';
-import { Eye, Edit3, Send, CreditCard, Download, Trash2, AlertCircle } from 'lucide-react';
+import { Eye, Edit3, Send, CreditCard, Trash2, AlertCircle } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import type { Invoice } from '../../../services/mockBackend';
+import { formatCurrency } from '../../../lib/currency';
+import type { Invoice } from '../../../types/schema';
 
 interface InvoicesTableProps {
     data: Invoice[];
@@ -58,13 +59,6 @@ const InvoicesTable: React.FC<InvoicesTableProps> = ({
             default:
                 return null;
         }
-    };
-
-    const formatCurrency = (amount: number, currency: string) => {
-        return new Intl.NumberFormat('en-US', {
-            style: 'currency',
-            currency: currency,
-        }).format(amount);
     };
 
     return (
@@ -156,10 +150,6 @@ const InvoicesTable: React.FC<InvoicesTableProps> = ({
                                                 <CreditCard className="h-4 w-4" />
                                             </button>
                                         )}
-
-                                        <button className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded" title="Download PDF">
-                                            <Download className="h-4 w-4" />
-                                        </button>
 
                                         {item.status === 'DRAFT' && (
                                             <button

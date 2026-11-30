@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, CheckCircle2, PieChart, Briefcase } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { isWithinInterval, parseISO } from 'date-fns';
 import { resolveDateRange } from '../../../utils/dateRange';
+import type { TimeEntry } from '../../../types/schema';
+import { durationToSeconds } from '../../../lib/duration';
 
 interface TimesheetSummaryCardsProps {
     dateRange: string;
@@ -20,23 +22,24 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
     });
 
     useEffect(() => {
-        const calculateStats = () => {
-            const allEntries = mockBackend.getEntries();
+        const calculateStats = async () => {
+            const allEntries = await apiClient.get<TimeEntry[]>('/entries');
 
             const current = resolveDateRange(dateRange);
             const previous = resolveDateRange(dateRange, 1);
 
-            let currentTotalMinutes = 0;
-            let lastTotalMinutes = 0;
-            let currentBillableMinutes = 0;
+            let currentTotalSeconds = 0;
+            let lastTotalSeconds = 0;
+            let currentBillableSeconds = 0;
             let currentPending = 0;
 
             allEntries.forEach(entry => {
                 const entryDate = parseISO(entry.date);
+                const seconds = durationToSeconds(entry);
 
                 if (isWithinInterval(entryDate, { start: current.start, end: current.end })) {
-                    currentTotalMinutes += entry.durationMinutes;
-                    if (entry.isBillable) currentBillableMinutes += entry.durationMinutes;
+                    currentTotalSeconds += seconds;
+                    if (entry.isBillable) currentBillableSeconds += seconds;
 
                     if (entry.status === 'SUBMITTED') {
                         currentPending++;
@@ -44,17 +47,17 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
                 }
 
                 if (isWithinInterval(entryDate, { start: previous.start, end: previous.end })) {
-                    lastTotalMinutes += entry.durationMinutes;
+                    lastTotalSeconds += seconds;
                 }
             });
 
-            const totalHours = currentTotalMinutes / 60;
-            const billableHours = currentBillableMinutes / 60;
+            const totalHours = currentTotalSeconds / 3600;
+            const billableHours = currentBillableSeconds / 3600;
             const nonBillableHours = totalHours - billableHours;
-            const percentage = totalHours > 0 ? (billableHours / totalHours) * 100 : 0;
+            const percentage = currentTotalSeconds > 0 ? (currentBillableSeconds / currentTotalSeconds) * 100 : 0;
 
-            const trend = lastTotalMinutes > 0
-                ? ((currentTotalMinutes - lastTotalMinutes) / lastTotalMinutes) * 100
+            const trend = lastTotalSeconds > 0
+                ? ((currentTotalSeconds - lastTotalSeconds) / lastTotalSeconds) * 100
                 : 0;
 
             setStats({
@@ -83,7 +86,7 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
                     <Clock className="w-12 h-12 text-blue-600" />
                 </div>
                 <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider mb-1">Total Hours</p>
-                <h3 className="text-2xl font-bold text-slate-900">{stats.totalHours.toFixed(1)} <span className="text-sm font-normal text-slate-400">h</span></h3>
+                <h3 className="text-2xl font-bold text-slate-900">{stats.totalHours.toFixed(2)} <span className="text-sm font-normal text-slate-400">h</span></h3>
                 <div className={`mt-2 flex items-center text-xs font-medium ${stats.weekOverWeekTrend >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                     {stats.weekOverWeekTrend >= 0 ? '+' : ''}{stats.weekOverWeekTrend.toFixed(0)}% <span className="text-slate-400 ml-1 font-normal">vs {stats.trendLabel}</span>
                 </div>
@@ -95,7 +98,7 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
                     <Briefcase className="w-12 h-12 text-emerald-600" />
                 </div>
                 <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider mb-1">Billable Hours</p>
-                <h3 className="text-2xl font-bold text-slate-900">{stats.billableHours.toFixed(1)} <span className="text-sm font-normal text-slate-400">h</span></h3>
+                <h3 className="text-2xl font-bold text-slate-900">{stats.billableHours.toFixed(2)} <span className="text-sm font-normal text-slate-400">h</span></h3>
                 <div className="w-full bg-slate-100 h-1.5 rounded-full mt-3 overflow-hidden">
                     <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${Math.min(stats.billablePercentage, 100)}%` }}></div>
                 </div>
@@ -114,7 +117,7 @@ const TimesheetSummaryCards: React.FC<TimesheetSummaryCardsProps> = ({ dateRange
             {/* Non-Billable */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm group hover:border-slate-300 transition-all">
                 <p className="text-slate-500 text-xs font-semibold uppercase tracking-wider mb-1">Non-Billable</p>
-                <h3 className="text-2xl font-bold text-slate-700">{stats.nonBillableHours.toFixed(1)} <span className="text-sm font-normal text-slate-400">h</span></h3>
+                <h3 className="text-2xl font-bold text-slate-700">{stats.nonBillableHours.toFixed(2)} <span className="text-sm font-normal text-slate-400">h</span></h3>
                 <p className="text-xs text-slate-400 mt-2">Internal meetings, training</p>
             </div>
 

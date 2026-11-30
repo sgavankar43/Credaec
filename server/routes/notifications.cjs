@@ -1,8 +1,7 @@
 const express = require('express');
-const crypto = require('crypto');
 const db = require('../db.cjs');
 const { authenticate, requireAdmin } = require('../middleware/auth.cjs');
-const emailService = require('../services/emailService.cjs');
+const { createNotification } = require('../services/notifications.cjs');
 
 const router = express.Router();
 
@@ -25,57 +24,25 @@ router.get('/', (req, res) => {
 
 // POST /api/notifications
 router.post('/', requireAdmin, (req, res) => {
-    const { userId, title, message, type } = req.body;
+    const { userId, title, message, type } = req.body || {};
 
     if (!userId || !title || !message) {
         return res.status(400).json({ error: 'userId, title, and message are required' });
     }
-
-    const id = crypto.randomBytes(8).toString('hex');
-    const user = db.users.findById(userId);
-    if (!user) {
+    if (!db.users.findById(userId)) {
         return res.status(404).json({ error: 'User not found' });
     }
 
-    let emailSent = 0;
-    const shouldEmail =
-        (type === 'TASK_ASSIGNMENT' && user.email_prefs_task_assign) ||
-        (type === 'TASK_UPDATE' && user.email_prefs_task_update) ||
-        (type === 'APPROVAL' && user.email_prefs_approval) ||
-        !type;
+    const notification = createNotification({ userId, title, message, type });
 
-    if (shouldEmail) {
-        let tmpl;
-        if (type === 'TASK_ASSIGNMENT') {
-            tmpl = emailService.taskAssignmentTemplate(user, title);
-        } else if (type === 'TASK_UPDATE') {
-            tmpl = emailService.taskUpdateTemplate(user, title, message);
-        } else {
-            tmpl = {
-                subject: title,
-                html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;"><div style="background:#0f172a;color:white;padding:20px;border-radius:8px 8px 0 0;"><h2 style="margin:0;">Credence Timesheet</h2></div><div style="background:#f8fafc;padding:24px;border:1px solid #e2e8f0;border-radius:0 0 8px 8px;"><p>Hello <strong>${user.name}</strong>,</p><p>${message}</p></div></div>`
-            };
-        }
-        emailService.sendEmail(user.email, tmpl.subject, tmpl.html).then(result => {
-            if (result.sent || result.logged) {
-                db.notifications.updateEmailSent(id);
-            }
-        }).catch(() => {});
-        emailSent = 1;
-    }
-
-    db.notifications.create({
-        id,
-        user_id: userId,
+    res.status(201).json({
+        id: notification.id,
+        userId,
         title,
         message,
         type: type || null,
-        is_read: 0,
-        email_sent: emailSent,
-        created_at: new Date().toISOString(),
+        emailSent: false,
     });
-
-    res.status(201).json({ id, userId, title, message, type, emailSent: !!emailSent });
 });
 
 // PUT /api/notifications/read-all — must be before /:id/read

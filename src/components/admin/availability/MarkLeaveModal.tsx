@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import type { AvailabilityEvent } from '../../../types/schema';
-import { mockBackend, type User } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
+import type { User } from '../../../types/schema';
 
 interface MarkLeaveModalProps {
     isOpen: boolean;
@@ -17,7 +18,14 @@ const MarkLeaveModal: React.FC<MarkLeaveModalProps> = ({ isOpen, onClose, onSave
     const [type, setType] = useState<AvailabilityEvent['subType']>(initialEvent?.subType || 'OTHER');
     const [notes, setNotes] = useState(initialEvent?.notes || '');
 
-    const employees: User[] = mockBackend.getUsers().filter(u => u.status === 'ACTIVE');
+    const [employees, setEmployees] = useState<User[]>([]);
+
+    useEffect(() => {
+        apiClient.get<User[]>('/users').then(users => {
+            setEmployees(users.filter(u => u.status === 'ACTIVE'));
+        }).catch(() => {});
+    }, []);
+
     const selectedEmployee = employees.find(e => e.id === employeeId);
 
     if (!isOpen) return null;

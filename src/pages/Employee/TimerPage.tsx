@@ -1,8 +1,9 @@
-
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { mockBackend } from '../../services/mockBackend';
+import { useTimer } from '../../hooks/useTimer';
+import { apiClient } from '../../services/apiClient';
+import { durationToSeconds } from '../../lib/duration';
 import { useToast } from '../../hooks/useToast';
 import type { Project, TaskCategory, TimeEntry } from '../../types/schema';
 import TimerHeader from '../../components/employee/timer/TimerHeader';
@@ -13,102 +14,60 @@ import TodaySummaryCard from '../../components/employee/timer/TodaySummaryCard';
 import RecentHistoryCard from '../../components/employee/timer/RecentHistoryCard';
 import StopTimerModal from '../../components/employee/timer/StopTimerModal';
 
-interface ActiveTimer extends TimeEntry {
-    status: 'RUNNING' | 'PAUSED';
-    accumulatedSeconds: number;
-    projectName?: string;
-    userName?: string;
-}
-
 const TimerPage: React.FC = () => {
     const location = useLocation();
     const { user } = useAuth();
     const { error } = useToast();
+    const timer = useTimer();
 
-    // 1. Timer State (Linked to Backend)
-    const [isRunning, setIsRunning] = useState(false);
-    const [isPaused, setIsPaused] = useState(false);
-    const [elapsedSeconds, setElapsedSeconds] = useState(0);
-    const timerRef = useRef<number | null>(null);
-
-    // 2. Form State
     const [projects, setProjects] = useState<Project[]>([]);
     const [categories, setCategories] = useState<TaskCategory[]>([]);
-    const [selectedProject, setSelectedProject] = useState('');
-    const [selectedCategory, setSelectedCategory] = useState('');
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
+    const [selectedProject, setSelectedProject] = useState(timer.projectId || '');
+    const [selectedCategory, setSelectedCategory] = useState(timer.categoryId || '');
     const [notes, setNotes] = useState('');
 
-    // Load Projects and Check for Active Timer on Mount
     useEffect(() => {
-        // Load Projects and Categories
-        setProjects(mockBackend.getProjects());
-        setCategories(mockBackend.getTaskCategories());
+        apiClient.get<Project[]>('/projects')
+            .then(setProjects)
+            .catch(() => setProjects([]));
 
-        // Check for active timer for this user
-        if (user) {
-            const activeTimer = mockBackend.getActiveTimer(user.id) as ActiveTimer | null;
-            if (activeTimer) {
-                const status = activeTimer.status;
-                const totalSeconds = activeTimer.accumulatedSeconds || (activeTimer.durationMinutes * 60);
+        apiClient.get<TaskCategory[]>('/categories')
+            .then(setCategories)
+            .catch(() => setCategories([]));
+    }, []);
 
-                if (status === 'PAUSED') {
-                    setIsRunning(false);
-                    setIsPaused(true);
-                    setElapsedSeconds(totalSeconds); // Restore correctly
-                } else {
-                    setIsRunning(true);
-                    setIsPaused(false);
-                    // If running, calculate live drift from start time
-                    const start = new Date(activeTimer.startTime!).getTime();
-                    const now = Date.now();
-                    const currentRunSeconds = Math.floor((now - start) / 1000);
-                    setElapsedSeconds(totalSeconds + currentRunSeconds);
-                }
-
-                setSelectedProject(activeTimer.projectId);
-                setSelectedCategory(activeTimer.categoryId);
-                setNotes(activeTimer.description || '');
-            }
-        }
+    const fetchEntries = useCallback(() => {
+        if (!user) return;
+        const today = new Date().toISOString().split('T')[0];
+        apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}&date=${today}`)
+            .then(setEntries)
+            .catch(() => setEntries([]));
     }, [user]);
 
-    // Calculate daily stats - Moved to top level
-    const dailyEntries = useMemo(() => {
-        if (!user) return [];
-        const todayStr = new Date().toISOString().split('T')[0];
-        const allEntries = mockBackend.getEntries(user.id);
-        return allEntries.filter(e => e.date === todayStr);
-    }, [user]);
-
-
-    // Initialize from location state
     useEffect(() => {
-        if (!isRunning && !isPaused && location.state && location.state.projectId) {
-            setSelectedProject(location.state.projectId);
-        }
-    }, [location.state, isRunning, isPaused]);
+        fetchEntries();
+    }, [fetchEntries]);
 
-    // 3. UI State
+    useEffect(() => {
+        if (timer.isActive) {
+            setSelectedProject(timer.projectId);
+            setSelectedCategory(timer.categoryId);
+        }
+    }, [timer.isActive, timer.projectId, timer.categoryId]);
+
+    useEffect(() => {
+        const navState = location.state as { projectId?: string } | null;
+        if (!timer.isActive && !timer.isPaused && navState?.projectId) {
+            setSelectedProject(navState.projectId);
+        }
+    }, [location.state, timer.isActive, timer.isPaused]);
+
+    const dailyEntries = useMemo(() => entries, [entries]);
+
     const [showStopModal, setShowStopModal] = useState(false);
 
-    // 4. Timer Interval Logic
-    useEffect(() => {
-        if (isRunning) {
-            timerRef.current = window.setInterval(() => {
-                setElapsedSeconds(prev => prev + 1);
-            }, 1000);
-        } else if (timerRef.current) {
-            clearInterval(timerRef.current);
-        }
-        return () => {
-            if (timerRef.current) clearInterval(timerRef.current);
-        };
-    }, [isRunning]);
-
-    // 5. Actions
-    const handleStart = (projectId?: string, categoryId?: string) => {
-        if (!user) return;
-
+    const handleStart = async (projectId?: string, categoryId?: string) => {
         const project = projectId || selectedProject;
         const category = categoryId || selectedCategory;
 
@@ -120,72 +79,41 @@ const TimerPage: React.FC = () => {
         if (projectId) setSelectedProject(projectId);
         if (categoryId) setSelectedCategory(categoryId);
 
-        if (isPaused && !projectId && !categoryId) {
-            // RESUME
-            mockBackend.resumeTimer(user.id);
-            setIsPaused(false);
-            setIsRunning(true);
-            // Do NOT reset elapsedSeconds here!
-        } else {
-            // NEW START
-            mockBackend.startTimer(user.id, user.name, project, category);
-            setIsRunning(true);
-            setIsPaused(false);
-            setElapsedSeconds(0);
-        }
+        const updated = await timer.start(project, category);
+        // Starting a different project finalizes the previous open timer into an entry.
+        if (updated?.finalizedEntry) fetchEntries();
     };
 
     const handlePause = () => {
-        if (!user) return;
-        mockBackend.pauseTimer(user.id);
-        setIsRunning(false);
-        setIsPaused(true);
+        timer.pause();
     };
 
-    const handleStopRequest = () => {
-        // Just UI update to show modal
-        setShowStopModal(true);
-    };
-
-    const handleConfirmStop = () => {
-        if (!user) return;
-
-        // Backend Call
-        mockBackend.stopTimer(user.id, notes);
-
-        setIsRunning(false);
-        setIsPaused(false); // Reset pause state
-        setElapsedSeconds(0);
-        setNotes('');
+    const handleConfirmStop = async () => {
         setShowStopModal(false);
+        await timer.stop(notes);
+        setNotes('');
+        fetchEntries();
     };
 
-    // ID to Name helpers
     const getProjectName = (id: string) => projects.find(p => p.id === id)?.name || id;
     const getCategoryName = (id: string) => categories.find(c => c.id === id)?.name || id;
 
     return (
         <div className="max-w-[1600px] mx-auto pb-12">
-
-            {/* Header */}
             <TimerHeader />
 
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
-
-                {/* Left Column (Main Control) - 7 Cols */}
                 <div className="xl:col-span-7 space-y-6">
-
-                    {/* Live Timer OR Resume View */}
-                    {(isRunning || isPaused) ? (
+                    {(timer.isRunning || timer.isPaused) ? (
                         <LiveTimerCard
-                            isRunning={isRunning}
-                            isPaused={isPaused} // Assume we add this prop or just use styling
-                            elapsedSeconds={elapsedSeconds}
-                            project={selectedProject ? getProjectName(selectedProject) : undefined}
-                            task={selectedCategory ? getCategoryName(selectedCategory) : undefined}
+                            isRunning={timer.isRunning}
+                            isPaused={timer.isPaused}
+                            elapsedSeconds={timer.elapsedSeconds}
+                            project={timer.projectId ? getProjectName(timer.projectId) : undefined}
+                            task={timer.categoryId ? getCategoryName(timer.categoryId) : undefined}
                             onStart={handleStart}
                             onPause={handlePause}
-                            onStop={handleStopRequest}
+                            onStop={() => setShowStopModal(true)}
                             disabled={false}
                         />
                     ) : (
@@ -203,8 +131,7 @@ const TimerPage: React.FC = () => {
                         />
                     )}
 
-                    {/* Quick Start Chips */}
-                    {!isRunning && (
+                    {!timer.isRunning && !timer.isPaused && (
                         <QuickStartCard
                             recents={dailyEntries.slice(0, 3).map(e => {
                                 const proj = projects.find(p => p.id === e.projectId);
@@ -221,15 +148,13 @@ const TimerPage: React.FC = () => {
                             }}
                         />
                     )}
-
                 </div>
 
-                {/* Right Column (Summary & History) - 5 Cols */}
                 <div className="xl:col-span-5 space-y-6">
                     <TodaySummaryCard
-                        dailyTotal={dailyEntries.reduce((acc, curr) => acc + curr.durationMinutes, 0)}
-                        billable={dailyEntries.filter(e => e.isBillable).reduce((acc, curr) => acc + curr.durationMinutes, 0)}
-                        nonBillable={dailyEntries.filter(e => !e.isBillable).reduce((acc, curr) => acc + curr.durationMinutes, 0)}
+                        dailyTotalSeconds={dailyEntries.reduce((acc, curr) => acc + durationToSeconds(curr), 0)}
+                        billableSeconds={dailyEntries.filter(e => e.isBillable).reduce((acc, curr) => acc + durationToSeconds(curr), 0)}
+                        nonBillableSeconds={dailyEntries.filter(e => !e.isBillable).reduce((acc, curr) => acc + durationToSeconds(curr), 0)}
                     />
                     <RecentHistoryCard
                         entries={dailyEntries.slice(0, 5).map(e => {
@@ -238,22 +163,19 @@ const TimerPage: React.FC = () => {
                                 id: e.id,
                                 projectName: proj?.name || 'Unknown Project',
                                 category: getCategoryName(e.categoryId),
-                                durationMinutes: e.durationMinutes,
+                                durationSeconds: durationToSeconds(e),
                                 status: e.status
                             };
                         })}
                     />
                 </div>
-
             </div>
 
-            {/* Modals */}
             <StopTimerModal
                 isOpen={showStopModal}
                 onClose={() => setShowStopModal(false)}
                 onConfirm={handleConfirmStop}
             />
-
         </div>
     );
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Bell, ChevronDown, Info, LogOut, Settings, Key } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
@@ -42,6 +42,29 @@ const Header: React.FC = () => {
     const [modalTab, setModalTab] = useState<'PROFILE' | 'SETTINGS'>('PROFILE');
     const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
 
+    const notifRef = useRef<HTMLDivElement>(null);
+    const profileRef = useRef<HTMLDivElement>(null);
+    const showNotificationsRef = useRef(false);
+    const showProfileMenuRef = useRef(false);
+
+    useEffect(() => {
+        showNotificationsRef.current = showNotifications;
+        showProfileMenuRef.current = showProfileMenu;
+    });
+
+    useEffect(() => {
+        const handler = (e: MouseEvent) => {
+            if (showNotificationsRef.current && notifRef.current && !notifRef.current.contains(e.target as Node)) {
+                setShowNotifications(false);
+            }
+            if (showProfileMenuRef.current && profileRef.current && !profileRef.current.contains(e.target as Node)) {
+                setShowProfileMenu(false);
+            }
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, []);
+
     const handleLogout = async () => {
         await logout();
         navigate('/login');
@@ -51,8 +74,8 @@ const Header: React.FC = () => {
         try {
             await notificationService.markAllRead();
             setNotifications(notifications.map(n => ({ ...n, isRead: true })));
-        } catch {
-            // ignore
+        } catch (err) {
+            console.warn('Failed to mark notifications as read', err);
         }
     };
 
@@ -94,7 +117,7 @@ const Header: React.FC = () => {
                 <GlobalSearch />
 
                 <div className="flex items-center space-x-4">
-                    <div className="relative">
+                    <div ref={notifRef} className="relative">
                         <button
                             onClick={() => setShowNotifications(!showNotifications)}
                             className="relative p-2 rounded-full text-gray-400 hover:text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
@@ -147,7 +170,7 @@ const Header: React.FC = () => {
                         )}
                     </div>
 
-                    <div className="relative">
+                    <div ref={profileRef} className="relative">
                         <button
                             onClick={() => setShowProfileMenu(!showProfileMenu)}
                             className="flex items-center space-x-3 focus:outline-none hover:bg-gray-50 p-1.5 rounded-lg transition-colors"

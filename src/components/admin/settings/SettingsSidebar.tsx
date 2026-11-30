@@ -1,12 +1,10 @@
 import React from 'react';
 import {
     Building2,
-    Users,
     Briefcase,
     Clock,
     Receipt,
     DollarSign,
-    ListChecks,
     Bell,
     Shield,
     Database,
@@ -16,12 +14,10 @@ import { cn } from '../../../lib/utils';
 
 export type SettingsSection =
     | 'COMPANY'
-    | 'USERS'
     | 'PROJECTS'
     | 'TIMESHEETS'
     | 'BILLING'
     | 'PAYROLL'
-    | 'CATEGORIES'
     | 'NOTIFICATIONS'
     | 'SECURITY'
     | 'DATA'
@@ -36,12 +32,10 @@ const SettingsSidebar: React.FC<SettingsSidebarProps> = ({ activeSection, onSele
 
     const menuItems: { id: SettingsSection; label: string; icon: React.ElementType }[] = [
         { id: 'COMPANY', label: 'Company Setup', icon: Building2 },
-        { id: 'USERS', label: 'Users & Roles', icon: Users },
         { id: 'PROJECTS', label: 'Projects & Clients', icon: Briefcase },
         { id: 'TIMESHEETS', label: 'Timesheet Rules', icon: Clock },
         { id: 'BILLING', label: 'Billing & Invoices', icon: Receipt },
         { id: 'PAYROLL', label: 'Payroll & Costing', icon: DollarSign },
-        { id: 'CATEGORIES', label: 'Categories & Tasks', icon: ListChecks },
         { id: 'NOTIFICATIONS', label: 'Notifications', icon: Bell },
         { id: 'SECURITY', label: 'Security & Access', icon: Shield },
         { id: 'DATA', label: 'Data & Audit Logs', icon: Database },

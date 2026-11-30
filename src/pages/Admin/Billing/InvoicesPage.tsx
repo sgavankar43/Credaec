@@ -4,51 +4,110 @@ import { useNavigate } from 'react-router-dom';
 import InvoiceKPICards from '../../../components/admin/billing/InvoiceKPICards';
 import InvoiceFilters, { type InvoiceFilterState } from '../../../components/admin/billing/InvoiceFilters';
 import InvoicesTable from '../../../components/admin/billing/InvoicesTable';
-import { mockBackend, type Invoice } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
+import { csvEscape, downloadCsv } from '../../../services/reportData';
+import { useRefreshOnFocus } from '../../../hooks/useRefreshOnFocus';
+import type { Client, Invoice, Project } from '../../../types/schema';
 import { useToast } from '../../../hooks/useToast';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
+
+const isoLocal = (date: Date) =>
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+const resolveDateBounds = (filters: InvoiceFilterState): { start: string; end: string } | null => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    switch (filters.dateRange) {
+        case 'this_month':
+            return { start: isoLocal(new Date(year, month, 1)), end: isoLocal(new Date(year, month + 1, 0)) };
+        case 'last_month':
+            return { start: isoLocal(new Date(year, month - 1, 1)), end: isoLocal(new Date(year, month, 0)) };
+        case 'this_quarter': {
+            const quarterStart = Math.floor(month / 3) * 3;
+            return { start: isoLocal(new Date(year, quarterStart, 1)), end: isoLocal(new Date(year, quarterStart + 3, 0)) };
+        }
+        case 'this_year':
+            return { start: isoLocal(new Date(year, 0, 1)), end: isoLocal(new Date(year, 11, 31)) };
+        case 'custom':
+            if (!filters.startDate && !filters.endDate) return null;
+            return {
+                start: filters.startDate || '0000-01-01',
+                end: filters.endDate || '9999-12-31',
+            };
+        default:
+            return null;
+    }
+};
 
 const InvoicesPage: React.FC = () => {
     const navigate = useNavigate();
     const { success } = useToast();
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [filteredInvoices, setFilteredInvoices] = useState<Invoice[]>([]);
+    const [clients, setClients] = useState<Client[]>([]);
+    const [projects, setProjects] = useState<Project[]>([]);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [invoiceToDelete, setInvoiceToDelete] = useState<Invoice | null>(null);
 
-    // Filter State
     const [filters, setFilters] = useState<InvoiceFilterState>({
-        dateRange: 'this_month',
+        dateRange: 'all',
+        startDate: '',
+        endDate: '',
         clientIds: [],
         projectIds: [],
         status: 'ALL',
         paymentStatus: 'ALL',
         currency: 'ALL',
         type: 'ALL',
-        searchQuery: ''
+        searchQuery: '',
     });
 
-    useEffect(() => {
-        // Load initial data
-        const data = mockBackend.getInvoices();
+    const refreshInvoices = async () => {
+        const data = await apiClient.get<Invoice[]>('/invoices');
         setInvoices(data);
-    }, []);
+    };
 
     useEffect(() => {
-        // Apply filters
-        let result = invoices;
+        refreshInvoices().catch(() => {});
+        Promise.all([
+            apiClient.get<Client[]>('/clients'),
+            apiClient.get<Project[]>('/projects'),
+        ]).then(([clientList, projectList]) => {
+            setClients(clientList);
+            setProjects(projectList);
+        }).catch(() => {});
+    }, []);
+
+    useRefreshOnFocus(refreshInvoices);
+
+    useEffect(() => {
+        let result = [...invoices];
+
+        const bounds = resolveDateBounds(filters);
+        if (bounds) {
+            result = result.filter(inv => !!inv.date && inv.date >= bounds.start && inv.date <= bounds.end);
+        }
+
+        if (filters.clientIds.length > 0) {
+            result = result.filter(inv => filters.clientIds.includes(inv.clientId));
+        }
+
+        if (filters.projectIds.length > 0) {
+            result = result.filter(inv => !!inv.projectId && filters.projectIds.includes(inv.projectId));
+        }
 
         if (filters.status !== 'ALL') {
             result = result.filter(inv => inv.status === filters.status);
         }
 
         if (filters.paymentStatus !== 'ALL') {
-            if (filters.paymentStatus === 'UNPAID') {
-                result = result.filter(inv => inv.status !== 'PAID');
-            } else if (filters.paymentStatus === 'PAID') {
-                result = result.filter(inv => inv.status === 'PAID');
+            if (filters.paymentStatus === 'PAID') {
+                result = result.filter(inv => inv.balanceAmount <= 0);
+            } else if (filters.paymentStatus === 'PARTIAL') {
+                result = result.filter(inv => inv.paidAmount > 0 && inv.balanceAmount > 0);
             } else {
-                result = result.filter(inv => inv.status === 'PARTIAL');
+                result = result.filter(inv => inv.paidAmount <= 0 && inv.balanceAmount > 0);
             }
         }
 
@@ -64,15 +123,9 @@ const InvoicesPage: React.FC = () => {
             const query = filters.searchQuery.toLowerCase();
             result = result.filter(inv =>
                 inv.invoiceNo.toLowerCase().includes(query) ||
-                inv.clientName.toLowerCase().includes(query) ||
-                inv.projectName.toLowerCase().includes(query)
+                (inv.clientName || '').toLowerCase().includes(query) ||
+                (inv.projectName || '').toLowerCase().includes(query)
             );
-        }
-
-        // Date range logic (simplified for mock)
-        if (filters.dateRange === 'this_month') {
-            // Mock: just filter strictly by string match for now or real date logic
-            // For simplicity in mock, skipping precise date logic
         }
 
         setFilteredInvoices(result);
@@ -87,20 +140,17 @@ const InvoicesPage: React.FC = () => {
     };
 
     const handleEditInvoice = (id: string) => {
-        // In real app, check status first
-        navigate(`/admin/billing/invoices/${id}`); // Reuse detail page for editing for now
+        navigate(`/admin/billing/invoices/${id}`);
     };
 
-    const handleSendInvoice = (id: string) => {
-        mockBackend.updateInvoiceStatus(id, 'SENT');
-        const updated = mockBackend.getInvoices();
-        setInvoices(updated);
-        const sent = updated.find(i => i.id === id);
+    const handleSendInvoice = async (id: string) => {
+        await apiClient.put(`/invoices/${id}`, { status: 'SENT' });
+        await refreshInvoices();
+        const sent = invoices.find(i => i.id === id);
         success(`Invoice ${sent?.invoiceNo || id} marked as sent.`);
     };
 
     const handleMarkPayment = (id: string) => {
-        // Open payment modal or navigate to payment tab
         navigate(`/admin/billing/invoices/${id}?tab=payments`);
     };
 
@@ -109,13 +159,38 @@ const InvoicesPage: React.FC = () => {
         if (invoice) setInvoiceToDelete(invoice);
     };
 
-    const confirmDeleteInvoice = () => {
+    const confirmDeleteInvoice = async () => {
         if (!invoiceToDelete) return;
-        mockBackend.deleteInvoice(invoiceToDelete.id);
-        setInvoices(mockBackend.getInvoices());
+        await apiClient.delete(`/invoices/${invoiceToDelete.id}`);
+        await refreshInvoices();
         setSelectedIds(prev => prev.filter(id => id !== invoiceToDelete.id));
         success(`Invoice ${invoiceToDelete.invoiceNo} deleted.`);
         setInvoiceToDelete(null);
+    };
+
+    const handleExport = () => {
+        const rows: (string | number)[][] = [
+            ['Invoice No', 'Client', 'Project', 'Date', 'Due Date', 'Status', 'Currency', 'Subtotal', 'Tax', 'Total', 'Paid', 'Balance'],
+            ...filteredInvoices.map(inv => [
+                inv.invoiceNo,
+                inv.clientName,
+                inv.projectName || '',
+                inv.date,
+                inv.dueDate || '',
+                inv.status,
+                inv.currency,
+                inv.subtotal,
+                inv.taxAmount,
+                inv.totalAmount,
+                inv.paidAmount,
+                inv.balanceAmount,
+            ]),
+        ];
+        downloadCsv(
+            `invoices_${new Date().toISOString().slice(0, 10)}.csv`,
+            rows.map(row => row.map(csvEscape).join(',')).join('\n')
+        );
+        success(`Exported ${filteredInvoices.length} invoice${filteredInvoices.length === 1 ? '' : 's'}.`);
     };
 
     return (
@@ -127,9 +202,13 @@ const InvoicesPage: React.FC = () => {
                     <p className="text-slate-500 mt-1">Manage client invoicing, track payments, and monitor revenue.</p>
                 </div>
                 <div className="flex items-center space-x-3">
-                    <button className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 shadow-sm transition-colors text-sm font-medium">
+                    <button
+                        onClick={handleExport}
+                        disabled={filteredInvoices.length === 0}
+                        className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-50 shadow-sm transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
                         <Download className="h-4 w-4 mr-2" />
-                        Export Report
+                        Export CSV
                     </button>
                     <button
                         onClick={handleCreateInvoice}
@@ -151,6 +230,8 @@ const InvoicesPage: React.FC = () => {
             {/* Filters */}
             <InvoiceFilters
                 filters={filters}
+                clients={clients}
+                projects={projects}
                 onFilterChange={setFilters}
             />
 

@@ -3,11 +3,10 @@ import {
     Calendar, Folder, Users, DollarSign, Settings, CheckCircle2, AlertCircle, FileText, UploadCloud, ChevronRight, Flag, Trash2, Plus
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import type { Project, User, Client } from '../../types/schema';
-import { mockBackend } from '../../services/mockBackend';
-import { notificationService } from '../../services/authService';
+import type { Project, ProjectPhase, User, Client } from '../../types/schema';
+import { apiClient } from '../../services/apiClient';
 import { useToast } from '../../hooks/useToast';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 
 type TeamMember = NonNullable<Project['teamMembers']>[number];
 
@@ -23,6 +22,13 @@ const DEFAULT_ALERTS: Project['alerts'] = {
     deadlineAlertDays: 7
 };
 
+const CURRENCY_SYMBOLS: Record<string, string> = {
+    USD: '$',
+    INR: '',
+    EUR: '€',
+    GBP: '£',
+};
+
 // Tabs Configuration
 const tabs = [
     { id: 'basic', label: 'Basic Info', icon: Folder },
@@ -34,15 +40,47 @@ const tabs = [
 ];
 
 const CreateProjectPage: React.FC = () => {
+    const { id: editId } = useParams<{ id: string }>();
+    const isEditMode = !!editId;
     const [activeTab, setActiveTab] = useState('basic');
     const [availableEmployees, setAvailableEmployees] = useState<User[]>([]);
     const [clients, setClients] = useState<Client[]>([]);
 
     useEffect(() => {
-        // Fetch users who are EMPLOYEEs
-        const users = mockBackend.getUsers().filter(u => u.role === 'EMPLOYEE');
-        setAvailableEmployees(users);
-        setClients(mockBackend.getClients());
+        apiClient.get<User[]>('/users').then(allUsers => {
+            setAvailableEmployees(allUsers.filter(u => u.role === 'EMPLOYEE'));
+        }).catch(() => {});
+        apiClient.get<Client[]>('/clients').then(setClients).catch(() => {});
+
+        if (isEditMode && editId) {
+            apiClient.get<Project>(`/projects/${editId}`).then(existing => {
+                if (existing) {
+                    setFormData({
+                        name: existing.name || '',
+                        code: existing.code || '',
+                        type: existing.type || 'HOURLY',
+                        status: existing.status || 'PLANNED',
+                        priority: existing.priority || 'MEDIUM',
+                        phase: existing.phase,
+                        startDate: existing.startDate || '',
+                        endDate: existing.endDate || '',
+                        deliveryDate: existing.deliveryDate || '',
+                        billingMode: existing.billingMode || 'HOURLY_RATE',
+                        rateLogic: existing.rateLogic || 'GLOBAL_PROJECT_RATE',
+                        currency: existing.currency || 'USD',
+                        budgetAmount: existing.budgetAmount || 0,
+                        estimatedHours: existing.estimatedHours || 0,
+                        globalRate: existing.globalRate || 0,
+                        monthlyHourCap: existing.monthlyHourCap || 0,
+                        description: existing.description || '',
+                        clientId: existing.clientId || '',
+                        entryRules: existing.entryRules || { ...DEFAULT_ENTRY_RULES },
+                        teamMembers: existing.teamMembers || [],
+                        alerts: existing.alerts || { ...DEFAULT_ALERTS }
+                    });
+                }
+            }).catch(() => {});
+        }
     }, []);
 
     // Comprehensive Form State
@@ -107,7 +145,11 @@ const CreateProjectPage: React.FC = () => {
     const updateTeamMember = <K extends keyof TeamMember>(index: number, field: K, value: TeamMember[K]) => {
         const updatedMembers = [...(formData.teamMembers || [])];
         updatedMembers[index] = { ...updatedMembers[index], [field]: value };
-        setFormData({ ...formData, teamMembers: updatedMembers });
+        const updates: Partial<Project> = { teamMembers: updatedMembers };
+        if (updatedMembers[index].role === 'PROJECT_MANAGER') {
+            updates.projectManagerId = updatedMembers[index].userId || undefined;
+        }
+        setFormData({ ...formData, ...updates });
     };
 
     const removeTeamMember = (index: number) => {
@@ -116,18 +158,15 @@ const CreateProjectPage: React.FC = () => {
         setFormData({ ...formData, teamMembers: updatedMembers });
     };
 
-    const handleCreateProject = async () => {
+    const handleSaveProject = async () => {
         try {
-            // Basic validation
             if (!formData.name || !formData.clientId) {
                 error('Please fill in Project Name and Client.');
                 return;
             }
 
-            // Check required fields for type safety, though interface allows optional
-            const projectToSave = {
+            const projectData = {
                 ...formData,
-                // Set any missing required fields with defaults if necessary
                 status: formData.status || 'PLANNED',
                 billingMode: formData.billingMode || 'HOURLY_RATE',
                 currency: formData.currency || 'USD',
@@ -141,31 +180,26 @@ const CreateProjectPage: React.FC = () => {
                     budgetThresholdPct: 80,
                     deadlineAlertDays: 7
                 },
-                // Ensure teamMembers is clean (remove empty userIds)
                 teamMembers: formData.teamMembers?.filter(m => m.userId) || []
             } as Project;
 
-            const created = mockBackend.addProject(projectToSave);
-            console.log('Project Created:', created);
+            if (isEditMode && editId) {
+                const updated = await apiClient.put<Project>(`/projects/${editId}`, projectData);
+                if (updated) {
+                    success(`Project "${updated.name}" updated successfully.`);
+                    navigate('/admin/projects');
+                } else {
+                    error('Project not found.');
+                }
+            } else {
+                const created = await apiClient.post<Project>('/projects', projectData);
 
-            if (created.teamMembers && created.teamMembers.length > 0) {
-                await Promise.allSettled(
-                    created.teamMembers.map(member =>
-                        notificationService.create(
-                            member.userId,
-                            created.name,
-                            `You have been assigned to project: ${created.name}`,
-                            'TASK_ASSIGNMENT'
-                        )
-                    )
-                );
+                success(`Project "${created.name}" created successfully. Email notifications sent to assigned team members.`);
+                navigate('/admin/projects');
             }
-
-            success(`Project "${created.name}" created successfully. Email notifications sent to assigned team members.`);
-            navigate('/admin/dashboard');
         } catch (err) {
             console.error(err);
-            error('Failed to create project.');
+            error(isEditMode ? 'Failed to update project.' : 'Failed to create project.');
         }
     };
 
@@ -173,8 +207,8 @@ const CreateProjectPage: React.FC = () => {
         <div className="max-w-5xl mx-auto pb-12 animate-in fade-in duration-500">
             {/* Header */}
             <div className="mb-8">
-                <h1 className="text-3xl font-bold text-slate-900">Create New Project</h1>
-                <p className="text-slate-500 mt-1">Configure project details, budget, team, and rules.</p>
+                <h1 className="text-3xl font-bold text-slate-900">{isEditMode ? 'Edit Project' : 'Create New Project'}</h1>
+                <p className="text-slate-500 mt-1">{isEditMode ? 'Update project details, budget, team, and rules.' : 'Configure project details, budget, team, and rules.'}</p>
             </div>
 
             {/* Stepper / Tabs */}
@@ -256,6 +290,21 @@ const CreateProjectPage: React.FC = () => {
                                     <option value="MEDIUM">Medium</option>
                                     <option value="HIGH">High</option>
                                     <option value="CRITICAL">Critical</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium text-slate-700 mb-1">Phase</label>
+                                <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
+                                    value={formData.phase || ''} onChange={e => setFormData({ ...formData, phase: (e.target.value || undefined) as ProjectPhase | undefined })}
+                                >
+                                    <option value="">Not set</option>
+                                    <option value="SCHEMATIC_DESIGN">Schematic Design</option>
+                                    <option value="DESIGN_DEVELOPMENT">Design Development</option>
+                                    <option value="CONSTRUCTION_DOCS">Construction Docs</option>
+                                    <option value="BIDDING">Bidding</option>
+                                    <option value="CONSTRUCTION_ADMIN">Construction Admin</option>
+                                    <option value="POST_CONSTRUCTION">Post Construction</option>
                                 </select>
                             </div>
 
@@ -415,7 +464,7 @@ const CreateProjectPage: React.FC = () => {
                                     <tr>
                                         <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Employee</th>
                                         <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Role</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Hourly Rate</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Hourly Rate ({CURRENCY_SYMBOLS[formData.currency || 'USD'] || '$'})</th>
                                         <th className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Actions</th>
                                     </tr>
                                 </thead>
@@ -447,13 +496,16 @@ const CreateProjectPage: React.FC = () => {
                                                 </select>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
-                                                <input
-                                                    type="number"
-                                                    className="w-24 rounded border-slate-200 text-sm py-1"
-                                                    placeholder="Rate"
-                                                    value={member.billableRate}
-                                                    onChange={(e) => updateTeamMember(idx, 'billableRate', Number(e.target.value))}
-                                                />
+                                                <div className="relative w-28">
+                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-bold">{CURRENCY_SYMBOLS[formData.currency || 'USD'] || '$'}</span>
+                                                    <input
+                                                        type="number"
+                                                        className="w-full pl-7 rounded border-slate-200 text-sm py-1"
+                                                        placeholder="0"
+                                                        value={member.billableRate || ''}
+                                                        onChange={(e) => updateTeamMember(idx, 'billableRate', Number(e.target.value))}
+                                                    />
+                                                </div>
                                             </td>
                                             <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
                                                 <button
@@ -577,10 +629,10 @@ const CreateProjectPage: React.FC = () => {
                         </button>
                     ) : (
                         <button
-                            onClick={handleCreateProject}
+                            onClick={handleSaveProject}
                             className="px-8 py-2 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 flex items-center shadow-sm shadow-emerald-200"
                         >
-                            Create Project <Flag className="h-4 w-4 ml-2" />
+                            {isEditMode ? 'Save Changes' : 'Create Project'} <Flag className="h-4 w-4 ml-2" />
                         </button>
                     )}
                 </div>

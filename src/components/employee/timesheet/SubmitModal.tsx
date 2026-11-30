@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, X } from 'lucide-react';
+import { formatDuration } from '../../../lib/duration';
 
 interface SubmitModalProps {
     isOpen: boolean;
@@ -38,7 +39,7 @@ const SubmitModal: React.FC<SubmitModalProps> = ({ isOpen, onClose, onConfirm, v
                         {!hasErrors && weekRange && (
                             <div className="mt-1 text-sm text-slate-600">
                                 <span className="font-semibold">{weekRange}</span>
-                                {totalHours !== undefined && <span> • {totalHours} Hours</span>}
+                                {totalHours !== undefined && <span> • {formatDuration(totalHours * 3600)}</span>}
                             </div>
                         )}
 

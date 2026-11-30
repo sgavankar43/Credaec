@@ -3,7 +3,7 @@ import { Calendar as CalendarIcon, List } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '../../../lib/utils';
 import type { AvailabilityEvent } from '../../../types/schema';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { downloadCsv, csvEscape } from '../../../services/reportData';
 import { useToast } from '../../../hooks/useToast';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -25,37 +25,34 @@ const AvailabilityPage: React.FC = () => {
     const [eventToDelete, setEventToDelete] = useState<AvailabilityEvent | null>(null);
     const [eventDetail, setEventDetail] = useState<AvailabilityEvent | null>(null);
 
+    const [totalEmployees, setTotalEmployees] = useState(0);
+
     useEffect(() => {
-        // Load initial data
-        const data = mockBackend.getAvailabilityEvents();
-        setEvents(data);
+        apiClient.get<AvailabilityEvent[]>('/availability').then(setEvents).catch(() => {});
+        apiClient.get<{ id: string }[]>('/users').then(u => setTotalEmployees(u.length)).catch(() => {});
     }, []);
 
-    const handleAddHoliday = (data: Omit<AvailabilityEvent, 'id' | 'createdAt'>) => {
+    const handleAddHoliday = async (data: Omit<AvailabilityEvent, 'id' | 'createdAt'>) => {
         if (editingEvent) {
-            const updated = mockBackend.updateAvailabilityEvent(editingEvent.id, data);
-            if (updated) {
-                setEvents(prev => prev.map(e => (e.id === updated.id ? updated : e)));
-                success(`Holiday "${data.title}" updated.`);
-            }
+            const updated = await apiClient.put<AvailabilityEvent>(`/availability/${editingEvent.id}`, data);
+            setEvents(prev => prev.map(e => (e.id === updated.id ? updated : e)));
+            success(`Holiday "${data.title}" updated.`);
             setEditingEvent(null);
         } else {
-            const newEvent = mockBackend.addAvailabilityEvent(data);
+            const newEvent = await apiClient.post<AvailabilityEvent>('/availability', data);
             setEvents(prev => [...prev, newEvent]);
             success(`Holiday "${data.title}" added.`);
         }
     };
 
-    const handleMarkLeave = (data: Omit<AvailabilityEvent, 'id' | 'createdAt'>) => {
+    const handleMarkLeave = async (data: Omit<AvailabilityEvent, 'id' | 'createdAt'>) => {
         if (editingEvent) {
-            const updated = mockBackend.updateAvailabilityEvent(editingEvent.id, data);
-            if (updated) {
-                setEvents(prev => prev.map(e => (e.id === updated.id ? updated : e)));
-                success(`Leave for ${data.title} updated.`);
-            }
+            const updated = await apiClient.put<AvailabilityEvent>(`/availability/${editingEvent.id}`, data);
+            setEvents(prev => prev.map(e => (e.id === updated.id ? updated : e)));
+            success(`Leave for ${data.title} updated.`);
             setEditingEvent(null);
         } else {
-            const newEvent = mockBackend.addAvailabilityEvent(data);
+            const newEvent = await apiClient.post<AvailabilityEvent>('/availability', data);
             setEvents(prev => [...prev, newEvent]);
             success(`Leave marked for ${data.title}.`);
         }
@@ -70,8 +67,9 @@ const AvailabilityPage: React.FC = () => {
         }
     };
 
-    const handleRefresh = () => {
-        setEvents(mockBackend.getAvailabilityEvents());
+    const handleRefresh = async () => {
+        const data = await apiClient.get<AvailabilityEvent[]>('/availability');
+        setEvents(data);
         success('Availability data refreshed.');
     };
 
@@ -92,9 +90,9 @@ const AvailabilityPage: React.FC = () => {
         }
     };
 
-    const confirmDeleteEvent = () => {
+    const confirmDeleteEvent = async () => {
         if (eventToDelete) {
-            mockBackend.deleteAvailabilityEvent(eventToDelete.id);
+            await apiClient.delete(`/availability/${eventToDelete.id}`);
             setEvents(prev => prev.filter(e => e.id !== eventToDelete.id));
             success(`Event "${eventToDelete.title}" deleted.`);
         }
@@ -110,7 +108,7 @@ const AvailabilityPage: React.FC = () => {
                 onExport={handleExport}
             />
 
-            <AvailabilityStats events={events} totalEmployees={mockBackend.getUsers().length} />
+            <AvailabilityStats events={events} totalEmployees={totalEmployees} />
 
             {/* View Toggle Tabs */}
             <div className="flex space-x-1 bg-slate-100 p-1 rounded-lg w-fit mb-4">

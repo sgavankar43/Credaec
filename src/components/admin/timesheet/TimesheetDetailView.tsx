@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ArrowLeft, CheckCircle, Download, Printer, Clock } from 'lucide-react';
-import { mockBackend } from '../../../services/mockBackend';
+import { apiClient } from '../../../services/apiClient';
 import { resolveDateRange } from '../../../utils/dateRange';
 import { format, isWithinInterval, parseISO } from 'date-fns';
 import { useToast } from '../../../hooks/useToast';
+import type { User, Project, TaskCategory, TimeEntry } from '../../../types/schema';
+import { formatDuration, durationToSeconds } from '../../../lib/duration';
 
 interface TimesheetDetailViewProps {
     employeeId: string;
@@ -11,30 +13,48 @@ interface TimesheetDetailViewProps {
     onBack: () => void;
 }
 
-const formatDuration = (minutes: number) => `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-
 const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, dateRange, onBack }) => {
     const { success, info } = useToast();
-    const [, setDataVersion] = useState(0);
-    const refreshData = () => setDataVersion(v => v + 1);
+    const [user, setUser] = useState<User | undefined>(undefined);
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [categories, setCategories] = useState<TaskCategory[]>([]);
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
 
-    const user = mockBackend.getUsers().find(u => u.id === employeeId);
-    const projects = mockBackend.getProjects();
-    const categories = mockBackend.getTaskCategories();
     const range = resolveDateRange(dateRange);
 
-    const entries = mockBackend.getEntries(employeeId)
-        .filter(e => isWithinInterval(parseISO(e.date), { start: range.start, end: range.end }))
-        .sort((a, b) => a.date.localeCompare(b.date));
+    const loadData = async () => {
+        try {
+            const [users, projs, cats, allEntries] = await Promise.all([
+                apiClient.get<User[]>('/users'),
+                apiClient.get<Project[]>('/projects'),
+                apiClient.get<TaskCategory[]>('/categories'),
+                apiClient.get<TimeEntry[]>(`/entries?userId=${employeeId}`),
+            ]);
+            setUser(users.find(u => u.id === employeeId));
+            setProjects(projs);
+            setCategories(cats);
+            setEntries(
+                allEntries
+                    .filter(e => isWithinInterval(parseISO(e.date), { start: range.start, end: range.end }))
+                    .sort((a, b) => a.date.localeCompare(b.date))
+            );
+        } catch (err) {
+            console.error('Failed to load timesheet detail:', err);
+        }
+    };
 
-    const totalMinutes = entries.reduce((sum, e) => sum + e.durationMinutes, 0);
-    const billableMinutes = entries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0);
-    const nonBillableMinutes = totalMinutes - billableMinutes;
+    useEffect(() => {
+        loadData();
+    }, [employeeId, dateRange]);
+
+    const totalSeconds = entries.reduce((sum, e) => sum + durationToSeconds(e), 0);
+    const billableSeconds = entries.filter(e => e.isBillable).reduce((sum, e) => sum + durationToSeconds(e), 0);
+    const nonBillableSeconds = totalSeconds - billableSeconds;
 
     let status = 'NO_ENTRIES';
     if (entries.length > 0) {
         if (entries.some(e => e.status === 'REJECTED')) status = 'REJECTED';
-        else if (entries.every(e => e.status === 'APPROVED')) status = 'APPROVED';
+        else if (entries.every(e => e.status === 'APPROVED' || e.status === 'LOCKED')) status = 'APPROVED';
         else if (entries.some(e => e.status === 'SUBMITTED')) status = 'SUBMITTED';
         else if (entries.every(e => e.status === 'LOCKED')) status = 'LOCKED';
         else status = 'DRAFT';
@@ -50,23 +70,23 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
     });
     const dailyBreakdown = [...daysMap.entries()].map(([date, dayEntries]) => ({
         date,
-        minutes: dayEntries.reduce((sum, e) => sum + e.durationMinutes, 0),
+        seconds: dayEntries.reduce((sum, e) => sum + durationToSeconds(e), 0),
         entries: dayEntries,
     }));
 
-    const handleApproveWeek = () => {
+    const handleApproveWeek = async () => {
         if (openEntries.length === 0) {
             info('No open entries to approve for this period.');
             return;
         }
-        openEntries.forEach(e => mockBackend.updateEntryStatus(e.id, 'APPROVED'));
-        refreshData();
+        await Promise.all(openEntries.map(e => apiClient.put(`/entries/${e.id}`, { status: 'APPROVED' })));
+        await loadData();
         success(`Approved ${openEntries.length} ${openEntries.length === 1 ? 'entry' : 'entries'} for ${user?.name || 'this employee'}.`);
     };
 
     const handleDownload = () => {
         const rows = [
-            ['ID', 'Date', 'Employee', 'Project', 'Category', 'Duration (m)', 'Billable', 'Status', 'Notes'],
+            ['ID', 'Date', 'Employee', 'Project', 'Category', 'Duration (seconds)', 'Billable', 'Status', 'Notes'],
             ...entries.map(e => {
                 const project = projects.find(p => p.id === e.projectId);
                 const category = categories.find(c => c.id === e.categoryId);
@@ -77,7 +97,7 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
                     user?.name || employeeId,
                     project?.name || e.projectId,
                     category?.name || e.categoryId,
-                    String(e.durationMinutes),
+                    String(durationToSeconds(e)),
                     e.isBillable ? 'Yes' : 'No',
                     e.status,
                     `"${notes}"`
@@ -186,15 +206,15 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
             <div className="grid grid-cols-3 divide-x divide-slate-100 border-b border-slate-200 bg-slate-50/50">
                 <div className="p-4 text-center">
                     <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Total Hours</div>
-                    <div className="text-xl font-bold text-slate-900">{formatDuration(totalMinutes)}</div>
+                    <div className="text-xl font-bold text-slate-900">{formatDuration(totalSeconds)}</div>
                 </div>
                 <div className="p-4 text-center">
                     <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Billable</div>
-                    <div className="text-xl font-bold text-emerald-600">{formatDuration(billableMinutes)}</div>
+                    <div className="text-xl font-bold text-emerald-600">{formatDuration(billableSeconds)}</div>
                 </div>
                 <div className="p-4 text-center">
                     <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Non-Billable</div>
-                    <div className="text-xl font-bold text-slate-600">{formatDuration(nonBillableMinutes)}</div>
+                    <div className="text-xl font-bold text-slate-600">{formatDuration(nonBillableSeconds)}</div>
                 </div>
             </div>
 
@@ -209,7 +229,7 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
                             <div key={day.date} className="border border-slate-200 rounded-lg overflow-hidden">
                                 <div className="bg-slate-50 px-4 py-2 flex justify-between items-center border-b border-slate-200">
                                     <span className="font-medium text-slate-700 text-sm">{format(parseISO(day.date), 'EEEE, MMM d, yyyy')}</span>
-                                    <span className="text-sm font-bold text-slate-900">{formatDuration(day.minutes)}</span>
+                                    <span className="text-sm font-bold text-slate-900">{formatDuration(day.seconds)}</span>
                                 </div>
                                 <div className="divide-y divide-slate-100">
                                     {day.entries.map(entry => {
@@ -228,7 +248,7 @@ const TimesheetDetailView: React.FC<TimesheetDetailViewProps> = ({ employeeId, d
                                                     </div>
                                                 </div>
                                                 <div className="text-right pl-4">
-                                                    <div className="font-mono font-medium text-slate-700">{formatDuration(entry.durationMinutes)}</div>
+                                                    <div className="font-mono font-medium text-slate-700">{formatDuration(durationToSeconds(entry))}</div>
                                                     <div className={`text-xs mt-1 ${entry.isBillable ? 'text-emerald-600' : 'text-slate-500'} flex items-center justify-end gap-1`}>
                                                         {entry.isBillable ? (
                                                             <>

@@ -1,30 +1,38 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
 import type { TimeEntry } from '../../types/schema';
 import { startOfWeek, endOfWeek, eachDayOfInterval, format, isSameDay, parseISO } from 'date-fns';
+import { durationToSeconds } from '../../lib/duration';
 
 const HoursTrendChart: React.FC = () => {
-    const data = useMemo(() => {
-        const entries: TimeEntry[] = mockBackend.getEntries(); // Get all entries
-        const now = new Date();
-        const start = startOfWeek(now, { weekStartsOn: 1 }); // Monday
-        const end = endOfWeek(now, { weekStartsOn: 1 });
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
 
-        const days = eachDayOfInterval({ start, end });
-
-        return days.map(day => {
-            const dayEntries = entries.filter(e => isSameDay(parseISO(e.date || new Date().toISOString()), day));
-            const total = dayEntries.reduce((sum, e) => sum + e.durationMinutes, 0) / 60; // Minutes to hours
-            const billable = dayEntries.filter(e => e.isBillable).reduce((sum, e) => sum + e.durationMinutes, 0) / 60;
-
-            return {
-                name: format(day, 'EEE'),
-                total: Math.round(total * 10) / 10,
-                billable: Math.round(billable * 10) / 10
-            };
-        });
+    useEffect(() => {
+        apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
+        const interval = setInterval(() => {
+            apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
+        }, 5000);
+        return () => clearInterval(interval);
     }, []);
+
+    const now = new Date();
+    const start = startOfWeek(now, { weekStartsOn: 1 });
+    const end = endOfWeek(now, { weekStartsOn: 1 });
+    const days = eachDayOfInterval({ start, end });
+
+    const data = days.map(day => {
+        const dayEntries = entries.filter(e => isSameDay(parseISO(e.date || new Date().toISOString()), day));
+        const totalSeconds = dayEntries.reduce((sum, e) => sum + durationToSeconds(e), 0);
+        const billableSeconds = dayEntries.filter(e => e.isBillable).reduce((sum, e) => sum + durationToSeconds(e), 0);
+
+        return {
+            name: format(day, 'EEE'),
+            total: Math.round((totalSeconds / 3600) * 100) / 100,
+            billable: Math.round((billableSeconds / 3600) * 100) / 100
+        };
+    });
+
     return (
         <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm h-96">
             <div className="flex items-center justify-between mb-6">

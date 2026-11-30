@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { cn } from '../../lib/utils';
-import { mockBackend } from '../../services/mockBackend';
-import type { Project } from '../../types/schema';
+import { apiClient } from '../../services/apiClient';
+import type { Project, TimeEntry } from '../../types/schema';
+import { durationToSeconds } from '../../lib/duration';
 
 interface ProjectWithStats extends Project {
     usedBudget: number;
@@ -13,16 +14,18 @@ const ActiveProjectsTable: React.FC = () => {
     const [activeProjects, setActiveProjects] = useState<ProjectWithStats[]>([]);
 
     useEffect(() => {
-        const fetchProjects = () => {
-            const allProjects = mockBackend.getProjects();
-            const entries = mockBackend.getEntries();
+        const fetchProjects = async () => {
+            const [allProjects, entries] = await Promise.all([
+                apiClient.get<Project[]>('/projects'),
+                apiClient.get<TimeEntry[]>('/entries'),
+            ]);
             const activeOnly = allProjects.filter(p => p.status === 'ACTIVE');
 
             const projectsStats = activeOnly.map(project => {
                 // Calculate used hours/budget
                 const projectEntries = entries.filter(e => e.projectId === project.id);
-                const usedMinutes = projectEntries.reduce((acc, e) => acc + e.durationMinutes, 0);
-                const usedHours = usedMinutes / 60;
+                const usedSeconds = projectEntries.reduce((acc, e) => acc + durationToSeconds(e), 0);
+                const usedHours = usedSeconds / 3600;
 
                 // Determine budget (use amount or estimated hours)
                 // const totalBudget = project.currency ? project.budgetAmount : project.estimatedHours;
@@ -95,7 +98,7 @@ const ActiveProjectsTable: React.FC = () => {
                                         <span className="text-xs text-slate-500">{project.percentageUsed}%</span>
                                     </div>
                                     <div className="text-[10px] text-slate-400 mt-0.5">
-                                        {Math.round(project.usedBudget)} / {project.estimatedHours} h
+                                        {project.usedBudget.toFixed(2)} / {project.estimatedHours} h
                                     </div>
                                 </td>
                                 <td className="px-6 py-4">

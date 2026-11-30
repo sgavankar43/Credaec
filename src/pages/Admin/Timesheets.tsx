@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import AdminTimesheetHeader from '../../components/admin/timesheet/AdminTimesheetHeader';
 import TimesheetFilters from '../../components/admin/timesheet/TimesheetFilters';
 import TimesheetSummaryCards from '../../components/admin/timesheet/TimesheetSummaryCards';
@@ -8,11 +8,15 @@ import LiveTrackingTab from '../../components/admin/timesheet/LiveTrackingTab';
 import TimesheetDetailView from '../../components/admin/timesheet/TimesheetDetailView';
 
 import ManualEntryModal from '../../components/admin/ManualEntryModal';
-import { mockBackend } from '../../services/mockBackend';
+import { apiClient } from '../../services/apiClient';
 import { useToast } from '../../hooks/useToast';
+import { resolveDateRange } from '../../utils/dateRange';
+import { durationToSeconds } from '../../lib/duration';
+import { format } from 'date-fns';
+import type { TimeEntry } from '../../types/schema';
 
 const AdminTimesheetsPage: React.FC = () => {
-    const { success, info } = useToast();
+    const { success, info, error } = useToast();
     const [activeTab, setActiveTab] = useState<'weekly' | 'logs' | 'live'>('weekly');
 
     // Filter States
@@ -24,7 +28,12 @@ const AdminTimesheetsPage: React.FC = () => {
 
     const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null);
     const [isAddEntryOpen, setIsAddEntryOpen] = useState(false);
-    const [refreshKey, setRefreshKey] = useState(0); // Trigger re-feth
+    const [refreshKey, setRefreshKey] = useState(0);
+    const [entries, setEntries] = useState<TimeEntry[]>([]);
+
+    useEffect(() => {
+        apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
+    }, [refreshKey]);
 
     const handleViewDetail = (employeeId: string) => {
         setSelectedEmployeeId(employeeId);
@@ -35,10 +44,9 @@ const AdminTimesheetsPage: React.FC = () => {
     };
 
     const handleExport = () => {
-        const entries = mockBackend.getEntries();
         const csvContent = "data:text/csv;charset=utf-8,"
-            + "ID,Date,User,Project,Category,Duration (m),Billable,Status\n"
-            + entries.map(e => `${e.id},${e.date},${e.userId},${e.projectId},${e.categoryId},${e.durationMinutes},${e.isBillable},${e.status}`).join("\n");
+            + "ID,Date,User,Project,Category,Duration (minutes),Duration (seconds),Billable,Status\n"
+            + entries.map(e => `${e.id},${e.date},${e.userId},${e.projectId},${e.categoryId},${e.durationMinutes},${durationToSeconds(e)},${e.isBillable},${e.status}`).join("\n");
         const encodedUri = encodeURI(csvContent);
         const link = document.createElement("a");
         link.setAttribute("href", encodedUri);
@@ -48,25 +56,32 @@ const AdminTimesheetsPage: React.FC = () => {
         document.body.removeChild(link);
     };
 
-    const handleBulkApprove = () => {
-        const entries = mockBackend.getEntries();
+    const handleBulkApprove = async () => {
         const pending = entries.filter(e => e.status === 'SUBMITTED');
-        let count = 0;
-        pending.forEach(e => {
-            mockBackend.updateEntryStatus(e.id, 'APPROVED');
-            count++;
-        });
-        if (count > 0) {
-            success(`Approved ${count} entries.`);
-            setRefreshKey(prev => prev + 1); // Refresh views
-        } else {
+        if (pending.length === 0) {
             info('No pending entries to approve.');
+            return;
         }
+        await Promise.all(pending.map(e => apiClient.put(`/entries/${e.id}`, { status: 'APPROVED' })));
+        success(`Approved ${pending.length} entries.`);
+        setRefreshKey(prev => prev + 1);
     };
 
-    const handleLock = () => {
-        // Mock lock
-        info('Timesheets for the current period have been locked.');
+    const handleLock = async () => {
+        const { start, end } = resolveDateRange(dateRange);
+        const dateFrom = format(start, 'yyyy-MM-dd');
+        const dateTo = format(end, 'yyyy-MM-dd');
+        try {
+            const result = await apiClient.post<{ locked: number; skipped: number }>('/entries/lock', { dateFrom, dateTo });
+            if (result.locked > 0) {
+                success(`Locked ${result.locked} approved ${result.locked === 1 ? 'entry' : 'entries'} (${dateFrom} – ${dateTo}).`);
+            } else {
+                info(`No approved entries to lock for ${dateFrom} – ${dateTo}.`);
+            }
+            setRefreshKey(prev => prev + 1);
+        } catch {
+            error('Failed to lock timesheets for the selected period.');
+        }
     };
 
     const handleAddEntry = () => {
