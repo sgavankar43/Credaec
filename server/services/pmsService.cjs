@@ -1,0 +1,1554 @@
+const crypto = require('crypto');
+const db = require('../db.cjs');
+const emailService = require('./emailService.cjs');
+const { createNotification } = require('./notifications.cjs');
+
+const PROJECT_STATUSES = ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
+const PAY_MODELS = ['FLAT', 'HOURLY'];
+const WORK_TYPES = ['BASELINE', 'CHANGE_REQUEST'];
+const PAYOUT_STATUSES = ['PENDING', 'APPROVED', 'PAID'];
+
+const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
+const round4 = n => Math.round((Number(n) || 0) * 10000) / 10000;
+const toNum = v => Number(v || 0);
+const toIso = v => (v instanceof Date ? v.toISOString() : (v ?? null));
+const toDateStr = v => {
+    if (!v) return null;
+    if (v instanceof Date) return v.toISOString().slice(0, 10);
+    return String(v).slice(0, 10);
+};
+const newId = prefix => `${prefix}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+
+function mapClient(r) {
+    return {
+        id: r.id,
+        clientName: r.client_name,
+        companyName: r.company_name || r.client_name,
+        country: r.country,
+        defaultCurrency: r.default_currency,
+        email: r.email || '',
+        phone: r.phone || '',
+        status: r.status,
+        projectsCount: r.projects_count !== undefined ? Number(r.projects_count) : undefined,
+        createdAt: toIso(r.created_at),
+        updatedAt: toIso(r.updated_at),
+    };
+}
+
+function mapProject(r) {
+    return {
+        id: r.id,
+        projectCode: r.project_code,
+        title: r.title,
+        clientId: r.client_id,
+        clientName: r.client_name || undefined,
+        clientCountry: r.client_country || undefined,
+        currencyCode: r.currency_code,
+        estimatedHours: toNum(r.estimated_hours),
+        hourlyClientRate: toNum(r.hourly_client_rate),
+        manualProjectCost: toNum(r.manual_project_cost),
+        manualExchangeRate: toNum(r.manual_exchange_rate),
+        baseRevenueLocked: toNum(r.base_revenue_locked),
+        status: r.status,
+        startDate: toDateStr(r.start_date),
+        endDate: toDateStr(r.end_date),
+        description: r.description || '',
+        createdBy: r.created_by,
+        createdAt: toIso(r.created_at),
+        updatedAt: toIso(r.updated_at),
+    };
+}
+
+function mapAssignment(r) {
+    return {
+        id: r.id,
+        projectId: r.project_id,
+        employeeId: r.employee_id,
+        employeeCode: r.employee_code,
+        fullName: r.full_name,
+        designation: r.designation || '',
+        department: r.department || '',
+        assignedRole: r.assigned_role,
+        allocatedHours: toNum(r.allocated_hours),
+        fixedPayAmount: toNum(r.fixed_pay_amount),
+        payoutStatus: r.payout_status,
+        assignedAt: toIso(r.assigned_at),
+    };
+}
+
+function mapChangeRequest(r) {
+    return {
+        id: r.id,
+        projectId: r.project_id,
+        title: r.title,
+        description: r.description || '',
+        isBillable: Boolean(r.is_billable),
+        clientExtraFee: toNum(r.client_extra_fee),
+        extraRevenueBase: toNum(r.extra_revenue_base),
+        status: r.status,
+        requestedAt: toIso(r.requested_at),
+        completedAt: toIso(r.completed_at),
+    };
+}
+
+function mapCrAssignment(r) {
+    return {
+        id: r.id,
+        changeRequestId: r.change_request_id,
+        employeeId: r.employee_id,
+        employeeCode: r.employee_code,
+        fullName: r.full_name,
+        payModel: r.pay_model,
+        hoursWorked: toNum(r.hours_worked),
+        rateOrFlatFee: toNum(r.rate_or_flat_fee),
+        extraPayAmount: toNum(r.extra_pay_amount),
+        payoutStatus: r.payout_status,
+        assignedAt: toIso(r.assigned_at),
+    };
+}
+
+function mapTimeLog(r) {
+    return {
+        id: r.id,
+        projectId: r.project_id,
+        projectTitle: r.project_title,
+        projectCode: r.project_code,
+        employeeId: r.employee_id,
+        employeeCode: r.employee_code,
+        employeeName: r.employee_name,
+        changeRequestId: r.change_request_id || null,
+        changeRequestTitle: r.change_request_title || null,
+        workType: r.work_type,
+        hoursLogged: toNum(r.hours_logged),
+        durationMs: Number(r.duration_ms || 0),
+        loggedDate: toDateStr(r.logged_date),
+        notes: r.notes || '',
+        source: r.source,
+        createdAt: toIso(r.created_at),
+    };
+}
+
+async function notifyEmployeeAssignment(employeeId, projectTitle, detailMessage) {
+    try {
+        const { rows } = await db.query('SELECT id, name, email FROM users WHERE id = $1', [employeeId]);
+        const user = rows[0];
+        if (!user) return;
+        await createNotification({
+            userId: employeeId,
+            title: projectTitle,
+            message: detailMessage,
+            type: 'TASK_ASSIGNMENT',
+            template: emailService.taskAssignmentTemplate(user, projectTitle),
+        });
+    } catch {
+        // Notification failure must not break core transaction
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Clients
+// ---------------------------------------------------------------------------
+
+async function createClient(input) {
+    const clientName = String(input.clientName || '').trim();
+    if (!clientName) {
+        const err = new Error('clientName is required');
+        err.status = 400;
+        throw err;
+    }
+
+    const id = newId('client');
+    const companyName = input.companyName ? String(input.companyName).trim() : clientName;
+    const country = String(input.country || 'United States').trim();
+    const defaultCurrency = String(input.defaultCurrency || 'USD').trim().toUpperCase();
+    const email = input.email ? String(input.email).trim() : null;
+    const phone = input.phone ? String(input.phone).trim() : null;
+    const status = input.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+
+    const { rows } = await db.query(
+        `INSERT INTO clients (id, client_name, company_name, country, default_currency, email, phone, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [id, clientName, companyName, country, defaultCurrency, email, phone, status]
+    );
+    return mapClient({ ...rows[0], projects_count: 0 });
+}
+
+async function listClients(search = '') {
+    const q = String(search || '').trim();
+    const { rows } = await db.query(
+        `SELECT c.*, COUNT(p.id)::int AS projects_count
+         FROM clients c
+         LEFT JOIN projects p ON p.client_id = c.id
+         WHERE ($1 = '' OR c.client_name ILIKE $2 OR c.company_name ILIKE $2 OR c.country ILIKE $2)
+         GROUP BY c.id
+         ORDER BY c.client_name ASC`,
+        [q, `%${q}%`]
+    );
+    return rows.map(mapClient);
+}
+
+async function getClientById(id) {
+    const { rows } = await db.query(
+        `SELECT c.*, COUNT(p.id)::int AS projects_count
+         FROM clients c
+         LEFT JOIN projects p ON p.client_id = c.id
+         WHERE c.id = $1
+         GROUP BY c.id`,
+        [id]
+    );
+    return rows[0] ? mapClient(rows[0]) : null;
+}
+
+async function updateClient(id, updates) {
+    const existing = await getClientById(id);
+    if (!existing) return null;
+
+    if (updates.clientName !== undefined && !String(updates.clientName).trim()) {
+        const err = new Error('clientName cannot be empty');
+        err.status = 400;
+        throw err;
+    }
+
+    const clientName = updates.clientName !== undefined ? String(updates.clientName).trim() : existing.clientName;
+    const companyName = updates.companyName !== undefined ? String(updates.companyName).trim() : existing.companyName;
+    const country = updates.country !== undefined ? String(updates.country).trim() : existing.country;
+    const defaultCurrency = updates.defaultCurrency !== undefined ? String(updates.defaultCurrency).trim().toUpperCase() : existing.defaultCurrency;
+    const email = updates.email !== undefined ? (updates.email ? String(updates.email).trim() : null) : (existing.email || null);
+    const phone = updates.phone !== undefined ? (updates.phone ? String(updates.phone).trim() : null) : (existing.phone || null);
+    const status = updates.status !== undefined ? (updates.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE') : existing.status;
+
+    const { rows } = await db.query(
+        `UPDATE clients
+         SET client_name = $2, company_name = $3, country = $4, default_currency = $5,
+             email = $6, phone = $7, status = $8, updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id, clientName, companyName, country, defaultCurrency, email, phone, status]
+    );
+    return mapClient({ ...rows[0], projects_count: existing.projectsCount });
+}
+
+async function deleteClient(id) {
+    const { rows } = await db.query('DELETE FROM clients WHERE id = $1 RETURNING id', [id]);
+    return rows.length > 0;
+}
+
+async function getClientProjectsWithMetrics(clientId) {
+    const client = await getClientById(clientId);
+    if (!client) return null;
+
+    const { rows: projRows } = await db.query(
+        `SELECT p.*,
+                COALESCE((SELECT SUM(pa.fixed_pay_amount) FROM project_assignments pa WHERE pa.project_id = p.id), 0) AS base_payouts,
+                COALESCE((SELECT SUM(cr.extra_revenue_base) FROM change_requests cr WHERE cr.project_id = p.id AND cr.is_billable = TRUE), 0) AS cr_revenue_base,
+                COALESCE((SELECT SUM(cra.extra_pay_amount)
+                          FROM change_request_assignments cra
+                          JOIN change_requests cr ON cr.id = cra.change_request_id
+                          WHERE cr.project_id = p.id), 0) AS cr_payouts,
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id), 0) AS hours_logged
+         FROM projects p
+         WHERE p.client_id = $1
+         ORDER BY p.start_date DESC, p.created_at DESC`,
+        [clientId]
+    );
+
+    const projects = projRows.map(r => {
+        const base = mapProject(r);
+        const basePayouts = toNum(r.base_payouts);
+        const crRevenueBase = toNum(r.cr_revenue_base);
+        const crPayouts = toNum(r.cr_payouts);
+        const totalRevenueBase = round2(base.baseRevenueLocked + crRevenueBase);
+        const totalPayouts = round2(basePayouts + crPayouts);
+        const netProfit = round2(totalRevenueBase - totalPayouts);
+        const marginPercent = totalRevenueBase > 0 ? round2((netProfit / totalRevenueBase) * 100) : 0;
+        return {
+            ...base,
+            crRevenueBase,
+            totalRevenueBase,
+            basePayouts,
+            crPayouts,
+            totalPayouts,
+            netProfit,
+            marginPercent,
+            hoursLogged: toNum(r.hours_logged),
+        };
+    });
+
+    const totalRevenue = round2(projects.reduce((s, p) => s + p.totalRevenueBase, 0));
+    const totalPayouts = round2(projects.reduce((s, p) => s + p.totalPayouts, 0));
+    const netProfit = round2(totalRevenue - totalPayouts);
+    const marginPercent = totalRevenue > 0 ? round2((netProfit / totalRevenue) * 100) : 0;
+
+    return {
+        client,
+        summary: {
+            projectsCount: projects.length,
+            totalRevenueBase: totalRevenue,
+            totalPayouts,
+            netProfit,
+            marginPercent,
+        },
+        projects,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 1 & 2: Manual Project Setup & Fixed Core Team Pay
+// ---------------------------------------------------------------------------
+
+async function createProjectWithManualSetup(input, createdBy) {
+    const title = String(input.title || '').trim();
+    const clientId = String(input.clientId || '').trim();
+    const projectCode = String(input.projectCode || '').trim() || `PRJ-${Date.now().toString().slice(-6)}`;
+
+    if (!title || !clientId || !input.startDate) {
+        const err = new Error('clientId, title, and startDate are required');
+        err.status = 400;
+        throw err;
+    }
+
+    const status = PROJECT_STATUSES.includes(input.status) ? input.status : 'ACTIVE';
+    const currencyCode = String(input.currencyCode || 'USD').trim().toUpperCase();
+    const estimatedHours = round2(input.estimatedHours);
+    const hourlyClientRate = round2(input.hourlyClientRate);
+    const manualProjectCost = round2(input.manualProjectCost);
+    const manualExchangeRate = round4(input.manualExchangeRate || 1);
+
+    if (manualExchangeRate <= 0) {
+        const err = new Error('manualExchangeRate must be greater than 0');
+        err.status = 400;
+        throw err;
+    }
+    if (manualProjectCost < 0 || estimatedHours < 0 || hourlyClientRate < 0) {
+        const err = new Error('Project financials and hours must be non-negative');
+        err.status = 400;
+        throw err;
+    }
+
+    const baseRevenueLocked = round2(manualProjectCost * manualExchangeRate);
+    const projectId = newId('proj');
+    const assignedEmployeesToNotify = [];
+
+    const created = await db.withTransaction(async (client) => {
+        const clientRes = await client.query('SELECT id, client_name, country FROM clients WHERE id = $1', [clientId]);
+        if (clientRes.rows.length === 0) {
+            const err = new Error('Unknown clientId');
+            err.status = 400;
+            throw err;
+        }
+
+        const { rows: projRows } = await client.query(
+            `INSERT INTO projects (
+                id, project_code, title, client_id, currency_code,
+                estimated_hours, hourly_client_rate, manual_project_cost, manual_exchange_rate, base_revenue_locked,
+                status, start_date, end_date, description, created_by
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+             RETURNING *`,
+            [
+                projectId,
+                projectCode,
+                title,
+                clientId,
+                currencyCode,
+                estimatedHours,
+                hourlyClientRate,
+                manualProjectCost,
+                manualExchangeRate,
+                baseRevenueLocked,
+                status,
+                input.startDate,
+                input.endDate || null,
+                input.description ? String(input.description).trim() : null,
+                createdBy || null,
+            ]
+        );
+
+        const initialAssignments = Array.isArray(input.assignments) ? input.assignments : [];
+        for (const item of initialAssignments) {
+            if (!item || !item.employeeId) continue;
+            const assignId = newId('pa');
+            const ledgerId = newId('led');
+            const fixedPay = round2(item.fixedPayAmount);
+            const allocatedHours = round2(item.allocatedHours);
+            const assignedRole = String(item.assignedRole || 'ENGINEER').trim();
+
+            await client.query(
+                `INSERT INTO project_assignments (id, project_id, employee_id, assigned_role, allocated_hours, fixed_pay_amount, payout_status)
+                 VALUES ($1, $2, $3, $4, $5, $6, 'PENDING')`,
+                [assignId, projectId, item.employeeId, assignedRole, allocatedHours, fixedPay]
+            );
+            await client.query(
+                `INSERT INTO payout_ledger (id, employee_id, project_id, assignment_id, payout_type, amount_base, status)
+                 VALUES ($1, $2, $3, $4, 'PROJECT_BASE_PAY', $5, 'PENDING')`,
+                [ledgerId, item.employeeId, projectId, assignId, fixedPay]
+            );
+            assignedEmployeesToNotify.push({ employeeId: item.employeeId, role: assignedRole });
+        }
+
+        return mapProject({
+            ...projRows[0],
+            client_name: clientRes.rows[0].client_name,
+            client_country: clientRes.rows[0].country,
+        });
+    });
+
+    for (const item of assignedEmployeesToNotify) {
+        notifyEmployeeAssignment(
+            item.employeeId,
+            created.title,
+            `You have been assigned to ${created.title} (${created.projectCode}) as ${item.role}.`
+        );
+    }
+
+    return created;
+}
+
+async function listProjects() {
+    const { rows } = await db.query(
+        `SELECT p.*,
+                c.client_name,
+                c.country AS client_country,
+                COALESCE((SELECT COUNT(*) FROM project_assignments pa WHERE pa.project_id = p.id), 0)::int AS core_team_count,
+                COALESCE((SELECT COUNT(*) FROM change_requests cr WHERE cr.project_id = p.id), 0)::int AS cr_count,
+                COALESCE((SELECT SUM(cr.extra_revenue_base) FROM change_requests cr WHERE cr.project_id = p.id AND cr.is_billable = TRUE), 0) AS cr_revenue_base,
+                COALESCE((SELECT SUM(pa.fixed_pay_amount) FROM project_assignments pa WHERE pa.project_id = p.id), 0) AS base_payouts,
+                COALESCE((SELECT SUM(cra.extra_pay_amount)
+                          FROM change_request_assignments cra
+                          JOIN change_requests cr ON cr.id = cra.change_request_id
+                          WHERE cr.project_id = p.id), 0) AS cr_payouts,
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id), 0) AS hours_logged
+         FROM projects p
+         JOIN clients c ON c.id = p.client_id
+         ORDER BY p.created_at DESC`
+    );
+
+    return rows.map(r => {
+        const proj = mapProject(r);
+        const crRevenueBase = toNum(r.cr_revenue_base);
+        const totalRevenueBase = round2(proj.baseRevenueLocked + crRevenueBase);
+        const totalPayouts = round2(toNum(r.base_payouts) + toNum(r.cr_payouts));
+        const netProfit = round2(totalRevenueBase - totalPayouts);
+        return {
+            ...proj,
+            coreTeamCount: r.core_team_count,
+            crCount: r.cr_count,
+            crRevenueBase,
+            totalRevenueBase,
+            totalPayouts,
+            netProfit,
+            marginPercent: totalRevenueBase > 0 ? round2((netProfit / totalRevenueBase) * 100) : 0,
+            hoursLogged: toNum(r.hours_logged),
+        };
+    });
+}
+
+async function getProjectById(id) {
+    const { rows } = await db.query(
+        `SELECT p.*, c.client_name, c.country AS client_country
+         FROM projects p
+         JOIN clients c ON c.id = p.client_id
+         WHERE p.id = $1`,
+        [id]
+    );
+    return rows[0] ? mapProject(rows[0]) : null;
+}
+
+async function updateProject(id, updates) {
+    const existing = await getProjectById(id);
+    if (!existing) return null;
+
+    if (updates.status !== undefined && !PROJECT_STATUSES.includes(updates.status)) {
+        const err = new Error('Invalid project status');
+        err.status = 400;
+        throw err;
+    }
+
+    const title = updates.title !== undefined ? String(updates.title).trim() : existing.title;
+    const projectCode = updates.projectCode !== undefined ? String(updates.projectCode).trim() : existing.projectCode;
+    const clientId = updates.clientId !== undefined ? String(updates.clientId).trim() : existing.clientId;
+    const currencyCode = updates.currencyCode !== undefined ? String(updates.currencyCode).trim().toUpperCase() : existing.currencyCode;
+    const estimatedHours = updates.estimatedHours !== undefined ? round2(updates.estimatedHours) : existing.estimatedHours;
+    const hourlyClientRate = updates.hourlyClientRate !== undefined ? round2(updates.hourlyClientRate) : existing.hourlyClientRate;
+    const manualProjectCost = updates.manualProjectCost !== undefined ? round2(updates.manualProjectCost) : existing.manualProjectCost;
+    const manualExchangeRate = updates.manualExchangeRate !== undefined ? round4(updates.manualExchangeRate) : existing.manualExchangeRate;
+    const baseRevenueLocked = round2(manualProjectCost * manualExchangeRate);
+    const status = updates.status !== undefined ? updates.status : existing.status;
+    const startDate = updates.startDate !== undefined ? updates.startDate : existing.startDate;
+    const endDate = updates.endDate !== undefined ? (updates.endDate || null) : existing.endDate;
+    const description = updates.description !== undefined ? (updates.description || null) : (existing.description || null);
+
+    if (manualExchangeRate <= 0) {
+        const err = new Error('manualExchangeRate must be greater than 0');
+        err.status = 400;
+        throw err;
+    }
+
+    const { rows } = await db.query(
+        `UPDATE projects
+         SET project_code = $2, title = $3, client_id = $4, currency_code = $5,
+             estimated_hours = $6, hourly_client_rate = $7, manual_project_cost = $8,
+             manual_exchange_rate = $9, base_revenue_locked = $10, status = $11,
+             start_date = $12, end_date = $13, description = $14, updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [id, projectCode, title, clientId, currencyCode, estimatedHours, hourlyClientRate, manualProjectCost, manualExchangeRate, baseRevenueLocked, status, startDate, endDate, description]
+    );
+    return getProjectById(rows[0].id);
+}
+
+async function deleteProject(id) {
+    const { rows } = await db.query('DELETE FROM projects WHERE id = $1 RETURNING id', [id]);
+    return rows.length > 0;
+}
+
+async function assignProjectMember(projectId, input) {
+    const employeeId = String(input.employeeId || '').trim();
+    const assignedRole = String(input.assignedRole || 'ENGINEER').trim();
+    const allocatedHours = round2(input.allocatedHours);
+    const fixedPayAmount = round2(input.fixedPayAmount);
+
+    if (!employeeId) {
+        const err = new Error('employeeId is required');
+        err.status = 400;
+        throw err;
+    }
+    if (allocatedHours < 0 || fixedPayAmount < 0) {
+        const err = new Error('allocatedHours and fixedPayAmount must be non-negative');
+        err.status = 400;
+        throw err;
+    }
+
+    let projectTitle = '';
+    const assignId = newId('pa');
+    const ledgerId = newId('led');
+
+    const created = await db.withTransaction(async (client) => {
+        const projRes = await client.query('SELECT id, title FROM projects WHERE id = $1', [projectId]);
+        if (projRes.rows.length === 0) {
+            const err = new Error('Project not found');
+            err.status = 404;
+            throw err;
+        }
+        projectTitle = projRes.rows[0].title;
+
+        const empRes = await client.query('SELECT id, employee_code, name, designation, department FROM users WHERE id = $1', [employeeId]);
+        if (empRes.rows.length === 0) {
+            const err = new Error('Employee not found');
+            err.status = 404;
+            throw err;
+        }
+
+        const { rows } = await client.query(
+            `INSERT INTO project_assignments (id, project_id, employee_id, assigned_role, allocated_hours, fixed_pay_amount, payout_status)
+             VALUES ($1, $2, $3, $4, $5, $6, 'PENDING')
+             RETURNING *`,
+            [assignId, projectId, employeeId, assignedRole, allocatedHours, fixedPayAmount]
+        );
+
+        await client.query(
+            `INSERT INTO payout_ledger (id, employee_id, project_id, assignment_id, payout_type, amount_base, status)
+             VALUES ($1, $2, $3, $4, 'PROJECT_BASE_PAY', $5, 'PENDING')`,
+            [ledgerId, employeeId, projectId, assignId, fixedPayAmount]
+        );
+
+        return mapAssignment({
+            ...rows[0],
+            employee_code: empRes.rows[0].employee_code,
+            full_name: empRes.rows[0].name,
+            designation: empRes.rows[0].designation,
+            department: empRes.rows[0].department,
+        });
+    });
+
+    notifyEmployeeAssignment(
+        employeeId,
+        projectTitle,
+        `You have been assigned to ${projectTitle} as ${assignedRole}.`
+    );
+
+    return created;
+}
+
+async function updateProjectAssignment(projectId, assignmentId, updates) {
+    if (updates.payoutStatus !== undefined && !PAYOUT_STATUSES.includes(updates.payoutStatus)) {
+        const err = new Error('payoutStatus must be PENDING, APPROVED, or PAID');
+        err.status = 400;
+        throw err;
+    }
+
+    return db.withTransaction(async (client) => {
+        const { rows: existingRows } = await client.query(
+            `SELECT pa.*, u.employee_code, u.name AS full_name, u.designation, u.department
+             FROM project_assignments pa
+             JOIN users u ON u.id = pa.employee_id
+             WHERE pa.id = $1 AND pa.project_id = $2`,
+            [assignmentId, projectId]
+        );
+        if (existingRows.length === 0) return null;
+
+        const existing = existingRows[0];
+        const assignedRole = updates.assignedRole !== undefined ? String(updates.assignedRole).trim() : existing.assigned_role;
+        const allocatedHours = updates.allocatedHours !== undefined ? round2(updates.allocatedHours) : toNum(existing.allocated_hours);
+        const fixedPayAmount = updates.fixedPayAmount !== undefined ? round2(updates.fixedPayAmount) : toNum(existing.fixed_pay_amount);
+        const payoutStatus = updates.payoutStatus !== undefined ? updates.payoutStatus : existing.payout_status;
+
+        const { rows } = await client.query(
+            `UPDATE project_assignments
+             SET assigned_role = $3, allocated_hours = $4, fixed_pay_amount = $5, payout_status = $6
+             WHERE id = $1 AND project_id = $2
+             RETURNING *`,
+            [assignmentId, projectId, assignedRole, allocatedHours, fixedPayAmount, payoutStatus]
+        );
+
+        await client.query(
+            `UPDATE payout_ledger
+             SET amount_base = $2,
+                 status = $3,
+                 approved_at = CASE WHEN $3 IN ('APPROVED', 'PAID') AND approved_at IS NULL THEN NOW() ELSE approved_at END,
+                 paid_at = CASE WHEN $3 = 'PAID' AND paid_at IS NULL THEN NOW() ELSE paid_at END
+             WHERE assignment_id = $1 AND payout_type = 'PROJECT_BASE_PAY'`,
+            [assignmentId, fixedPayAmount, payoutStatus]
+        );
+
+        return mapAssignment({
+            ...rows[0],
+            employee_code: existing.employee_code,
+            full_name: existing.full_name,
+            designation: existing.designation,
+            department: existing.department,
+        });
+    });
+}
+
+async function removeProjectAssignment(projectId, assignmentId) {
+    return db.withTransaction(async (client) => {
+        const { rows } = await client.query(
+            'SELECT id, payout_status FROM project_assignments WHERE id = $1 AND project_id = $2',
+            [assignmentId, projectId]
+        );
+        if (rows.length === 0) return null;
+        if (rows[0].payout_status === 'PAID') {
+            const err = new Error('Cannot remove an assignment that has already been paid');
+            err.status = 409;
+            throw err;
+        }
+        await client.query('DELETE FROM payout_ledger WHERE assignment_id = $1', [assignmentId]);
+        await client.query('DELETE FROM project_assignments WHERE id = $1', [assignmentId]);
+        return true;
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: Last-Minute Client Changes & Differential Pay
+// ---------------------------------------------------------------------------
+
+async function createChangeRequest(projectId, input) {
+    const title = String(input.title || '').trim();
+    if (!title) {
+        const err = new Error('Change request title is required');
+        err.status = 400;
+        throw err;
+    }
+
+    const isBillable = input.isBillable !== undefined ? Boolean(input.isBillable) : true;
+    const clientExtraFee = isBillable ? round2(input.clientExtraFee) : 0;
+    if (clientExtraFee < 0) {
+        const err = new Error('clientExtraFee cannot be negative');
+        err.status = 400;
+        throw err;
+    }
+
+    const { rows: projRows } = await db.query('SELECT id, manual_exchange_rate FROM projects WHERE id = $1', [projectId]);
+    if (projRows.length === 0) {
+        const err = new Error('Project not found');
+        err.status = 404;
+        throw err;
+    }
+
+    const fxRate = toNum(projRows[0].manual_exchange_rate);
+    const extraRevenueBase = isBillable ? round2(clientExtraFee * fxRate) : 0;
+    const status = PROJECT_STATUSES.includes(input.status) ? input.status : 'ACTIVE';
+    const id = newId('cr');
+
+    const { rows } = await db.query(
+        `INSERT INTO change_requests (id, project_id, title, description, is_billable, client_extra_fee, extra_revenue_base, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING *`,
+        [id, projectId, title, input.description ? String(input.description).trim() : null, isBillable, clientExtraFee, extraRevenueBase, status]
+    );
+    return { ...mapChangeRequest(rows[0]), assignees: [] };
+}
+
+async function listChangeRequests(projectId) {
+    const { rows: crRows } = await db.query(
+        'SELECT * FROM change_requests WHERE project_id = $1 ORDER BY requested_at DESC',
+        [projectId]
+    );
+    const { rows: assignRows } = await db.query(
+        `SELECT cra.*, u.employee_code, u.name AS full_name
+         FROM change_request_assignments cra
+         JOIN change_requests cr ON cr.id = cra.change_request_id
+         JOIN users u ON u.id = cra.employee_id
+         WHERE cr.project_id = $1
+         ORDER BY cra.assigned_at ASC`,
+        [projectId]
+    );
+
+    const byCr = new Map();
+    assignRows.forEach(r => {
+        const mapped = mapCrAssignment(r);
+        if (!byCr.has(mapped.changeRequestId)) byCr.set(mapped.changeRequestId, []);
+        byCr.get(mapped.changeRequestId).push(mapped);
+    });
+
+    return crRows.map(cr => ({
+        ...mapChangeRequest(cr),
+        assignees: byCr.get(cr.id) || [],
+    }));
+}
+
+async function updateChangeRequest(crId, updates) {
+    const { rows: existingRows } = await db.query(
+        `SELECT cr.*, p.manual_exchange_rate
+         FROM change_requests cr
+         JOIN projects p ON p.id = cr.project_id
+         WHERE cr.id = $1`,
+        [crId]
+    );
+    if (existingRows.length === 0) return null;
+    const existing = existingRows[0];
+
+    if (updates.status !== undefined && !PROJECT_STATUSES.includes(updates.status)) {
+        const err = new Error('Invalid status');
+        err.status = 400;
+        throw err;
+    }
+
+    const title = updates.title !== undefined ? String(updates.title).trim() : existing.title;
+    const description = updates.description !== undefined ? (updates.description || null) : existing.description;
+    const isBillable = updates.isBillable !== undefined ? Boolean(updates.isBillable) : Boolean(existing.is_billable);
+    const clientExtraFee = isBillable
+        ? (updates.clientExtraFee !== undefined ? round2(updates.clientExtraFee) : toNum(existing.client_extra_fee))
+        : 0;
+    const extraRevenueBase = isBillable ? round2(clientExtraFee * toNum(existing.manual_exchange_rate)) : 0;
+    const status = updates.status !== undefined ? updates.status : existing.status;
+    const completedAt = status === 'COMPLETED' && !existing.completed_at ? new Date().toISOString() : existing.completed_at;
+
+    const { rows } = await db.query(
+        `UPDATE change_requests
+         SET title = $2, description = $3, is_billable = $4, client_extra_fee = $5,
+             extra_revenue_base = $6, status = $7, completed_at = $8
+         WHERE id = $1
+         RETURNING *`,
+        [crId, title, description, isBillable, clientExtraFee, extraRevenueBase, status, completedAt]
+    );
+    return mapChangeRequest(rows[0]);
+}
+
+async function assignEmployeeToChangeRequest(crId, input) {
+    const employeeId = String(input.employeeId || '').trim();
+    const payModel = PAY_MODELS.includes(input.payModel) ? input.payModel : 'FLAT';
+    const hoursWorked = round2(input.hoursWorked);
+    const rateOrFlatFee = round2(input.rateOrFlatFee);
+
+    if (!employeeId) {
+        const err = new Error('employeeId is required');
+        err.status = 400;
+        throw err;
+    }
+    if (hoursWorked < 0 || rateOrFlatFee < 0) {
+        const err = new Error('hoursWorked and rateOrFlatFee must be non-negative');
+        err.status = 400;
+        throw err;
+    }
+
+    const extraPayAmount = payModel === 'HOURLY' ? round2(hoursWorked * rateOrFlatFee) : rateOrFlatFee;
+    const assignId = newId('cra');
+    const ledgerId = newId('led');
+    let notifyTitle = '';
+
+    const created = await db.withTransaction(async (client) => {
+        const crRes = await client.query(
+            `SELECT cr.id, cr.project_id, cr.title AS cr_title, p.title AS project_title
+             FROM change_requests cr
+             JOIN projects p ON p.id = cr.project_id
+             WHERE cr.id = $1`,
+            [crId]
+        );
+        if (crRes.rows.length === 0) {
+            const err = new Error('Change request not found');
+            err.status = 404;
+            throw err;
+        }
+        const cr = crRes.rows[0];
+        notifyTitle = `${cr.project_title} · ${cr.cr_title}`;
+
+        const empRes = await client.query('SELECT id, employee_code, name FROM users WHERE id = $1', [employeeId]);
+        if (empRes.rows.length === 0) {
+            const err = new Error('Employee not found');
+            err.status = 404;
+            throw err;
+        }
+
+        const { rows } = await client.query(
+            `INSERT INTO change_request_assignments (id, change_request_id, employee_id, pay_model, hours_worked, rate_or_flat_fee, extra_pay_amount, payout_status)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')
+             RETURNING *`,
+            [assignId, crId, employeeId, payModel, hoursWorked, rateOrFlatFee, extraPayAmount]
+        );
+
+        await client.query(
+            `INSERT INTO payout_ledger (id, employee_id, project_id, change_request_id, cr_assignment_id, payout_type, amount_base, status)
+             VALUES ($1, $2, $3, $4, $5, 'LAST_MINUTE_CHANGE_PAY', $6, 'PENDING')`,
+            [ledgerId, employeeId, cr.project_id, cr.id, assignId, extraPayAmount]
+        );
+
+        return mapCrAssignment({
+            ...rows[0],
+            employee_code: empRes.rows[0].employee_code,
+            full_name: empRes.rows[0].name,
+        });
+    });
+
+    notifyEmployeeAssignment(
+        employeeId,
+        notifyTitle,
+        `You have been assigned to a last-minute change request: ${notifyTitle}.`
+    );
+
+    return created;
+}
+
+async function updateChangeRequestAssignment(crId, assignmentId, updates) {
+    if (updates.payoutStatus !== undefined && !PAYOUT_STATUSES.includes(updates.payoutStatus)) {
+        const err = new Error('payoutStatus must be PENDING, APPROVED, or PAID');
+        err.status = 400;
+        throw err;
+    }
+
+    return db.withTransaction(async (client) => {
+        const { rows: existingRows } = await client.query(
+            `SELECT cra.*, u.employee_code, u.name AS full_name
+             FROM change_request_assignments cra
+             JOIN users u ON u.id = cra.employee_id
+             WHERE cra.id = $1 AND cra.change_request_id = $2`,
+            [assignmentId, crId]
+        );
+        if (existingRows.length === 0) return null;
+        const existing = existingRows[0];
+
+        const payModel = updates.payModel && PAY_MODELS.includes(updates.payModel) ? updates.payModel : existing.pay_model;
+        const hoursWorked = updates.hoursWorked !== undefined ? round2(updates.hoursWorked) : toNum(existing.hours_worked);
+        const rateOrFlatFee = updates.rateOrFlatFee !== undefined ? round2(updates.rateOrFlatFee) : toNum(existing.rate_or_flat_fee);
+        const extraPayAmount = payModel === 'HOURLY' ? round2(hoursWorked * rateOrFlatFee) : rateOrFlatFee;
+        const payoutStatus = updates.payoutStatus !== undefined ? updates.payoutStatus : existing.payout_status;
+
+        const { rows } = await client.query(
+            `UPDATE change_request_assignments
+             SET pay_model = $3, hours_worked = $4, rate_or_flat_fee = $5, extra_pay_amount = $6, payout_status = $7
+             WHERE id = $1 AND change_request_id = $2
+             RETURNING *`,
+            [assignmentId, crId, payModel, hoursWorked, rateOrFlatFee, extraPayAmount, payoutStatus]
+        );
+
+        await client.query(
+            `UPDATE payout_ledger
+             SET amount_base = $2,
+                 status = $3,
+                 approved_at = CASE WHEN $3 IN ('APPROVED', 'PAID') AND approved_at IS NULL THEN NOW() ELSE approved_at END,
+                 paid_at = CASE WHEN $3 = 'PAID' AND paid_at IS NULL THEN NOW() ELSE paid_at END
+             WHERE cr_assignment_id = $1 AND payout_type = 'LAST_MINUTE_CHANGE_PAY'`,
+            [assignmentId, extraPayAmount, payoutStatus]
+        );
+
+        return mapCrAssignment({
+            ...rows[0],
+            employee_code: existing.employee_code,
+            full_name: existing.full_name,
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: Unified Project View (Core Fixed Pay + Last-Minute Change Pay)
+// ---------------------------------------------------------------------------
+
+async function getProjectTeamAndPayouts(projectId) {
+    const project = await getProjectById(projectId);
+    if (!project) return null;
+
+    const [clientRes, assignRes, crRes, crAssignRes, timeLogRes] = await Promise.all([
+        db.query('SELECT * FROM clients WHERE id = $1', [project.clientId]),
+        db.query(
+            `SELECT pa.*, u.employee_code, u.name AS full_name, u.designation, u.department
+             FROM project_assignments pa
+             JOIN users u ON u.id = pa.employee_id
+             WHERE pa.project_id = $1
+             ORDER BY pa.assigned_at ASC`,
+            [projectId]
+        ),
+        db.query('SELECT * FROM change_requests WHERE project_id = $1 ORDER BY requested_at DESC', [projectId]),
+        db.query(
+            `SELECT cra.*, cr.title AS change_title, u.employee_code, u.name AS full_name
+             FROM change_request_assignments cra
+             JOIN change_requests cr ON cr.id = cra.change_request_id
+             JOIN users u ON u.id = cra.employee_id
+             WHERE cr.project_id = $1
+             ORDER BY cra.assigned_at ASC`,
+            [projectId]
+        ),
+        db.query('SELECT * FROM time_logs WHERE project_id = $1', [projectId]),
+    ]);
+
+    const contributorMap = new Map();
+
+    // 1. Seed core project team (Fixed Pay)
+    for (const assign of assignRes.rows) {
+        const fixedPay = toNum(assign.fixed_pay_amount);
+        contributorMap.set(assign.employee_id, {
+            employeeId: assign.employee_id,
+            employeeCode: assign.employee_code,
+            fullName: assign.full_name,
+            designation: assign.designation || '',
+            assignmentId: assign.id,
+            assignedRole: assign.assigned_role,
+            allocatedHours: toNum(assign.allocated_hours),
+            basePayoutStatus: assign.payout_status,
+            involvement: 'CORE_ONLY',
+            baseHours: 0,
+            changeRequestHours: 0,
+            projectBasePay: fixedPay,
+            lastMinuteChangePay: 0,
+            totalPaid: fixedPay,
+            changeBreakdown: [],
+        });
+    }
+
+    // 2. Merge last-minute change request assignees (Variable Pay)
+    for (const crAssign of crAssignRes.rows) {
+        const extraPay = toNum(crAssign.extra_pay_amount);
+        const crDetail = {
+            assignmentId: crAssign.id,
+            changeRequestId: crAssign.change_request_id,
+            changeTitle: crAssign.change_title,
+            payModel: crAssign.pay_model,
+            hoursWorked: toNum(crAssign.hours_worked),
+            rateOrFlatFee: toNum(crAssign.rate_or_flat_fee),
+            extraPayAmount: extraPay,
+            payoutStatus: crAssign.payout_status,
+        };
+        const existing = contributorMap.get(crAssign.employee_id);
+        if (existing) {
+            existing.involvement = 'CORE_AND_VARIABLE';
+            existing.lastMinuteChangePay = round2(existing.lastMinuteChangePay + extraPay);
+            existing.totalPaid = round2(existing.totalPaid + extraPay);
+            existing.changeBreakdown.push(crDetail);
+        } else {
+            contributorMap.set(crAssign.employee_id, {
+                employeeId: crAssign.employee_id,
+                employeeCode: crAssign.employee_code,
+                fullName: crAssign.full_name,
+                designation: '',
+                assignmentId: null,
+                assignedRole: 'CHANGE_SPECIALIST',
+                allocatedHours: 0,
+                basePayoutStatus: null,
+                involvement: 'VARIABLE_ONLY',
+                baseHours: 0,
+                changeRequestHours: 0,
+                projectBasePay: 0,
+                lastMinuteChangePay: extraPay,
+                totalPaid: extraPay,
+                changeBreakdown: [crDetail],
+            });
+        }
+    }
+
+    // 3. Attach logged hours (BASELINE vs CHANGE_REQUEST)
+    for (const log of timeLogRes.rows) {
+        const row = contributorMap.get(log.employee_id);
+        if (!row) continue;
+        const hrs = toNum(log.hours_logged);
+        if (log.work_type === 'BASELINE') {
+            row.baseHours = round2(row.baseHours + hrs);
+        } else {
+            row.changeRequestHours = round2(row.changeRequestHours + hrs);
+        }
+    }
+
+    const contributors = Array.from(contributorMap.values());
+    const baseRevenueLocked = project.baseRevenueLocked;
+    const totalCrRevenue = round2(
+        crRes.rows.reduce((sum, cr) => sum + (cr.is_billable ? toNum(cr.extra_revenue_base) : 0), 0)
+    );
+    const totalProjectRevenue = round2(baseRevenueLocked + totalCrRevenue);
+    const totalTeamPayout = round2(contributors.reduce((sum, c) => sum + c.totalPaid, 0));
+    const netProfit = round2(totalProjectRevenue - totalTeamPayout);
+
+    return {
+        projectId: project.id,
+        projectCode: project.projectCode,
+        title: project.title,
+        status: project.status,
+        startDate: project.startDate,
+        endDate: project.endDate,
+        estimatedHours: project.estimatedHours,
+        hourlyClientRate: project.hourlyClientRate,
+        manualProjectCost: project.manualProjectCost,
+        description: project.description,
+        client: clientRes.rows[0] ? mapClient(clientRes.rows[0]) : null,
+        financialSummary: {
+            currencyCode: project.currencyCode,
+            manualExchangeRate: project.manualExchangeRate,
+            baseRevenueLocked,
+            totalCrRevenue,
+            totalProjectRevenue,
+            totalTeamPayout,
+            netProfit,
+            marginPercent: totalProjectRevenue > 0 ? round2((netProfit / totalProjectRevenue) * 100) : 0,
+        },
+        contributors,
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Employee-Scoped Views & Time Logs
+// ---------------------------------------------------------------------------
+
+async function getEmployeeProjectAccess(projectId, employeeId) {
+    const [coreRes, crRes] = await Promise.all([
+        db.query('SELECT * FROM project_assignments WHERE project_id = $1 AND employee_id = $2', [projectId, employeeId]),
+        db.query(
+            `SELECT cra.*, cr.title AS change_title, cr.status AS cr_status, cr.description AS cr_description
+             FROM change_request_assignments cra
+             JOIN change_requests cr ON cr.id = cra.change_request_id
+             WHERE cr.project_id = $1 AND cra.employee_id = $2`,
+            [projectId, employeeId]
+        ),
+    ]);
+    return {
+        coreAssignment: coreRes.rows[0] || null,
+        crAssignments: crRes.rows,
+        hasAccess: coreRes.rows.length > 0 || crRes.rows.length > 0,
+    };
+}
+
+async function getEmployeeProjects(employeeId) {
+    const { rows } = await db.query(
+        `SELECT DISTINCT p.*, c.client_name,
+                pa.id AS core_assignment_id, pa.assigned_role, pa.allocated_hours, pa.fixed_pay_amount, pa.payout_status AS base_payout_status,
+                COALESCE((SELECT SUM(cra.extra_pay_amount)
+                          FROM change_request_assignments cra
+                          JOIN change_requests cr ON cr.id = cra.change_request_id
+                          WHERE cr.project_id = p.id AND cra.employee_id = $1), 0) AS cr_pay_earned,
+                COALESCE((SELECT COUNT(*)
+                          FROM change_request_assignments cra
+                          JOIN change_requests cr ON cr.id = cra.change_request_id
+                          WHERE cr.project_id = p.id AND cra.employee_id = $1), 0)::int AS cr_count,
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.employee_id = $1 AND tl.work_type = 'BASELINE'), 0) AS base_hours,
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.employee_id = $1 AND tl.work_type = 'CHANGE_REQUEST'), 0) AS cr_hours
+         FROM projects p
+         JOIN clients c ON c.id = p.client_id
+         LEFT JOIN project_assignments pa ON pa.project_id = p.id AND pa.employee_id = $1
+         WHERE pa.id IS NOT NULL
+            OR EXISTS (
+                SELECT 1 FROM change_request_assignments cra
+                JOIN change_requests cr ON cr.id = cra.change_request_id
+                WHERE cr.project_id = p.id AND cra.employee_id = $1
+            )
+         ORDER BY p.start_date DESC, p.created_at DESC`,
+        [employeeId]
+    );
+
+    return rows.map(r => {
+        const hasCore = Boolean(r.core_assignment_id);
+        const crCount = r.cr_count || 0;
+        const involvement = hasCore && crCount > 0 ? 'CORE_AND_VARIABLE' : hasCore ? 'CORE_ONLY' : 'VARIABLE_ONLY';
+        const basePay = hasCore ? toNum(r.fixed_pay_amount) : 0;
+        const crPay = toNum(r.cr_pay_earned);
+        return {
+            id: r.id,
+            projectCode: r.project_code,
+            title: r.title,
+            clientId: r.client_id,
+            clientName: r.client_name,
+            status: r.status,
+            startDate: toDateStr(r.start_date),
+            endDate: toDateStr(r.end_date),
+            description: r.description || '',
+            involvement,
+            assignedRole: r.assigned_role || 'CHANGE_SPECIALIST',
+            allocatedHours: hasCore ? toNum(r.allocated_hours) : 0,
+            projectBasePay: basePay,
+            basePayoutStatus: r.base_payout_status || null,
+            lastMinuteChangePay: crPay,
+            totalCompensation: round2(basePay + crPay),
+            baseHoursLogged: toNum(r.base_hours),
+            crHoursLogged: toNum(r.cr_hours),
+            crAssignedCount: crCount,
+        };
+    });
+}
+
+async function getEmployeeProjectWorkspace(projectId, employeeId) {
+    const access = await getEmployeeProjectAccess(projectId, employeeId);
+    if (!access.hasAccess) return null;
+
+    const proj = await getProjectById(projectId);
+    if (!proj) return null;
+
+    const logs = await listTimeLogs({ projectId, employeeId });
+    const baseHoursLogged = round2(logs.filter(l => l.workType === 'BASELINE').reduce((s, l) => s + l.hoursLogged, 0));
+    const crHoursLogged = round2(logs.filter(l => l.workType === 'CHANGE_REQUEST').reduce((s, l) => s + l.hoursLogged, 0));
+    const projectBasePay = access.coreAssignment ? toNum(access.coreAssignment.fixed_pay_amount) : 0;
+    const crAssignments = access.crAssignments.map(r => ({
+        id: r.id,
+        changeRequestId: r.change_request_id,
+        title: r.change_title,
+        description: r.cr_description || '',
+        status: r.cr_status,
+        payModel: r.pay_model,
+        hoursWorked: toNum(r.hours_worked),
+        rateOrFlatFee: toNum(r.rate_or_flat_fee),
+        extraPayAmount: toNum(r.extra_pay_amount),
+        payoutStatus: r.payout_status,
+    }));
+    const lastMinuteChangePay = round2(crAssignments.reduce((s, c) => s + c.extraPayAmount, 0));
+
+    return {
+        project: {
+            id: proj.id,
+            projectCode: proj.projectCode,
+            title: proj.title,
+            clientName: proj.clientName,
+            status: proj.status,
+            startDate: proj.startDate,
+            endDate: proj.endDate,
+            description: proj.description,
+        },
+        involvement: access.coreAssignment && crAssignments.length > 0
+            ? 'CORE_AND_VARIABLE'
+            : access.coreAssignment ? 'CORE_ONLY' : 'VARIABLE_ONLY',
+        coreAssignment: access.coreAssignment ? {
+            id: access.coreAssignment.id,
+            assignedRole: access.coreAssignment.assigned_role,
+            allocatedHours: toNum(access.coreAssignment.allocated_hours),
+            fixedPayAmount: projectBasePay,
+            payoutStatus: access.coreAssignment.payout_status,
+        } : null,
+        crAssignments,
+        compensation: {
+            projectBasePay,
+            lastMinuteChangePay,
+            totalCompensation: round2(projectBasePay + lastMinuteChangePay),
+        },
+        hours: {
+            allocatedBaseHours: access.coreAssignment ? toNum(access.coreAssignment.allocated_hours) : 0,
+            baseHoursLogged,
+            crHoursLogged,
+            totalHoursLogged: round2(baseHoursLogged + crHoursLogged),
+        },
+        timeLogs: logs,
+    };
+}
+
+async function createTimeLog(input, requestingUser) {
+    const projectId = String(input.projectId || '').trim();
+    const employeeId = requestingUser.role === 'ADMIN' && input.employeeId
+        ? String(input.employeeId).trim()
+        : requestingUser.id;
+    const workType = WORK_TYPES.includes(input.workType) ? input.workType : 'BASELINE';
+    const changeRequestId = workType === 'CHANGE_REQUEST' && input.changeRequestId
+        ? String(input.changeRequestId).trim()
+        : null;
+    const loggedDate = input.loggedDate || new Date().toISOString().slice(0, 10);
+
+    let hoursLogged = toNum(input.hoursLogged);
+    let durationMs = Number(input.durationMs || 0);
+    if (!durationMs && hoursLogged > 0) durationMs = Math.round(hoursLogged * 3600000);
+    if (!hoursLogged && durationMs > 0) hoursLogged = round2(durationMs / 3600000);
+
+    if (!projectId || hoursLogged <= 0 || hoursLogged > 24) {
+        const err = new Error('Valid projectId and hoursLogged (0 < hours <= 24) are required');
+        err.status = 400;
+        throw err;
+    }
+
+    if (requestingUser.role !== 'ADMIN') {
+        const access = await getEmployeeProjectAccess(projectId, employeeId);
+        if (!access.hasAccess) {
+            const err = new Error('You are not assigned to this project');
+            err.status = 403;
+            throw err;
+        }
+    }
+
+    if (workType === 'CHANGE_REQUEST') {
+        if (!changeRequestId) {
+            const err = new Error('changeRequestId is required when workType is CHANGE_REQUEST');
+            err.status = 400;
+            throw err;
+        }
+        const { rows: crRows } = await db.query(
+            'SELECT id FROM change_requests WHERE id = $1 AND project_id = $2',
+            [changeRequestId, projectId]
+        );
+        if (crRows.length === 0) {
+            const err = new Error('Change request does not belong to this project');
+            err.status = 400;
+            throw err;
+        }
+    }
+
+    const id = newId('tl');
+    const source = input.source === 'TIMER' ? 'TIMER' : 'MANUAL';
+    await db.query(
+        `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, work_type, hours_logged, duration_ms, logged_date, notes, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [id, projectId, employeeId, changeRequestId, workType, round2(hoursLogged), durationMs, loggedDate, input.notes || '', source]
+    );
+
+    const logs = await listTimeLogs({ id });
+    return logs[0];
+}
+
+async function listTimeLogs(filters = {}) {
+    const clauses = [];
+    const params = [];
+
+    if (filters.id) {
+        params.push(filters.id);
+        clauses.push(`tl.id = $${params.length}`);
+    }
+    if (filters.projectId) {
+        params.push(filters.projectId);
+        clauses.push(`tl.project_id = $${params.length}`);
+    }
+    if (filters.employeeId) {
+        params.push(filters.employeeId);
+        clauses.push(`tl.employee_id = $${params.length}`);
+    }
+    if (filters.workType && WORK_TYPES.includes(filters.workType)) {
+        params.push(filters.workType);
+        clauses.push(`tl.work_type = $${params.length}`);
+    }
+    if (filters.startDate) {
+        params.push(filters.startDate);
+        clauses.push(`tl.logged_date >= $${params.length}`);
+    }
+    if (filters.endDate) {
+        params.push(filters.endDate);
+        clauses.push(`tl.logged_date <= $${params.length}`);
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const { rows } = await db.query(
+        `SELECT tl.*,
+                p.title AS project_title,
+                p.project_code,
+                u.employee_code,
+                u.name AS employee_name,
+                cr.title AS change_request_title
+         FROM time_logs tl
+         JOIN projects p ON p.id = tl.project_id
+         JOIN users u ON u.id = tl.employee_id
+         LEFT JOIN change_requests cr ON cr.id = tl.change_request_id
+         ${where}
+         ORDER BY tl.logged_date DESC, tl.created_at DESC`,
+        params
+    );
+    return rows.map(mapTimeLog);
+}
+
+async function deleteTimeLog(id, requestingUser) {
+    const { rows } = await db.query('SELECT * FROM time_logs WHERE id = $1', [id]);
+    if (rows.length === 0) return { found: false };
+    const existing = rows[0];
+    if (requestingUser.role !== 'ADMIN' && existing.employee_id !== requestingUser.id) {
+        const err = new Error('You can only delete your own time logs');
+        err.status = 403;
+        throw err;
+    }
+    await db.query('DELETE FROM time_logs WHERE id = $1', [id]);
+    return { found: true, deleted: mapTimeLog(existing) };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5: 6-Month Audit Report & Payout Ledger
+// ---------------------------------------------------------------------------
+
+async function generateSixMonthAuditReport(startDateStr, endDateStr) {
+    const { rows: projRows } = await db.query(
+        `SELECT p.*, c.client_name
+         FROM projects p
+         JOIN clients c ON c.id = p.client_id
+         WHERE p.start_date <= $2 AND (p.end_date IS NULL OR p.end_date >= $1)`,
+        [startDateStr, endDateStr]
+    );
+
+    const projectIds = projRows.map(p => p.id);
+    if (projectIds.length === 0) {
+        return {
+            auditWindow: { startDate: startDateStr, endDate: endDateStr },
+            summary: {
+                projectsCount: 0,
+                clientsCount: 0,
+                employeesCount: 0,
+                totalRevenueBase: 0,
+                totalDeliveryCost: 0,
+                netProfit: 0,
+                marginPercent: 0,
+                totalHours: 0,
+            },
+            clientReport: [],
+            employeeReport: [],
+        };
+    }
+
+    const [assignRes, crRes, crAssignRes, logRes] = await Promise.all([
+        db.query(
+            `SELECT pa.*, u.employee_code, u.name AS full_name
+             FROM project_assignments pa
+             JOIN users u ON u.id = pa.employee_id
+             WHERE pa.project_id = ANY($1::text[])`,
+            [projectIds]
+        ),
+        db.query(
+            `SELECT * FROM change_requests WHERE project_id = ANY($1::text[])`,
+            [projectIds]
+        ),
+        db.query(
+            `SELECT cra.*, cr.project_id, u.employee_code, u.name AS full_name
+             FROM change_request_assignments cra
+             JOIN change_requests cr ON cr.id = cra.change_request_id
+             JOIN users u ON u.id = cra.employee_id
+             WHERE cr.project_id = ANY($1::text[])`,
+            [projectIds]
+        ),
+        db.query(
+            `SELECT * FROM time_logs
+             WHERE project_id = ANY($1::text[])
+               AND logged_date >= $2 AND logged_date <= $3`,
+            [projectIds, startDateStr, endDateStr]
+        ),
+    ]);
+
+    const clientAuditMap = new Map();
+    const employeeAuditMap = new Map();
+
+    const ensureEmployee = (employeeId, employeeCode, fullName) => {
+        if (!employeeAuditMap.has(employeeId)) {
+            employeeAuditMap.set(employeeId, {
+                employeeId,
+                employeeCode,
+                fullName,
+                projectsWorked: new Set(),
+                basePayEarned: 0,
+                changeRequestPayEarned: 0,
+                allocatedBaseHours: 0,
+                actualBaseHours: 0,
+                changeRequestHours: 0,
+                changeRequestsHandled: 0,
+            });
+        }
+        return employeeAuditMap.get(employeeId);
+    };
+
+    for (const proj of projRows) {
+        const projCrs = crRes.rows.filter(cr => cr.project_id === proj.id);
+        const projAssigns = assignRes.rows.filter(a => a.project_id === proj.id);
+        const projCrAssigns = crAssignRes.rows.filter(ca => ca.project_id === proj.id);
+        const projLogs = logRes.rows.filter(l => l.project_id === proj.id);
+
+        const crRevenue = projCrs.reduce((s, cr) => s + (cr.is_billable ? toNum(cr.extra_revenue_base) : 0), 0);
+        const basePayouts = projAssigns.reduce((s, a) => s + toNum(a.fixed_pay_amount), 0);
+        const crPayouts = projCrAssigns.reduce((s, ca) => s + toNum(ca.extra_pay_amount), 0);
+
+        const cEntry = clientAuditMap.get(proj.client_id) || {
+            clientId: proj.client_id,
+            clientName: proj.client_name,
+            projectsCount: 0,
+            totalRevenueBase: 0,
+            totalBasePayouts: 0,
+            totalChangePayouts: 0,
+            totalChangeRequests: 0,
+            unbilledChangeRequests: 0,
+        };
+        cEntry.projectsCount += 1;
+        cEntry.totalRevenueBase = round2(cEntry.totalRevenueBase + toNum(proj.base_revenue_locked) + crRevenue);
+        cEntry.totalBasePayouts = round2(cEntry.totalBasePayouts + basePayouts);
+        cEntry.totalChangePayouts = round2(cEntry.totalChangePayouts + crPayouts);
+        cEntry.totalChangeRequests += projCrs.length;
+        cEntry.unbilledChangeRequests += projCrs.filter(cr => !cr.is_billable).length;
+        clientAuditMap.set(proj.client_id, cEntry);
+
+        for (const assign of projAssigns) {
+            const eEntry = ensureEmployee(assign.employee_id, assign.employee_code, assign.full_name);
+            eEntry.projectsWorked.add(proj.id);
+            eEntry.basePayEarned = round2(eEntry.basePayEarned + toNum(assign.fixed_pay_amount));
+            eEntry.allocatedBaseHours = round2(eEntry.allocatedBaseHours + toNum(assign.allocated_hours));
+        }
+
+        for (const crAssign of projCrAssigns) {
+            const eEntry = ensureEmployee(crAssign.employee_id, crAssign.employee_code, crAssign.full_name);
+            eEntry.projectsWorked.add(proj.id);
+            eEntry.changeRequestPayEarned = round2(eEntry.changeRequestPayEarned + toNum(crAssign.extra_pay_amount));
+            eEntry.changeRequestsHandled += 1;
+        }
+
+        for (const log of projLogs) {
+            const eEntry = employeeAuditMap.get(log.employee_id);
+            if (!eEntry) continue;
+            const hrs = toNum(log.hours_logged);
+            if (log.work_type === 'BASELINE') {
+                eEntry.actualBaseHours = round2(eEntry.actualBaseHours + hrs);
+            } else {
+                eEntry.changeRequestHours = round2(eEntry.changeRequestHours + hrs);
+            }
+        }
+    }
+
+    const clientReport = Array.from(clientAuditMap.values())
+        .map(c => {
+            const totalCost = round2(c.totalBasePayouts + c.totalChangePayouts);
+            const netProfit = round2(c.totalRevenueBase - totalCost);
+            return {
+                ...c,
+                totalCost,
+                netProfit,
+                profitMarginPercent: c.totalRevenueBase > 0 ? round2((netProfit / c.totalRevenueBase) * 100) : 0,
+                unbilledChangeRatioPercent: c.totalChangeRequests > 0
+                    ? round2((c.unbilledChangeRequests / c.totalChangeRequests) * 100)
+                    : 0,
+            };
+        })
+        .sort((a, b) => b.netProfit - a.netProfit);
+
+    const employeeReport = Array.from(employeeAuditMap.values())
+        .map(e => {
+            const totalEarned = round2(e.basePayEarned + e.changeRequestPayEarned);
+            const totalHours = round2(e.actualBaseHours + e.changeRequestHours);
+            return {
+                employeeId: e.employeeId,
+                employeeCode: e.employeeCode,
+                fullName: e.fullName,
+                projectsCount: e.projectsWorked.size,
+                basePayEarned: e.basePayEarned,
+                changeRequestPayEarned: e.changeRequestPayEarned,
+                totalEarned,
+                allocatedBaseHours: e.allocatedBaseHours,
+                actualBaseHours: e.actualBaseHours,
+                changeRequestHours: e.changeRequestHours,
+                totalHours,
+                effectiveHourlyCost: totalHours > 0 ? round2(totalEarned / totalHours) : 0,
+                estimationAccuracyRatio: e.actualBaseHours > 0 ? round2(e.allocatedBaseHours / e.actualBaseHours) : null,
+                changeRequestsHandled: e.changeRequestsHandled,
+            };
+        })
+        .sort((a, b) => b.totalEarned - a.totalEarned);
+
+    const totalRevenueBase = round2(clientReport.reduce((s, c) => s + c.totalRevenueBase, 0));
+    const totalDeliveryCost = round2(clientReport.reduce((s, c) => s + c.totalCost, 0));
+    const netProfit = round2(totalRevenueBase - totalDeliveryCost);
+    const totalHours = round2(employeeReport.reduce((s, e) => s + e.totalHours, 0));
+
+    return {
+        auditWindow: { startDate: startDateStr, endDate: endDateStr },
+        summary: {
+            projectsCount: projRows.length,
+            clientsCount: clientReport.length,
+            employeesCount: employeeReport.length,
+            totalRevenueBase,
+            totalDeliveryCost,
+            netProfit,
+            marginPercent: totalRevenueBase > 0 ? round2((netProfit / totalRevenueBase) * 100) : 0,
+            totalHours,
+        },
+        clientReport,
+        employeeReport,
+    };
+}
+
+async function listPayoutLedger(filters = {}) {
+    const clauses = [];
+    const params = [];
+    if (filters.projectId) {
+        params.push(filters.projectId);
+        clauses.push(`pl.project_id = $${params.length}`);
+    }
+    if (filters.employeeId) {
+        params.push(filters.employeeId);
+        clauses.push(`pl.employee_id = $${params.length}`);
+    }
+    if (filters.status && PAYOUT_STATUSES.includes(filters.status)) {
+        params.push(filters.status);
+        clauses.push(`pl.status = $${params.length}`);
+    }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const { rows } = await db.query(
+        `SELECT pl.*, u.employee_code, u.name AS employee_name, p.project_code, p.title AS project_title, cr.title AS change_title
+         FROM payout_ledger pl
+         JOIN users u ON u.id = pl.employee_id
+         JOIN projects p ON p.id = pl.project_id
+         LEFT JOIN change_requests cr ON cr.id = pl.change_request_id
+         ${where}
+         ORDER BY pl.created_at DESC`,
+        params
+    );
+    return rows.map(r => ({
+        id: r.id,
+        employeeId: r.employee_id,
+        employeeCode: r.employee_code,
+        employeeName: r.employee_name,
+        projectId: r.project_id,
+        projectCode: r.project_code,
+        projectTitle: r.project_title,
+        changeRequestId: r.change_request_id,
+        changeTitle: r.change_title || null,
+        assignmentId: r.assignment_id,
+        crAssignmentId: r.cr_assignment_id,
+        payoutType: r.payout_type,
+        amountBase: toNum(r.amount_base),
+        status: r.status,
+        approvedAt: toIso(r.approved_at),
+        paidAt: toIso(r.paid_at),
+        createdAt: toIso(r.created_at),
+    }));
+}
+
+module.exports = {
+    PROJECT_STATUSES,
+    PAY_MODELS,
+    WORK_TYPES,
+    PAYOUT_STATUSES,
+    createClient,
+    listClients,
+    getClientById,
+    updateClient,
+    deleteClient,
+    getClientProjectsWithMetrics,
+    createProjectWithManualSetup,
+    listProjects,
+    getProjectById,
+    updateProject,
+    deleteProject,
+    assignProjectMember,
+    updateProjectAssignment,
+    removeProjectAssignment,
+    createChangeRequest,
+    listChangeRequests,
+    updateChangeRequest,
+    assignEmployeeToChangeRequest,
+    updateChangeRequestAssignment,
+    getProjectTeamAndPayouts,
+    getEmployeeProjectAccess,
+    getEmployeeProjects,
+    getEmployeeProjectWorkspace,
+    createTimeLog,
+    listTimeLogs,
+    deleteTimeLog,
+    generateSixMonthAuditReport,
+    listPayoutLedger,
+};

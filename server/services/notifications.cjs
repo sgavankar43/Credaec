@@ -2,8 +2,6 @@ const crypto = require('crypto');
 const db = require('../db.cjs');
 const emailService = require('./emailService.cjs');
 
-// Which user preference gates the email for a notification type. Types without
-// an entry (e.g. PROJECT_THRESHOLD) are always emailed.
 const PREFERENCE_BY_TYPE = {
     TASK_ASSIGNMENT: 'email_prefs_task_assign',
     TASK_UPDATE: 'email_prefs_task_update',
@@ -22,7 +20,7 @@ function escapeHtml(str) {
 function defaultTemplate(user, title, message) {
     return {
         subject: title,
-        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;"><div style="background:#003D7A;color:white;padding:20px;border-radius:8px 8px 0 0;"><h2 style="margin:0;">Credence Timesheet</h2></div><div style="background:#f8fafc;padding:24px;border:1px solid #e2e8f0;border-radius:0 0 8px 8px;"><p>Hello <strong>${escapeHtml(user.name)}</strong>,</p><p>${escapeHtml(message)}</p></div></div>`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;padding:20px;"><div style="background:#003D7A;color:white;padding:20px;border-radius:8px 8px 0 0;"><h2 style="margin:0;">Credence PMS</h2></div><div style="background:#f8fafc;padding:24px;border:1px solid #e2e8f0;border-radius:0 0 8px 8px;"><p>Hello <strong>${escapeHtml(user.name)}</strong>,</p><p>${escapeHtml(message)}</p></div></div>`,
     };
 }
 
@@ -34,26 +32,24 @@ function templateFor(user, { type, title, message, template }) {
 }
 
 /**
- * Persist an in-app notification and email it when the recipient allows it.
- * Email delivery is fire-and-forget; the notification row is written first so
- * the in-app badge never depends on SMTP availability.
+ * Persist an in-app notification in PostgreSQL and dispatch email if enabled.
  */
-function createNotification({ userId, title, message, type = null, template = null }) {
-    const user = db.users.findById(userId);
+async function createNotification({ userId, title, message, type = null, template = null }) {
+    const { rows } = await db.query(
+        'SELECT id, name, email, email_prefs_task_assign, email_prefs_task_update, email_prefs_approval FROM users WHERE id = $1',
+        [userId]
+    );
+    const user = rows[0];
     if (!user) return null;
 
     const id = crypto.randomBytes(8).toString('hex');
-    const notification = {
-        id,
-        user_id: userId,
-        title,
-        message,
-        type,
-        is_read: 0,
-        email_sent: 0,
-        created_at: new Date().toISOString(),
-    };
-    db.notifications.create(notification);
+    const createdAt = new Date().toISOString();
+
+    await db.query(
+        `INSERT INTO notifications (id, user_id, title, message, type, is_read, email_sent, created_at)
+         VALUES ($1, $2, $3, $4, $5, FALSE, FALSE, $6)`,
+        [id, userId, title, message, type, createdAt]
+    );
 
     const prefKey = PREFERENCE_BY_TYPE[type];
     const wantsEmail = prefKey ? !!user[prefKey] : true;
@@ -61,12 +57,23 @@ function createNotification({ userId, title, message, type = null, template = nu
         const { subject, html } = templateFor(user, { type, title, message, template });
         emailService.sendEmail(user.email, subject, html)
             .then(result => {
-                if (result.sent || result.logged) db.notifications.updateEmailSent(id);
+                if (result.sent || result.logged) {
+                    db.query('UPDATE notifications SET email_sent = TRUE WHERE id = $1', [id]).catch(() => {});
+                }
             })
             .catch(() => {});
     }
 
-    return notification;
+    return {
+        id,
+        userId,
+        title,
+        message,
+        type,
+        isRead: false,
+        emailSent: false,
+        createdAt,
+    };
 }
 
 module.exports = { createNotification };

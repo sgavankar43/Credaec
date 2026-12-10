@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pause, Square, FileText } from 'lucide-react';
+import { FileText, Pause, Play, Square } from 'lucide-react';
 import { useTimer } from '../../../hooks/useTimer';
 
 const TimerBanner: React.FC = () => {
@@ -17,54 +17,72 @@ const TimerBanner: React.FC = () => {
     if (!timer.isActive) return null;
 
     return (
-        <div className="sticky top-0 z-10 w-full bg-slate-900 border-b border-white/10 shadow-lg animate-in slide-in-from-top-2 duration-300">
-            <div className="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between">
-                <div className="flex items-center space-x-6">
-                    <div className="flex items-center space-x-2">
-                        <div className={`h-2 w-2 rounded-full ${timer.isRunning ? 'bg-red-500 animate-pulse' : 'bg-amber-500'}`} />
-                        <span className="text-xl font-mono font-bold text-white tracking-wider">{formatTime(timer.elapsedSeconds)}</span>
-                    </div>
+        <div className="w-full bg-rail text-rail-ink border border-rail-rule rounded-card px-5 py-3 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+                <span
+                    className={`px-2 py-0.5 rounded text-xs font-medium ${
+                        timer.isRunning ? 'bg-signal text-signal-ink' : 'bg-rail-hover text-rail-muted'
+                    }`}
+                >
+                    {timer.isRunning ? 'Running' : 'Paused'}
+                </span>
 
-                    <div className="h-5 w-px bg-white/20" />
+                <span className="text-lg font-mono font-semibold text-rail-ink num">
+                    {formatTime(timer.elapsedSeconds)}
+                </span>
 
-                    <div className="flex items-center text-sm">
-                        <span className="font-semibold text-white mr-2">{timer.projectName || 'Unknown Project'}</span>
-                        <span className="text-slate-400">•</span>
-                        <span className="text-slate-300 ml-2">{timer.categoryId || 'Unknown Task'}</span>
-                    </div>
+                <div className="h-4 w-px bg-rail-rule hidden sm:block" />
 
-                    <button
-                        onClick={() => navigate('/employee/timer')}
-                        className="text-slate-400 hover:text-white transition-colors"
-                    >
-                        <FileText className="h-4 w-4" />
-                    </button>
+                <div className="flex items-center gap-2 text-sm min-w-0 truncate">
+                    <span className="font-medium text-rail-ink truncate">
+                        {timer.projectCode ? `${timer.projectCode}: ` : ''}
+                        {timer.projectName || timer.projectId}
+                    </span>
+                    <span className="text-xs px-2 py-0.5 rounded bg-rail-hover text-rail-muted shrink-0">
+                        {timer.workType}
+                        {timer.changeTitle ? ` (${timer.changeTitle})` : ''}
+                    </span>
                 </div>
 
-                <div className="flex items-center space-x-2">
-                    {timer.isRunning && (
-                        <button
-                            onClick={() => timer.pause()}
-                            className="px-3 py-1.5 rounded bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 text-xs font-medium border border-amber-500/30 transition-colors flex items-center"
-                        >
-                            <Pause className="h-3 w-3 mr-1.5" /> Pause
-                        </button>
-                    )}
-                    {timer.isPaused && (
-                        <button
-                            onClick={() => timer.resume()}
-                            className="px-3 py-1.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-500 text-xs font-medium border border-emerald-500/30 transition-colors flex items-center"
-                        >
-                            <span className="h-3 w-3 mr-1.5">▶</span> Resume
-                        </button>
-                    )}
+                <button
+                    type="button"
+                    aria-label="Open timer details"
+                    onClick={() => navigate('/employee/timer')}
+                    className="p-1.5 rounded-input text-rail-muted hover:text-rail-ink hover:bg-rail-hover transition-colors"
+                >
+                    <FileText className="h-4 w-4" />
+                </button>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+                {timer.isRunning && (
                     <button
-                        onClick={() => navigate('/employee/timer')}
-                        className="px-3 py-1.5 rounded bg-red-500/10 hover:bg-red-500/20 text-red-500 text-xs font-medium border border-red-500/30 transition-colors flex items-center"
+                        type="button"
+                        onClick={() => timer.pause()}
+                        className="px-3 py-1.5 rounded-input bg-rail-hover hover:bg-rail-active text-signal text-xs font-medium border border-rail-rule transition-colors flex items-center gap-1.5"
                     >
-                        <Square className="h-3 w-3 mr-1.5 fill-current" /> Stop
+                        <Pause className="h-3.5 w-3.5" />
+                        <span>Pause</span>
                     </button>
-                </div>
+                )}
+                {timer.isPaused && (
+                    <button
+                        type="button"
+                        onClick={() => timer.resume()}
+                        className="px-3 py-1.5 rounded-input bg-rail-hover hover:bg-rail-active text-rail-ink text-xs font-medium border border-rail-rule transition-colors flex items-center gap-1.5"
+                    >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>Resume</span>
+                    </button>
+                )}
+                <button
+                    type="button"
+                    onClick={() => navigate('/employee/timer')}
+                    className="px-3 py-1.5 rounded-input bg-error text-accent-foreground text-xs font-medium hover:opacity-90 transition-opacity flex items-center gap-1.5"
+                >
+                    <Square className="h-3 w-3 fill-current" />
+                    <span>Stop</span>
+                </button>
             </div>
         </div>
     );

@@ -1,645 +1,571 @@
-import React, { useState, useEffect } from 'react';
-import {
-    Calendar, Folder, Users, DollarSign, Settings, CheckCircle2, AlertCircle, FileText, UploadCloud, ChevronRight, Flag, Trash2, Plus
-} from 'lucide-react';
-import { cn } from '../../lib/utils';
-import type { Project, ProjectPhase, User, Client } from '../../types/schema';
-import { apiClient } from '../../services/apiClient';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import type { Client, ProjectStatus } from '../../types/schema';
+import type { DirectoryUser } from '../../services/authService';
+import { authService } from '../../services/authService';
+import { pmsService } from '../../services/pmsService';
 import { useToast } from '../../hooks/useToast';
-import { useNavigate, useParams } from 'react-router-dom';
+import { formatCurrency } from '../../lib/currency';
 
-type TeamMember = NonNullable<Project['teamMembers']>[number];
+const CURRENCIES = ['USD', 'INR', 'EUR', 'GBP'];
 
-const DEFAULT_ENTRY_RULES: Project['entryRules'] = {
-    notesRequired: false,
-    minTimeUnit: 15,
-    allowFutureEntry: false,
-    allowBackdatedEntry: true
-};
+interface CoreAllocationDraft {
+    employeeId: string;
+    assignedRole: string;
+    allocatedHours: string;
+    fixedPayAmount: string;
+}
 
-const DEFAULT_ALERTS: Project['alerts'] = {
-    budgetThresholdPct: 80,
-    deadlineAlertDays: 7
-};
+export const CreateProject: React.FC = () => {
+    const { id } = useParams<{ id: string }>();
+    const [searchParams] = useSearchParams();
+    const isEdit = Boolean(id);
+    const navigate = useNavigate();
+    const { showToast } = useToast();
 
-const CURRENCY_SYMBOLS: Record<string, string> = {
-    USD: '$',
-    INR: '',
-    EUR: '€',
-    GBP: '£',
-};
-
-// Tabs Configuration
-const tabs = [
-    { id: 'basic', label: 'Basic Info', icon: Folder },
-    { id: 'timeline', label: 'Timeline', icon: Calendar },
-    { id: 'financials', label: 'Financials', icon: DollarSign },
-    { id: 'team', label: 'Team', icon: Users },
-    { id: 'rules', label: 'Rules & Alerts', icon: Settings },
-    { id: 'documents', label: 'Documents', icon: FileText },
-];
-
-const CreateProjectPage: React.FC = () => {
-    const { id: editId } = useParams<{ id: string }>();
-    const isEditMode = !!editId;
-    const [activeTab, setActiveTab] = useState('basic');
-    const [availableEmployees, setAvailableEmployees] = useState<User[]>([]);
     const [clients, setClients] = useState<Client[]>([]);
+    const [employees, setEmployees] = useState<DirectoryUser[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+
+    const [clientId, setClientId] = useState(searchParams.get('clientId') || '');
+    const [projectCode, setProjectCode] = useState('');
+    const [title, setTitle] = useState('');
+    const [status, setStatus] = useState<ProjectStatus>('ACTIVE');
+    const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
+    const [endDate, setEndDate] = useState('');
+    const [currencyCode, setCurrencyCode] = useState('INR');
+    const [estimatedHours, setEstimatedHours] = useState('200');
+    const [hourlyClientRate, setHourlyClientRate] = useState('0');
+    const [manualProjectCost, setManualProjectCost] = useState('');
+    const [manualExchangeRate, setManualExchangeRate] = useState('1');
+    const [description, setDescription] = useState('');
+
+    const [allocations, setAllocations] = useState<CoreAllocationDraft[]>([]);
 
     useEffect(() => {
-        apiClient.get<User[]>('/users').then(allUsers => {
-            setAvailableEmployees(allUsers.filter(u => u.role === 'EMPLOYEE'));
-        }).catch(() => {});
-        apiClient.get<Client[]>('/clients').then(setClients).catch(() => {});
+        let active = true;
+        const load = async () => {
+            try {
+                const [clientList, dir] = await Promise.all([
+                    pmsService.listClients(),
+                    authService.getDirectory(),
+                ]);
+                if (!active) return;
+                setClients(Array.isArray(clientList) ? clientList : []);
+                setEmployees(Array.isArray(dir) ? dir.filter(u => u.role === 'EMPLOYEE') : []);
 
-        if (isEditMode && editId) {
-            apiClient.get<Project>(`/projects/${editId}`).then(existing => {
-                if (existing) {
-                    setFormData({
-                        name: existing.name || '',
-                        code: existing.code || '',
-                        type: existing.type || 'HOURLY',
-                        status: existing.status || 'PLANNED',
-                        priority: existing.priority || 'MEDIUM',
-                        phase: existing.phase,
-                        startDate: existing.startDate || '',
-                        endDate: existing.endDate || '',
-                        deliveryDate: existing.deliveryDate || '',
-                        billingMode: existing.billingMode || 'HOURLY_RATE',
-                        rateLogic: existing.rateLogic || 'GLOBAL_PROJECT_RATE',
-                        currency: existing.currency || 'USD',
-                        budgetAmount: existing.budgetAmount || 0,
-                        estimatedHours: existing.estimatedHours || 0,
-                        globalRate: existing.globalRate || 0,
-                        monthlyHourCap: existing.monthlyHourCap || 0,
-                        description: existing.description || '',
-                        clientId: existing.clientId || '',
-                        entryRules: existing.entryRules || { ...DEFAULT_ENTRY_RULES },
-                        teamMembers: existing.teamMembers || [],
-                        alerts: existing.alerts || { ...DEFAULT_ALERTS }
-                    });
+                const preselectedClientId = searchParams.get('clientId');
+                if (!isEdit && preselectedClientId) {
+                    const matched = clientList.find(c => c.id === preselectedClientId);
+                    if (matched) {
+                        setClientId(matched.id);
+                        setCurrencyCode(matched.defaultCurrency || 'INR');
+                        setManualExchangeRate(matched.defaultCurrency === 'USD' ? '84' : matched.defaultCurrency === 'EUR' ? '90' : matched.defaultCurrency === 'GBP' ? '105' : '1');
+                    }
+                } else if (!isEdit && clientList.length > 0 && !preselectedClientId) {
+                    setClientId(clientList[0].id);
+                    setCurrencyCode(clientList[0].defaultCurrency || 'INR');
+                    setManualExchangeRate(clientList[0].defaultCurrency === 'USD' ? '84' : clientList[0].defaultCurrency === 'EUR' ? '90' : clientList[0].defaultCurrency === 'GBP' ? '105' : '1');
                 }
-            }).catch(() => {});
-        }
-    }, []);
 
-    // Comprehensive Form State
-    const [formData, setFormData] = useState<Partial<Project>>({
-        name: '',
-        code: '',
-        type: 'HOURLY',
-        status: 'PLANNED',
-        priority: 'MEDIUM',
-
-        startDate: '',
-        endDate: '',
-        deliveryDate: '',
-
-        billingMode: 'HOURLY_RATE',
-        rateLogic: 'GLOBAL_PROJECT_RATE',
-        currency: 'USD',
-        budgetAmount: 0,
-        estimatedHours: 0,
-        entryRules: {
-            notesRequired: false,
-            minTimeUnit: 15,
-            allowFutureEntry: false,
-            allowBackdatedEntry: true
-        },
-        teamMembers: [],
-        alerts: {
-            budgetThresholdPct: 80,
-            deadlineAlertDays: 7
-        }
-    });
-
-    const navigate = useNavigate();
-    const { success, error } = useToast();
-
-    const handleNext = () => {
-        const index = tabs.findIndex(t => t.id === activeTab);
-        if (index < tabs.length - 1) setActiveTab(tabs[index + 1].id);
-    };
-
-    const handleBack = () => {
-        const index = tabs.findIndex(t => t.id === activeTab);
-        if (index > 0) setActiveTab(tabs[index - 1].id);
-    };
-
-    const handleAddTeamMember = () => {
-        setFormData(prev => ({
-            ...prev,
-            teamMembers: [
-                ...(prev.teamMembers || []),
-                {
-                    userId: '',
-                    role: 'ENGINEER',
-                    accessLevel: { canLogTime: true, canEditEntries: true, canApproveTime: false },
-                    billableRate: 0,
-                    costRate: 0
+                if (id) {
+                    const proj = await pmsService.getProject(id);
+                    if (!active) return;
+                    setClientId(proj.clientId);
+                    setProjectCode(proj.projectCode);
+                    setTitle(proj.title);
+                    setStatus(proj.status);
+                    setStartDate(proj.startDate || '');
+                    setEndDate(proj.endDate || '');
+                    setCurrencyCode(proj.currencyCode);
+                    setEstimatedHours(String(proj.estimatedHours));
+                    setHourlyClientRate(String(proj.hourlyClientRate));
+                    setManualProjectCost(String(proj.manualProjectCost));
+                    setManualExchangeRate(String(proj.manualExchangeRate));
+                    setDescription(proj.description || '');
                 }
-            ]
-        }));
-    };
-
-    const updateTeamMember = <K extends keyof TeamMember>(index: number, field: K, value: TeamMember[K]) => {
-        const updatedMembers = [...(formData.teamMembers || [])];
-        updatedMembers[index] = { ...updatedMembers[index], [field]: value };
-        const updates: Partial<Project> = { teamMembers: updatedMembers };
-        if (updatedMembers[index].role === 'PROJECT_MANAGER') {
-            updates.projectManagerId = updatedMembers[index].userId || undefined;
-        }
-        setFormData({ ...formData, ...updates });
-    };
-
-    const removeTeamMember = (index: number) => {
-        const updatedMembers = [...(formData.teamMembers || [])];
-        updatedMembers.splice(index, 1);
-        setFormData({ ...formData, teamMembers: updatedMembers });
-    };
-
-    const handleSaveProject = async () => {
-        try {
-            if (!formData.name || !formData.clientId) {
-                error('Please fill in Project Name and Client.');
-                return;
+            } catch (err) {
+                if (active) showToast(err instanceof Error ? err.message : 'Failed to load setup form', 'error');
+            } finally {
+                if (active) setLoading(false);
             }
+        };
+        load();
+        return () => {
+            active = false;
+        };
+    }, [id, isEdit, searchParams, showToast]);
 
-            const projectData = {
-                ...formData,
-                status: formData.status || 'PLANNED',
-                billingMode: formData.billingMode || 'HOURLY_RATE',
-                currency: formData.currency || 'USD',
-                entryRules: formData.entryRules || {
-                    notesRequired: false,
-                    minTimeUnit: 15,
-                    allowFutureEntry: false,
-                    allowBackdatedEntry: true
-                },
-                alerts: formData.alerts || {
-                    budgetThresholdPct: 80,
-                    deadlineAlertDays: 7
-                },
-                teamMembers: formData.teamMembers?.filter(m => m.userId) || []
-            } as Project;
+    const handleClientChange = (nextClientId: string) => {
+        setClientId(nextClientId);
+        const found = clients.find(c => c.id === nextClientId);
+        if (found && !isEdit) {
+            const cur = found.defaultCurrency || 'INR';
+            setCurrencyCode(cur);
+            setManualExchangeRate(cur === 'USD' ? '84' : cur === 'EUR' ? '90' : cur === 'GBP' ? '105' : '1');
+        }
+    };
 
-            if (isEditMode && editId) {
-                const updated = await apiClient.put<Project>(`/projects/${editId}`, projectData);
-                if (updated) {
-                    success(`Project "${updated.name}" updated successfully.`);
-                    navigate('/admin/projects');
-                } else {
-                    error('Project not found.');
-                }
+    const handleCurrencyChange = (cur: string) => {
+        setCurrencyCode(cur);
+        if (cur === 'INR') {
+            setManualExchangeRate('1');
+        } else if (manualExchangeRate === '1') {
+            setManualExchangeRate(cur === 'USD' ? '84' : cur === 'EUR' ? '90' : '105');
+        }
+    };
+
+    const lockedRevenuePreview = useMemo(() => {
+        const cost = Number(manualProjectCost) || 0;
+        const fx = Number(manualExchangeRate) || 0;
+        return Math.round(cost * fx * 100) / 100;
+    }, [manualProjectCost, manualExchangeRate]);
+
+    const committedPayPreview = useMemo(
+        () => allocations.reduce((sum, a) => sum + (Number(a.fixedPayAmount) || 0), 0),
+        [allocations],
+    );
+
+    const addAllocationRow = () => {
+        const assignedIds = new Set(allocations.map(a => a.employeeId));
+        const nextEmp = employees.find(e => !assignedIds.has(e.id));
+        if (!nextEmp) {
+            showToast('All employees are already added to the draft allocation list', 'info');
+            return;
+        }
+        setAllocations(prev => [
+            ...prev,
+            {
+                employeeId: nextEmp.id,
+                assignedRole: 'BIM_ENGINEER',
+                allocatedHours: '120',
+                fixedPayAmount: '45000',
+            },
+        ]);
+    };
+
+    const updateAllocation = (idx: number, patch: Partial<CoreAllocationDraft>) => {
+        setAllocations(prev => prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
+    };
+
+    const removeAllocation = (idx: number) => {
+        setAllocations(prev => prev.filter((_, i) => i !== idx));
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!clientId || !projectCode.trim() || !title.trim()) {
+            showToast('Client, project code, and title are required', 'error');
+            return;
+        }
+        if ((Number(manualProjectCost) || 0) <= 0 || (Number(manualExchangeRate) || 0) <= 0) {
+            showToast('Manual project cost and FX exchange rate must be greater than zero', 'error');
+            return;
+        }
+
+        const empIds = allocations.map(a => a.employeeId);
+        if (new Set(empIds).size !== empIds.length) {
+            showToast('Each employee can only have one core allocation per project', 'error');
+            return;
+        }
+
+        setSaving(true);
+        try {
+            if (isEdit && id) {
+                await pmsService.updateProject(id, {
+                    clientId,
+                    projectCode: projectCode.trim(),
+                    title: title.trim(),
+                    status,
+                    startDate,
+                    endDate,
+                    currencyCode,
+                    estimatedHours: Number(estimatedHours) || 0,
+                    hourlyClientRate: Number(hourlyClientRate) || 0,
+                    manualProjectCost: Number(manualProjectCost),
+                    manualExchangeRate: Number(manualExchangeRate),
+                    description: description.trim(),
+                });
+                showToast('Project contract and locked FX revenue updated', 'success');
+                navigate(`/admin/projects/${id}`);
             } else {
-                const created = await apiClient.post<Project>('/projects', projectData);
-
-                success(`Project "${created.name}" created successfully. Email notifications sent to assigned team members.`);
-                navigate('/admin/projects');
+                const created = await pmsService.createProject({
+                    clientId,
+                    projectCode: projectCode.trim(),
+                    title: title.trim(),
+                    status,
+                    startDate,
+                    endDate,
+                    currencyCode,
+                    estimatedHours: Number(estimatedHours) || 0,
+                    hourlyClientRate: Number(hourlyClientRate) || 0,
+                    manualProjectCost: Number(manualProjectCost),
+                    manualExchangeRate: Number(manualExchangeRate),
+                    description: description.trim(),
+                    assignments: allocations.map(a => ({
+                        employeeId: a.employeeId,
+                        assignedRole: a.assignedRole.trim() || 'TEAM_MEMBER',
+                        allocatedHours: Number(a.allocatedHours) || 0,
+                        fixedPayAmount: Number(a.fixedPayAmount) || 0,
+                    })),
+                });
+                showToast('Project setup saved and core team notified', 'success');
+                navigate(`/admin/projects/${created.id}`);
             }
         } catch (err) {
-            console.error(err);
-            error(isEditMode ? 'Failed to update project.' : 'Failed to create project.');
+            showToast(err instanceof Error ? err.message : 'Failed to save project', 'error');
+        } finally {
+            setSaving(false);
         }
     };
 
+    if (loading) {
+        return (
+            <div className="erp-page">
+                <div className="erp-panel p-10 text-center text-sm text-muted-ink">Loading project setup…</div>
+            </div>
+        );
+    }
+
     return (
-        <div className="max-w-5xl mx-auto pb-12 animate-in fade-in duration-500">
-            {/* Header */}
-            <div className="mb-8">
-                <h1 className="text-3xl font-bold text-slate-900">{isEditMode ? 'Edit Project' : 'Create New Project'}</h1>
-                <p className="text-slate-500 mt-1">{isEditMode ? 'Update project details, budget, team, and rules.' : 'Configure project details, budget, team, and rules.'}</p>
-            </div>
-
-            {/* Stepper / Tabs */}
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-6">
-                <div className="flex overflow-x-auto scrollbar-hide">
-                    {tabs.map((tab, idx) => {
-                        const Icon = tab.icon;
-                        const isActive = activeTab === tab.id;
-                        const isPast = tabs.findIndex(t => t.id === activeTab) > idx;
-
-                        return (
-                            <button
-                                key={tab.id}
-                                onClick={() => setActiveTab(tab.id)}
-                                className={cn(
-                                    "flex-1 flex items-center justify-center py-4 px-6 min-w-[140px] border-b-2 transition-all text-sm font-medium",
-                                    isActive ? "border-blue-600 text-blue-600 bg-blue-50/50" :
-                                        isPast ? "border-emerald-500 text-emerald-600" : "border-transparent text-slate-500 hover:bg-slate-50"
-                                )}
-                            >
-                                <Icon className={cn("h-4 w-4 mr-2", isActive ? "text-blue-600" : isPast ? "text-emerald-500" : "text-slate-400")} />
-                                {tab.label}
-                                {isPast && <CheckCircle2 className="h-4 w-4 ml-2 text-emerald-500" />}
-                            </button>
-                        )
-                    })}
-                </div>
-            </div>
-
-            {/* Form Content */}
-            <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-8 min-h-[400px]">
-
-                {/* 1. Basic Info */}
-                {activeTab === 'basic' && (
-                    <div className="space-y-6 max-w-3xl">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div className="col-span-2">
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Project Name *</label>
-                                <input type="text" className="w-full rounded-lg border-slate-200 focus:ring-blue-500" placeholder="e.g. Skyline Tower Design"
-                                    value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })}
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Project Code</label>
-                                <input type="text" className="w-full rounded-lg border-slate-200 focus:ring-blue-500" placeholder="e.g. PRJ-2024-001"
-                                    value={formData.code} onChange={e => setFormData({ ...formData, code: e.target.value })}
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Client *</label>
-                                <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.clientId} onChange={e => setFormData({ ...formData, clientId: e.target.value })}
-                                >
-                                    <option value="">Select a client...</option>
-                                    {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Project Type</label>
-                                <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.type} onChange={e => setFormData({ ...formData, type: e.target.value as Project['type'] })}
-                                >
-                                    <option value="HOURLY">Hourly Rate</option>
-                                    <option value="FIXED">Fixed Fee</option>
-                                    <option value="RETAINER">Retainer</option>
-                                    <option value="INTERNAL">Internal</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Priority</label>
-                                <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.priority} onChange={e => setFormData({ ...formData, priority: e.target.value as Project['priority'] })}
-                                >
-                                    <option value="LOW">Low</option>
-                                    <option value="MEDIUM">Medium</option>
-                                    <option value="HIGH">High</option>
-                                    <option value="CRITICAL">Critical</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Phase</label>
-                                <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.phase || ''} onChange={e => setFormData({ ...formData, phase: (e.target.value || undefined) as ProjectPhase | undefined })}
-                                >
-                                    <option value="">Not set</option>
-                                    <option value="SCHEMATIC_DESIGN">Schematic Design</option>
-                                    <option value="DESIGN_DEVELOPMENT">Design Development</option>
-                                    <option value="CONSTRUCTION_DOCS">Construction Docs</option>
-                                    <option value="BIDDING">Bidding</option>
-                                    <option value="CONSTRUCTION_ADMIN">Construction Admin</option>
-                                    <option value="POST_CONSTRUCTION">Post Construction</option>
-                                </select>
-                            </div>
-
-                            <div className="col-span-2">
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Description / Scope Notes</label>
-                                <textarea rows={4} className="w-full rounded-lg border-slate-200 focus:ring-blue-500" placeholder="Detailed scope of work..."
-                                    value={formData.description} onChange={e => setFormData({ ...formData, description: e.target.value })}
-                                />
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {/* 2. Timeline */}
-                {activeTab === 'timeline' && (
-                    <div className="space-y-6 max-w-2xl">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Start Date *</label>
-                                <input type="date" className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.startDate} onChange={e => setFormData({ ...formData, startDate: e.target.value })}
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Target Delivery Date</label>
-                                <input type="date" className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.deliveryDate} onChange={e => setFormData({ ...formData, deliveryDate: e.target.value })}
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">End Date (Contract)</label>
-                                <input type="date" className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.endDate} onChange={e => setFormData({ ...formData, endDate: e.target.value })}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="mt-8 p-4 bg-amber-50 rounded-lg border border-amber-200 flex items-start">
-                            <AlertCircle className="h-5 w-5 text-amber-600 mt-0.5 mr-3" />
-                            <div>
-                                <strong className="block text-sm font-medium text-amber-900">Timeline Impact</strong>
-                                <p className="text-sm text-amber-800 mt-1">Setting a Target Delivery Date will enable countdown alerts on the dashboard 7 days prior.</p>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-
-                {/* 3. Financials */}
-                {activeTab === 'financials' && (
-                    <div className="space-y-8 max-w-3xl">
-
-                        {/* Billing Setup */}
-                        <div className="bg-slate-50 p-6 rounded-xl border border-slate-200">
-                            <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center">
-                                <Settings className="h-5 w-5 mr-2 text-slate-500" /> Billing Settings
-                            </h3>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Billing Mode</label>
-                                    <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                        value={formData.billingMode} onChange={e => setFormData({ ...formData, billingMode: e.target.value as Project['billingMode'] })}
-                                    >
-                                        <option value="HOURLY_RATE">Hourly Rate</option>
-                                        <option value="FIXED_FEE">Fixed Fee</option>
-                                        <option value="RETAINER">Retainer Monthly</option>
-                                    </select>
-                                </div>
-
-                                {formData.billingMode === 'HOURLY_RATE' && (
-                                    <div>
-                                        <label className="block text-sm font-medium text-slate-700 mb-1">Rate Logic</label>
-                                        <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                            value={formData.rateLogic} onChange={e => setFormData({ ...formData, rateLogic: e.target.value as Project['rateLogic'] })}
-                                        >
-                                            <option value="GLOBAL_PROJECT_RATE">Global Project Rate</option>
-                                            <option value="CATEGORY_BASED_RATE">Category-based Rates</option>
-                                            <option value="EMPLOYEE_BASED_RATE">Employee-based Rates</option>
-                                        </select>
-                                    </div>
-                                )}
-                            </div>
-
-                            {formData.rateLogic === 'GLOBAL_PROJECT_RATE' && formData.billingMode === 'HOURLY_RATE' && (
-                                <div className="mt-4">
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Global Rate (per hour)</label>
-                                    <div className="relative max-w-xs">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold">$</span>
-                                        <input type="number" className="w-full pl-8 rounded-lg border-slate-200 focus:ring-blue-500" placeholder="0.00"
-                                            value={formData.globalRate} onChange={e => setFormData({ ...formData, globalRate: Number(e.target.value) })}
-                                        />
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-
-                        {/* Budget & Estimation */}
-                        <div>
-                            <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center">
-                                <DollarSign className="h-5 w-5 mr-2 text-slate-500" /> Budget & Estimation
-                            </h3>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Total Budget Amount</label>
-                                    <div className="relative">
-                                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 font-bold">$</span>
-                                        <input type="number" className="w-full pl-8 rounded-lg border-slate-200 focus:ring-blue-500" placeholder="0.00"
-                                            value={formData.budgetAmount} onChange={e => setFormData({ ...formData, budgetAmount: Number(e.target.value) })}
-                                        />
-                                    </div>
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Currency</label>
-                                    <select className="w-full rounded-lg border-slate-200 focus:ring-blue-500"
-                                        value={formData.currency} onChange={e => setFormData({ ...formData, currency: e.target.value as Project['currency'] })}
-                                    >
-                                        <option value="USD">USD ($)</option>
-                                        <option value="INR">INR (₹)</option>
-                                        <option value="EUR">EUR (€)</option>
-                                        <option value="GBP">GBP (£)</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Estimated Hours</label>
-                                    <input type="number" className="w-full rounded-lg border-slate-200 focus:ring-blue-500" placeholder="e.g 500"
-                                        value={formData.estimatedHours} onChange={e => setFormData({ ...formData, estimatedHours: Number(e.target.value) })}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Monthly Hour Cap (Optional)</label>
-                                    <input type="number" className="w-full rounded-lg border-slate-200 focus:ring-blue-500" placeholder="e.g 160"
-                                        value={formData.monthlyHourCap} onChange={e => setFormData({ ...formData, monthlyHourCap: Number(e.target.value) })}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-                )}
-
-                {/* 4. Team Assignment */}
-                {activeTab === 'team' && (
-                    <div className="space-y-6">
-                        <div className="flex items-center justify-between mb-4">
-                            <h3 className="text-lg font-semibold text-slate-900">Project Team</h3>
-                            <button
-                                onClick={handleAddTeamMember}
-                                className="flex items-center text-sm font-medium text-blue-600 hover:text-blue-700"
-                            >
-                                <Plus className="h-4 w-4 mr-1" /> Add Team Member
-                            </button>
-                        </div>
-
-                        <div className="border border-slate-200 rounded-xl overflow-hidden">
-                            <table className="min-w-full divide-y divide-slate-200">
-                                <thead className="bg-slate-50">
-                                    <tr>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Employee</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Role</th>
-                                        <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Hourly Rate ({CURRENCY_SYMBOLS[formData.currency || 'USD'] || '$'})</th>
-                                        <th className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="bg-white divide-y divide-slate-200">
-                                    {formData.teamMembers?.map((member, idx) => (
-                                        <tr key={idx}>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-slate-900">
-                                                <select
-                                                    className="w-full rounded border-slate-200 text-sm"
-                                                    value={member.userId}
-                                                    onChange={(e) => updateTeamMember(idx, 'userId', e.target.value)}
-                                                >
-                                                    <option value="">Select Employee...</option>
-                                                    {availableEmployees.map(emp => (
-                                                        <option key={emp.id} value={emp.id}>{emp.name}</option>
-                                                    ))}
-                                                </select>
-                                            </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
-                                                <select
-                                                    className="rounded border-slate-200 text-sm py-1"
-                                                    value={member.role}
-                                                    onChange={(e) => updateTeamMember(idx, 'role', e.target.value as TeamMember['role'])}
-                                                >
-                                                    <option value="PROJECT_MANAGER">Project Manager</option>
-                                                    <option value="ENGINEER">Engineer</option>
-                                                    <option value="DRAFTER">Drafter</option>
-                                                    <option value="REVIEWER">Reviewer</option>
-                                                </select>
-                                            </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500">
-                                                <div className="relative w-28">
-                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-bold">{CURRENCY_SYMBOLS[formData.currency || 'USD'] || '$'}</span>
-                                                    <input
-                                                        type="number"
-                                                        className="w-full pl-7 rounded border-slate-200 text-sm py-1"
-                                                        placeholder="0"
-                                                        value={member.billableRate || ''}
-                                                        onChange={(e) => updateTeamMember(idx, 'billableRate', Number(e.target.value))}
-                                                    />
-                                                </div>
-                                            </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-right text-sm">
-                                                <button
-                                                    onClick={() => removeTeamMember(idx)}
-                                                    className="text-red-500 hover:text-red-700"
-                                                >
-                                                    <Trash2 className="h-4 w-4" />
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                    {(!formData.teamMembers || formData.teamMembers.length === 0) && (
-                                        <tr>
-                                            <td colSpan={4} className="px-6 py-8 text-center text-slate-500 text-sm">
-                                                No team members added yet. Click "+ Add Team Member" to assign users.
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                )}
-
-                {/* 5. Rules & Alerts */}
-                {activeTab === 'rules' && (
-                    <div className="space-y-8 max-w-3xl">
-
-                        {/* Task Rules */}
-                        <div>
-                            <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center">
-                                <CheckCircle2 className="h-5 w-5 mr-2 text-slate-500" /> Time Entry Rules
-                            </h3>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
-                                    <input type="checkbox" checked={formData.entryRules?.notesRequired}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), notesRequired: e.target.checked } })}
-                                        className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
-                                    />
-                                    <span className="text-sm font-medium text-slate-700">Require Notes on Entry</span>
-                                </label>
-                                <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
-                                    <input type="checkbox" checked={formData.entryRules?.allowBackdatedEntry}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), allowBackdatedEntry: e.target.checked } })}
-                                        className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
-                                    />
-                                    <span className="text-sm font-medium text-slate-700">Allow Backdated Entries</span>
-                                </label>
-                                <label className="flex items-center p-4 border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer">
-                                    <input type="checkbox" checked={formData.entryRules?.allowFutureEntry}
-                                        onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), allowFutureEntry: e.target.checked } })}
-                                        className="h-5 w-5 text-blue-600 rounded focus:ring-blue-500 mr-3"
-                                    />
-                                    <span className="text-sm font-medium text-slate-700">Allow Future Entries</span>
-                                </label>
-                            </div>
-
-                            <div className="mt-4">
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Minimum Time Unit (Minutes)</label>
-                                <select className="w-full max-w-xs rounded-lg border-slate-200 focus:ring-blue-500"
-                                    value={formData.entryRules?.minTimeUnit} onChange={e => setFormData({ ...formData, entryRules: { ...(formData.entryRules || DEFAULT_ENTRY_RULES), minTimeUnit: Number(e.target.value) as Project['entryRules']['minTimeUnit'] } })}
-                                >
-                                    <option value="5">5 Minutes</option>
-                                    <option value="10">10 Minutes</option>
-                                    <option value="15">15 Minutes</option>
-                                </select>
-                            </div>
-                        </div>
-
-                        {/* Alerts */}
-                        <div>
-                            <h3 className="text-lg font-semibold text-slate-900 mb-4 flex items-center">
-                                <AlertCircle className="h-5 w-5 mr-2 text-slate-500" /> Notifications & Alerts
-                            </h3>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Budget Alert Threshold (%)</label>
-                                    <input type="number" className="w-full rounded-lg border-slate-200 focus:ring-blue-500" placeholder="e.g 80"
-                                        value={formData.alerts?.budgetThresholdPct} onChange={e => setFormData({ ...formData, alerts: { ...(formData.alerts || DEFAULT_ALERTS), budgetThresholdPct: Number(e.target.value) } })}
-                                    />
-                                    <p className="text-xs text-slate-500 mt-1">Notify admins when budget usage crosses 80%</p>
-                                </div>
-                                <div className="opacity-50">
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Upcoming Deadline Alert (Days)</label>
-                                    <input type="number" disabled className="w-full rounded-lg border-slate-200 focus:ring-blue-500" value="7" />
-                                </div>
-                            </div>
-                        </div>
-
-                    </div>
-                )}
-
-                {/* 6. Documents */}
-                {activeTab === 'documents' && (
-                    <div className="text-center py-12 border-2 border-dashed border-slate-200 rounded-xl hover:border-blue-300 hover:bg-blue-50 transition-colors cursor-pointer group">
-                        <div className="h-16 w-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4 group-hover:scale-110 transition-transform">
-                            <UploadCloud className="h-8 w-8" />
-                        </div>
-                        <h3 className="text-lg font-medium text-slate-900">Upload Project Documents</h3>
-                        <p className="text-slate-500 mt-1 mb-6">Drag and drop files here, or click to browse</p>
-                        <button className="px-6 py-2 bg-white border border-slate-300 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50">
-                            Browse Files
-                        </button>
-                        <p className="text-xs text-slate-400 mt-4">Supported: PDF, DWG, DOCX, ZIP</p>
-                    </div>
-                )}
-
-                {/* Footer Controls */}
-                <div className="mt-8 pt-6 border-t border-slate-200 flex items-center justify-between">
-                    <button
-                        onClick={handleBack}
-                        disabled={activeTab === 'basic'}
-                        className="px-6 py-2 border border-slate-200 rounded-lg text-slate-600 font-medium hover:bg-slate-50 disabled:opacity-50"
+        <div className="erp-page">
+            <div className="erp-page-header">
+                <div className="space-y-1">
+                    <Link
+                        to={isEdit && id ? `/admin/projects/${id}` : '/admin/projects'}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-ink hover:text-accent"
                     >
-                        Back
-                    </button>
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        {isEdit ? 'Back to Project Workspace' : 'Back to Projects'}
+                    </Link>
+                    <h1 className="erp-page-title">
+                        {isEdit ? `Edit Project Setup: ${projectCode}` : 'Manual Project Setup & FX Lock'}
+                    </h1>
+                    <p className="erp-page-subtitle">
+                        Link to a client, lock manual contract value and FX rate into INR, and set core fixed team pay.
+                    </p>
+                </div>
+            </div>
 
-                    {activeTab !== 'documents' ? (
-                        <button onClick={handleNext} className="px-6 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 flex items-center shadow-sm shadow-blue-200">
-                            Next Step <ChevronRight className="h-4 w-4 ml-2" />
-                        </button>
-                    ) : (
-                        <button
-                            onClick={handleSaveProject}
-                            className="px-8 py-2 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 flex items-center shadow-sm shadow-emerald-200"
-                        >
-                            {isEditMode ? 'Save Changes' : 'Create Project'} <Flag className="h-4 w-4 ml-2" />
-                        </button>
-                    )}
+            <form onSubmit={handleSubmit} className="space-y-6">
+                <div className="erp-panel p-6 space-y-5">
+                    <div className="border-b border-rule pb-3">
+                        <h2 className="text-sm font-semibold text-ink">1. Client & Project Identity</h2>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">
+                                Client Organization <span className="text-error">*</span>
+                            </label>
+                            <select
+                                required
+                                value={clientId}
+                                onChange={e => handleClientChange(e.target.value)}
+                                className="erp-select"
+                            >
+                                <option value="">Select client…</option>
+                                {clients.map(c => (
+                                    <option key={c.id} value={c.id}>
+                                        {c.clientName} ({c.defaultCurrency})
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">
+                                Project Code <span className="text-error">*</span>
+                            </label>
+                            <input
+                                type="text"
+                                required
+                                value={projectCode}
+                                onChange={e => setProjectCode(e.target.value.toUpperCase())}
+                                placeholder="e.g. MEP-2026-04"
+                                className="erp-input font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">Status</label>
+                            <select
+                                value={status}
+                                onChange={e => setStatus(e.target.value as ProjectStatus)}
+                                className="erp-select"
+                            >
+                                <option value="ACTIVE">ACTIVE</option>
+                                <option value="ON_HOLD">ON_HOLD</option>
+                                <option value="COMPLETED">COMPLETED</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="md:col-span-2">
+                            <label className="block text-xs font-medium text-ink-2 mb-1">
+                                Project Title <span className="text-error">*</span>
+                            </label>
+                            <input
+                                type="text"
+                                required
+                                value={title}
+                                onChange={e => setTitle(e.target.value)}
+                                placeholder="e.g. HVAC & Electrical BIM Coordination"
+                                className="erp-input"
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-xs font-medium text-ink-2 mb-1">Start Date</label>
+                                <input
+                                    type="date"
+                                    value={startDate}
+                                    onChange={e => setStartDate(e.target.value)}
+                                    className="erp-input"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-medium text-ink-2 mb-1">Target End</label>
+                                <input
+                                    type="date"
+                                    value={endDate}
+                                    onChange={e => setEndDate(e.target.value)}
+                                    className="erp-input"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-medium text-ink-2 mb-1">Scope Description</label>
+                        <textarea
+                            rows={2}
+                            value={description}
+                            onChange={e => setDescription(e.target.value)}
+                            placeholder="Key deliverables, LOD level, milestone boundaries..."
+                            className="erp-input"
+                        />
+                    </div>
                 </div>
 
-            </div>
+                <div className="erp-panel p-6 space-y-5">
+                    <div className="border-b border-rule pb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-sm font-semibold text-ink">2. Manual Contract Value & FX Locking</h2>
+                            <p className="text-xs text-muted-ink">
+                                Locks base revenue in INR at setup time so historical audits remain immune to FX volatility.
+                            </p>
+                        </div>
+                        <div className="text-right">
+                            <div className="text-xs font-medium text-muted-ink">Locked Base Revenue</div>
+                            <div className="text-lg font-bold font-mono text-accent">
+                                {formatCurrency(lockedRevenuePreview, 'INR', 2)}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">Contract Currency</label>
+                            <select
+                                value={currencyCode}
+                                onChange={e => handleCurrencyChange(e.target.value)}
+                                className="erp-select"
+                            >
+                                {CURRENCIES.map(cur => (
+                                    <option key={cur} value={cur}>
+                                        {cur}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">
+                                Manual Cost ({currencyCode}) <span className="text-error">*</span>
+                            </label>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="1"
+                                required
+                                value={manualProjectCost}
+                                onChange={e => setManualProjectCost(e.target.value)}
+                                placeholder="e.g. 18500"
+                                className="erp-input font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">
+                                Exchange Rate (1 {currencyCode} = ? INR) <span className="text-error">*</span>
+                            </label>
+                            <input
+                                type="number"
+                                step="0.0001"
+                                min="0.0001"
+                                required
+                                value={manualExchangeRate}
+                                onChange={e => setManualExchangeRate(e.target.value)}
+                                className="erp-input font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">Estimated Hours</label>
+                            <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                value={estimatedHours}
+                                onChange={e => setEstimatedHours(e.target.value)}
+                                className="erp-input font-mono"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-medium text-ink-2 mb-1">
+                                Hourly Client Rate ({currencyCode})
+                            </label>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={hourlyClientRate}
+                                onChange={e => setHourlyClientRate(e.target.value)}
+                                className="erp-input font-mono"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                {!isEdit ? (
+                    <div className="erp-panel p-6 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
+                            <div>
+                                <h2 className="text-sm font-semibold text-ink">
+                                    3. Core Team Allocation & Fixed Project Pay (Base INR)
+                                </h2>
+                                <p className="text-xs text-muted-ink">
+                                    Negotiated fixed payouts for the baseline scope. Additional contributors can also be
+                                    added on the Project Workspace page.
+                                </p>
+                            </div>
+                            <button type="button" onClick={addAllocationRow} className="erp-btn erp-btn-secondary">
+                                <Plus className="w-4 h-4" />
+                                Add Team Member
+                            </button>
+                        </div>
+
+                        {allocations.length === 0 ? (
+                            <div className="p-6 text-center bg-paper-2/50 rounded border border-dashed border-rule text-xs text-muted-ink">
+                                No core team members added yet. Click “Add Team Member” to assign fixed project pay now,
+                                or allocate them later from Project Detail.
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {allocations.map((row, idx) => (
+                                    <div
+                                        key={`${row.employeeId}-${idx}`}
+                                        className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end p-3 bg-paper-2/50 rounded border border-rule"
+                                    >
+                                        <div className="md:col-span-4">
+                                            <label className="block text-[11px] font-medium text-muted-ink mb-1">
+                                                Employee
+                                            </label>
+                                            <select
+                                                value={row.employeeId}
+                                                onChange={e => updateAllocation(idx, { employeeId: e.target.value })}
+                                                className="erp-select"
+                                            >
+                                                {employees.map(emp => (
+                                                    <option key={emp.id} value={emp.id}>
+                                                        {emp.employeeCode ? `[${emp.employeeCode}] ` : ''}
+                                                        {emp.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="md:col-span-3">
+                                            <label className="block text-[11px] font-medium text-muted-ink mb-1">
+                                                Project Role
+                                            </label>
+                                            <input
+                                                type="text"
+                                                value={row.assignedRole}
+                                                onChange={e => updateAllocation(idx, { assignedRole: e.target.value })}
+                                                placeholder="BIM_LEAD / DRAFTER"
+                                                className="erp-input"
+                                            />
+                                        </div>
+                                        <div className="md:col-span-2">
+                                            <label className="block text-[11px] font-medium text-muted-ink mb-1">
+                                                Allocated Hours
+                                            </label>
+                                            <input
+                                                type="number"
+                                                step="0.5"
+                                                min="0"
+                                                value={row.allocatedHours}
+                                                onChange={e => updateAllocation(idx, { allocatedHours: e.target.value })}
+                                                className="erp-input font-mono"
+                                            />
+                                        </div>
+                                        <div className="md:col-span-2">
+                                            <label className="block text-[11px] font-medium text-muted-ink mb-1">
+                                                Fixed Pay (INR)
+                                            </label>
+                                            <input
+                                                type="number"
+                                                step="1"
+                                                min="0"
+                                                value={row.fixedPayAmount}
+                                                onChange={e => updateAllocation(idx, { fixedPayAmount: e.target.value })}
+                                                className="erp-input font-mono"
+                                            />
+                                        </div>
+                                        <div className="md:col-span-1 flex justify-end">
+                                            <button
+                                                type="button"
+                                                onClick={() => removeAllocation(idx)}
+                                                className="p-2 rounded text-muted-ink hover:text-error hover:bg-paper"
+                                                title="Remove row"
+                                            >
+                                                <Trash2 className="w-4 h-4" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+
+                                <div className="flex flex-wrap items-center justify-between pt-2 text-xs text-ink-2">
+                                    <span>Committed Core Payouts: {formatCurrency(committedPayPreview, 'INR', 0)}</span>
+                                    <span className="font-semibold">
+                                        Projected Baseline Net Margin:{' '}
+                                        {formatCurrency(lockedRevenuePreview - committedPayPreview, 'INR', 0)}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <div className="erp-panel p-4 text-xs text-muted-ink">
+                        Manage core team fixed payouts, approvals, and last-minute change orders directly on the{' '}
+                        <Link to={`/admin/projects/${id}`} className="text-accent font-medium hover:underline">
+                            Project Workspace
+                        </Link>{' '}
+                        to keep the Payout Ledger synchronized.
+                    </div>
+                )}
+
+                <div className="flex items-center justify-end gap-3">
+                    <Link
+                        to={isEdit && id ? `/admin/projects/${id}` : '/admin/projects'}
+                        className="erp-btn erp-btn-secondary"
+                    >
+                        Cancel
+                    </Link>
+                    <button type="submit" disabled={saving} className="erp-btn erp-btn-primary">
+                        {saving ? 'Saving...' : isEdit ? 'Save Project Contract' : 'Create Project & Lock FX'}
+                    </button>
+                </div>
+            </form>
         </div>
     );
 };
-
-export default CreateProjectPage;

@@ -9,25 +9,25 @@ const TimerHeader: React.FC = () => {
     return (
         <div className="flex items-center justify-between mb-8">
             <div>
-                <h1 className="text-2xl font-bold text-slate-900">Timer</h1>
-                <p className="text-slate-500 text-sm mt-1">Track your working time live</p>
+                <h1 className="text-2xl font-bold text-ink">Timer</h1>
+                <p className="text-muted-ink text-sm mt-1">Track your working time live</p>
             </div>
             <div className="flex items-center space-x-3">
                 <button
                     onClick={() => navigate('/employee/timesheet', { state: { openAddEntry: true } })}
-                    className="flex items-center px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
+                    className="flex items-center px-4 py-2 bg-paper border border-rule rounded-lg text-sm font-medium text-ink-2 hover:bg-paper-2 transition-colors "
                 >
-                    <Calendar className="h-4 w-4 mr-2 text-slate-500" />
+                    <Calendar className="h-4 w-4 mr-2 text-muted-ink" />
                     Manual Entry
                 </button>
                 <button
                     onClick={() => navigate('/employee/timesheet')}
-                    className="flex items-center px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors shadow-sm"
+                    className="flex items-center px-4 py-2 bg-paper border border-rule rounded-lg text-sm font-medium text-ink-2 hover:bg-paper-2 transition-colors "
                 >
-                    <FileText className="h-4 w-4 mr-2 text-slate-500" />
+                    <FileText className="h-4 w-4 mr-2 text-muted-ink" />
                     View Timesheet
                 </button>
-                <button className="p-2 text-slate-400 hover:text-slate-600 transition-colors">
+                <button className="p-2 text-muted-ink hover:text-ink-2 transition-colors">
                     <HelpCircle className="h-5 w-5" />
                 </button>
             </div>

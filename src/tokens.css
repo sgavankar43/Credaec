@@ -1,0 +1,64 @@
+:root {
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.15rem; --text-xl: 1.35rem; --text-2xl: 1.6rem; --text-3xl: 1.9rem;
+  --text-display-s: 1.35rem; --text-display: 1.6rem; --text-section: 1.15rem; --text-title: 1rem; --text-lead: 0.9375rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1440px; --gutter: 32px; --gap-columns: 24px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
+  --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+
+  /* Architectural Daylight Paper & Tinted Stone Neutrals (Hue 248-252) */
+  --color-paper: oklch(99.2% 0.003 248);
+  --color-paper-2: oklch(96.8% 0.006 248);
+  --color-paper-3: oklch(93.8% 0.009 248);
+  --color-ink: oklch(20% 0.022 252);
+  --color-ink-2: oklch(34% 0.02 252);
+  --color-muted: oklch(48.5% 0.018 250);
+  --color-rule: oklch(89% 0.008 248);
+  --color-rule-2: oklch(62% 0.015 250);
+
+  /* Credence Architectural Navy Navigation Rail */
+  --color-rail: oklch(25% 0.075 253);
+  --color-rail-2: oklch(20% 0.065 253);
+  --color-rail-hover: oklch(31% 0.07 253);
+  --color-rail-active: oklch(35% 0.085 252);
+  --color-rail-ink: oklch(96% 0.006 248);
+  --color-rail-muted: oklch(76% 0.025 248);
+  --color-rail-rule: oklch(35% 0.055 253);
+
+  /* Credence Brand Signals: #0066B3 Blue & #F7941D Amber */
+  --color-accent: oklch(48% 0.145 247);
+  --color-accent-hover: oklch(40% 0.135 249);
+  --color-accent-soft: oklch(94% 0.03 247);
+  --color-accent-ink: oklch(98.5% 0.004 248);
+  --color-signal: oklch(73% 0.165 62);
+  --color-signal-soft: oklch(94% 0.045 72);
+  --color-signal-ink: oklch(24% 0.035 55);
+  --color-focus: oklch(48% 0.18 247);
+
+  /* Semantic Status Tokens */
+  --color-error: oklch(50% 0.185 25);
+  --color-error-soft: oklch(95% 0.035 25);
+  --color-success: oklch(47% 0.13 155);
+  --color-success-soft: oklch(94% 0.035 155);
+  --color-warning: oklch(58% 0.15 62);
+  --color-warning-soft: oklch(95% 0.04 72);
+
+  /* Overlay Backdrop & Elevation */
+  --color-backdrop: oklch(18% 0.03 252 / 0.45);
+  --shadow-card: none;
+  --shadow-popover: 0 8px 24px -4px oklch(20% 0.03 252 / 0.12), 0 0 0 1px var(--color-rule);
+
+  /* Typography */
+  --font-display: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "IBM Plex Mono", ui-monospace, monospace;
+  --display-weight: 600;
+  --tracking-display: -0.02em;
+
+  /* Architectural Geometry */
+  --radius-card: 6px;
+  --radius-input: 4px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+}

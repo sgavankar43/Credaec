@@ -48,37 +48,39 @@ if (shouldSend) {
     }
 }
 
-let recipients = db.users.findAll().filter(user => user.status === 'ACTIVE' && !!user.email);
-if (only.length) {
-    recipients = recipients.filter(user => only.includes(user.email.toLowerCase()));
-}
-if (roleFilter) {
-    if (!['ADMIN', 'EMPLOYEE'].includes(roleFilter)) {
-        console.error('--role must be ADMIN or EMPLOYEE');
-        process.exit(1);
-    }
-    recipients = recipients.filter(user => user.role === roleFilter);
-}
-
-if (recipients.length === 0) {
-    console.error('No matching active users found.');
-    process.exit(1);
-}
-
-console.log(`\nCredence Timesheet — account setup emails`);
-console.log(`  Mode:      ${shouldSend ? 'SEND' : 'DRY RUN (add --send to deliver)'}`);
-console.log(`  App URL:   ${appUrl}`);
-console.log(`  From:      ${process.env.SMTP_FROM || process.env.SMTP_USER}`);
-console.log(`  Link life: ${days} day(s)`);
-console.log(`  Recipients: ${recipients.length}`);
-if (/^https?:\/\/(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(appUrl)) {
-    console.log('  NOTE: APP_URL is a LAN address — only devices on the office network can open these links.');
-}
-console.log('');
-
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 (async () => {
+    await db.init();
+    const { rows: activeUsers } = await db.query("SELECT * FROM users WHERE status = 'ACTIVE' AND email IS NOT NULL AND email <> ''");
+    let recipients = activeUsers;
+    if (only.length) {
+        recipients = recipients.filter(user => only.includes(user.email.toLowerCase()));
+    }
+    if (roleFilter) {
+        if (!['ADMIN', 'EMPLOYEE'].includes(roleFilter)) {
+            console.error('--role must be ADMIN or EMPLOYEE');
+            process.exit(1);
+        }
+        recipients = recipients.filter(user => user.role === roleFilter);
+    }
+
+    if (recipients.length === 0) {
+        console.error('No matching active users found.');
+        process.exit(1);
+    }
+
+    console.log(`\nCredence PMS — account setup emails`);
+    console.log(`  Mode:      ${shouldSend ? 'SEND' : 'DRY RUN (add --send to deliver)'}`);
+    console.log(`  App URL:   ${appUrl}`);
+    console.log(`  From:      ${process.env.SMTP_FROM || process.env.SMTP_USER}`);
+    console.log(`  Link life: ${days} day(s)`);
+    console.log(`  Recipients: ${recipients.length}`);
+    if (/^https?:\/\/(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(appUrl)) {
+        console.log('  NOTE: APP_URL is a LAN address — only devices on the office network can open these links.');
+    }
+    console.log('');
+
     const delivered = [];
     const failed = [];
     const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
@@ -89,13 +91,13 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
             continue;
         }
 
-        // Any previously unused link for this user stops working once a new one is issued.
-        (db.data.passwordResetTokens || []).forEach(token => {
-            if (token.user_id === user.id && !token.used) token.used = 1;
-        });
+        await db.query('UPDATE password_reset_tokens SET used = TRUE WHERE user_id = $1 AND used = FALSE', [user.id]);
 
         const token = crypto.randomBytes(32).toString('hex');
-        db.passwordResetTokens.create({ token, user_id: user.id, expires_at: expiresAt, used: 0 });
+        await db.query(
+            'INSERT INTO password_reset_tokens (token, user_id, expires_at, used) VALUES ($1, $2, $3, FALSE)',
+            [token, user.id, expiresAt]
+        );
 
         const setupLink = `${appUrl}/reset-password?token=${token}`;
         const template = emailService.accountSetupTemplate(user, setupLink, appUrl, days);
@@ -138,6 +140,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
         console.log('\n  Dry run only — no email was sent and no tokens were created.');
     }
 
+    await db.close().catch(() => {});
     process.exit(shouldSend && failed.length ? 1 : 0);
 })().catch(error => {
     console.error('Onboarding mailer failed:', error.message);

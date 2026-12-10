@@ -1,40 +1,7 @@
 import { apiClient } from './apiClient';
+import type { ActiveTimer, TimeLog, WorkType } from '../types/schema';
 
-export interface ActiveTimer {
-    id: string;
-    userId: string;
-    userName: string;
-    projectId: string;
-    categoryId: string;
-    firstStartedAt?: string | null;
-    startTime: string | null;
-    accumulatedMs?: number;
-    accumulatedSeconds: number;
-    status: 'RUNNING' | 'PAUSED';
-    date: string;
-    elapsedMs?: number;
-    elapsedSeconds: number;
-    durationMinutes: number;
-    serverTime?: string;
-    finalizedEntry?: TimeEntry | null;
-}
-
-export interface TimeEntry {
-    id: string;
-    userId: string;
-    projectId: string;
-    categoryId: string;
-    date: string;
-    startTime?: string;
-    endTime?: string;
-    durationMs?: number;
-    durationSeconds?: number;
-    durationMinutes: number;
-    description: string;
-    status: string;
-    isBillable: boolean;
-    discarded?: boolean;
-}
+export type { ActiveTimer, TimeLog };
 
 export const timerService = {
     async getActiveTimer(userId: string): Promise<ActiveTimer | null> {
@@ -45,24 +12,29 @@ export const timerService = {
         return apiClient.get<ActiveTimer[]>('/timers/active');
     },
 
-    async startTimer(userId: string, userName: string, projectId: string, categoryId: string): Promise<ActiveTimer> {
+    async startTimer(params: {
+        projectId: string;
+        workType?: WorkType;
+        changeRequestId?: string | null;
+        notes?: string;
+    }): Promise<ActiveTimer> {
         return apiClient.post<ActiveTimer>('/timers/start', {
-            userId,
-            userName,
-            projectId,
-            categoryId,
+            projectId: params.projectId,
+            workType: params.workType || 'BASELINE',
+            changeRequestId: params.changeRequestId || null,
+            notes: params.notes || '',
         });
     },
 
-    async pauseTimer(userId: string): Promise<ActiveTimer> {
-        return apiClient.post<ActiveTimer>('/timers/pause', { userId });
+    async pauseTimer(userId?: string): Promise<ActiveTimer> {
+        return apiClient.post<ActiveTimer>('/timers/pause', userId ? { userId } : {});
     },
 
-    async resumeTimer(userId: string): Promise<ActiveTimer> {
-        return apiClient.post<ActiveTimer>('/timers/resume', { userId });
+    async resumeTimer(userId?: string): Promise<ActiveTimer> {
+        return apiClient.post<ActiveTimer>('/timers/resume', userId ? { userId } : {});
     },
 
-    async stopTimer(userId: string, notes?: string): Promise<TimeEntry> {
-        return apiClient.post<TimeEntry>('/timers/stop', { userId, notes });
+    async stopTimer(userId?: string, notes?: string): Promise<TimeLog> {
+        return apiClient.post<TimeLog>('/timers/stop', { userId, notes });
     },
 };

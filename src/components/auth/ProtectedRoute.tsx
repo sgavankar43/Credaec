@@ -13,10 +13,10 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requiredRole 
 
     if (loading) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-slate-50">
+            <div className="min-h-screen flex items-center justify-center bg-paper-2">
                 <div className="text-center">
-                    <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-                    <p className="mt-4 text-slate-600">Loading...</p>
+                    <div className="inline-block animate-spin rounded-full h-10 w-10 border-b-2 border-accent" />
+                    <p className="mt-4 text-sm text-muted-ink">Loading…</p>
                 </div>
             </div>
         );

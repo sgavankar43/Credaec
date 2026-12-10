@@ -1,53 +1,66 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Play, Bell } from 'lucide-react';
+import { Bell, Play } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import { useAuth } from '../../../hooks/useAuth';
-import { apiClient } from '../../../services/apiClient';
-import { notificationService, type Notification } from '../../../services/authService';
-import type { Project } from '../../../types/schema';
+import { notificationService } from '../../../services/authService';
+import { pmsService } from '../../../services/pmsService';
+import { formatCurrency } from '../../../lib/currency';
+import type { EmployeeProjectSummary, Notification } from '../../../types/schema';
 
 export const MyProjectsCard: React.FC = () => {
     const { user } = useAuth();
-    const [projects, setProjects] = useState<Project[]>([]);
+    const [projects, setProjects] = useState<EmployeeProjectSummary[]>([]);
 
     useEffect(() => {
-        apiClient.get<Project[]>('/projects')
-            .then(all => {
-                if (!user) return [];
-                return all.filter(p =>
-                    p.teamMembers?.some(m => m.userId === user.id)
-                ).slice(0, 5);
-            })
-            .then(setProjects)
+        if (!user) return;
+        pmsService
+            .listEmployeeProjects()
+            .then(all => setProjects(Array.isArray(all) ? all.slice(0, 5) : []))
             .catch(() => setProjects([]));
     }, [user]);
 
     return (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-6">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="font-semibold text-slate-900">My Projects</h3>
-                <Link to="/employee/projects" className="text-xs text-blue-600 hover:underline">View All</Link>
+        <div className="erp-panel overflow-hidden">
+            <div className="px-5 py-4 border-b border-rule flex items-center justify-between">
+                <h2 className="text-base font-semibold text-ink">My Projects</h2>
+                <Link
+                    to="/employee/projects"
+                    className="text-xs font-medium text-accent hover:text-accent-hover transition-colors"
+                >
+                    View all
+                </Link>
             </div>
-            <div className="divide-y divide-slate-50">
-                {projects.length > 0 ? projects.map(p => (
-                    <div key={p.id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors group">
-                        <div className="flex-1 min-w-0 mr-3">
-                            <p className="text-sm font-medium text-slate-900 truncate">{p.name}</p>
-                            <p className="text-xs text-slate-500 truncate">{p.clientName}</p>
-                        </div>
-                        <Link
-                            to="/employee/timer"
-                            state={{ projectId: p.id }}
-                            className="h-8 w-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center hover:bg-blue-600 hover:text-white transition-all shadow-sm"
+            <div className="divide-y divide-rule">
+                {projects.length > 0 ? (
+                    projects.map(p => (
+                        <div
+                            key={p.id}
+                            className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-paper-2 transition-colors"
                         >
-                            <Play className="h-3.5 w-3.5 ml-0.5" />
-                        </Link>
-                    </div>
-                )) : (
-                    <div className="p-4 text-xs text-slate-500">
-                        No assigned projects yet.
-                    </div>
+                            <Link to={`/employee/projects/${p.id}`} className="flex-1 min-w-0 group">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[11px] font-mono text-accent">{p.projectCode}</span>
+                                    <span className="text-[11px] text-muted-ink">{p.involvement}</span>
+                                </div>
+                                <p className="text-sm font-medium text-ink truncate group-hover:text-accent transition-colors">
+                                    {p.title}
+                                </p>
+                                <p className="text-xs text-muted-ink truncate">
+                                    {p.clientName} | {formatCurrency(p.totalCompensation, 'INR', 0)}
+                                </p>
+                            </Link>
+                            <Link
+                                to={`/employee/projects/${p.id}`}
+                                aria-label={`Open ${p.title} workspace`}
+                                className="h-8 w-8 rounded-input bg-accent-soft text-accent flex items-center justify-center hover:bg-accent hover:text-accent-foreground transition-colors shrink-0"
+                            >
+                                <Play className="h-3.5 w-3.5" />
+                            </Link>
+                        </div>
+                    ))
+                ) : (
+                    <div className="p-5 text-xs text-muted-ink">No assigned projects yet.</div>
                 )}
             </div>
         </div>
@@ -59,31 +72,29 @@ export const NotificationsCard: React.FC = () => {
     const [notifications, setNotifications] = useState<Notification[]>([]);
 
     useEffect(() => {
-        if (user) {
-            notificationService.getAll()
-                .then(data => setNotifications(data.slice(0, 5)))
-                .catch(() => {});
-        }
+        if (!user) return;
+        notificationService
+            .getAll()
+            .then(data => setNotifications(Array.isArray(data) ? data.slice(0, 5) : []))
+            .catch(() => {});
     }, [user]);
 
     return (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="font-semibold text-slate-900 flex items-center">
-                    <Bell className="h-4 w-4 mr-2 text-slate-400" /> Notifications
-                </h3>
+        <div className="erp-panel overflow-hidden">
+            <div className="px-5 py-4 border-b border-rule flex items-center gap-2">
+                <Bell className="h-4 w-4 text-muted-ink" />
+                <h2 className="text-base font-semibold text-ink">Assignment Notifications</h2>
             </div>
-            <div className="p-4 space-y-4">
-                {notifications.length > 0 ? notifications.map(n => (
-                    <div key={n.id} className="flex space-x-3">
-                        <div className={cn("h-2 w-2 mt-1.5 rounded-full flex-shrink-0", n.isRead ? "bg-slate-300" : "bg-blue-500")} />
-                        <div>
-                            <p className="text-xs text-slate-900 font-medium">{n.title}</p>
-                            <p className="text-[10px] text-slate-500 mt-0.5">{n.message}</p>
+            <div className="divide-y divide-rule">
+                {notifications.length > 0 ? (
+                    notifications.map(n => (
+                        <div key={n.id} className={cn('px-5 py-3.5', !n.isRead ? 'bg-accent-soft/35' : '')}>
+                            <p className="text-xs text-ink font-medium">{n.title}</p>
+                            <p className="text-xs text-muted-ink mt-0.5">{n.message}</p>
                         </div>
-                    </div>
-                )) : (
-                    <div className="text-xs text-slate-500">No notifications.</div>
+                    ))
+                ) : (
+                    <div className="p-5 text-xs text-muted-ink">No notifications.</div>
                 )}
             </div>
         </div>

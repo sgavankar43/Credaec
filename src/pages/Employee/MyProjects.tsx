@@ -1,112 +1,106 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ProjectsHeader from '../../components/employee/projects/ProjectsHeader';
-import FilterBar from '../../components/employee/projects/FilterBar';
-import type { ProjectStatusFilter } from '../../components/employee/projects/FilterBar';
+import FilterBar, { type ProjectStatusFilter } from '../../components/employee/projects/FilterBar';
 import ProjectsGrid from '../../components/employee/projects/ProjectsGrid';
 import EmptyState from '../../components/employee/projects/EmptyState';
-import type { Project } from '../../types/schema';
-import { apiClient } from '../../services/apiClient';
-
+import type { EmployeeProjectSummary } from '../../types/schema';
+import { pmsService } from '../../services/pmsService';
 import { useAuth } from '../../hooks/useAuth';
+import { formatCurrency } from '../../lib/currency';
 
 const MyProjectsPage: React.FC = () => {
     const navigate = useNavigate();
-    const { user } = useAuth(); // Get logged-in user
+    const { user } = useAuth();
     const [searchQuery, setSearchQuery] = useState('');
-    const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>('ACTIVE');
+    const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>('ALL');
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+    const [projects, setProjects] = useState<EmployeeProjectSummary[]>([]);
 
-    // Fetch Projects from Backend
-    const [mockProjects, setMockProjects] = useState<Project[]>([]);
-
-    React.useEffect(() => {
-        // Fetch all projects and filter where logged-in user is in the team
-        apiClient.get<Project[]>('/projects').then(allProjects => {
-            if (user) {
-                const assignedProjects = allProjects.filter(p =>
-                    p.teamMembers && p.teamMembers.some(member => member.userId === user.id)
-                );
-                setMockProjects(assignedProjects);
-            }
-        }).catch(() => {});
+    useEffect(() => {
+        if (!user) return;
+        pmsService
+            .listEmployeeProjects()
+            .then(data => setProjects(Array.isArray(data) ? data : []))
+            .catch(() => setProjects([]));
     }, [user]);
 
-    // Filter Logic
-    const filteredProjects = mockProjects.filter(project => {
-        const matchesSearch = project.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            project.clientName.toLowerCase().includes(searchQuery.toLowerCase());
-        const matchesStatus = project.status === statusFilter;
+    const filteredProjects = projects.filter(project => {
+        const q = searchQuery.toLowerCase();
+        const matchesSearch =
+            project.title.toLowerCase().includes(q) ||
+            project.projectCode.toLowerCase().includes(q) ||
+            project.clientName.toLowerCase().includes(q);
+        const matchesStatus = statusFilter === 'ALL' || project.status === statusFilter;
         return matchesSearch && matchesStatus;
     });
 
-    // Handlers
     const handleStartTimer = (projectId?: string) => {
-        // Navigate to Timer page with project pre-selected (via state)
         navigate('/employee/timer', { state: { projectId } });
     };
 
     const handleViewDetails = (projectId: string) => {
-        console.log("View Project Details", projectId);
-        // navigate(`/employee/projects/${projectId}`);
+        navigate(`/employee/projects/${projectId}`);
     };
 
-    // Error Boundary (Inline)
-    class ErrorBoundary extends React.Component<{ name: string; children: React.ReactNode }, { hasError: boolean; error: Error | null }> {
-        constructor(props: { name: string; children: React.ReactNode }) {
-            super(props);
-            this.state = { hasError: false, error: null };
-        }
-        static getDerivedStateFromError(error: Error) {
-            return { hasError: true, error };
-        }
-        componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-            console.error(`Error in ${this.props.name}:`, error, errorInfo);
-        }
-        render() {
-            if (this.state.hasError) {
-                return (
-                    <div className="p-4 mb-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-                        <strong>Error in {this.props.name}:</strong>
-                        <pre className="mt-2 text-xs overflow-auto">{this.state.error?.message}</pre>
-                    </div>
-                );
-            }
-            return this.props.children;
-        }
-    }
-
     return (
-        <div className="max-w-[1600px] mx-auto pb-12">
+        <div className="erp-page">
+            <ProjectsHeader onSearch={setSearchQuery} onStartTimer={() => handleStartTimer()} />
 
-            <ErrorBoundary name="Header">
-                <ProjectsHeader
-                    onSearch={setSearchQuery}
-                    onStartTimer={() => handleStartTimer()}
+            <FilterBar
+                currentFilter={statusFilter}
+                onFilterChange={setStatusFilter}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+            />
+
+            {filteredProjects.length === 0 ? (
+                <EmptyState />
+            ) : viewMode === 'list' ? (
+                <div className="erp-panel overflow-x-auto">
+                    <table className="erp-table">
+                        <thead>
+                            <tr>
+                                <th>Code &amp; Project</th>
+                                <th>Client</th>
+                                <th>Involvement</th>
+                                <th className="text-right">Base Hrs</th>
+                                <th className="text-right">CR Hrs</th>
+                                <th className="text-right">My Compensation</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {filteredProjects.map(p => (
+                                <tr
+                                    key={p.id}
+                                    onClick={() => handleViewDetails(p.id)}
+                                    className="cursor-pointer hover:bg-paper-2/60 transition-colors"
+                                >
+                                    <td>
+                                        <div className="text-xs font-mono text-accent">{p.projectCode}</div>
+                                        <div className="font-semibold text-ink">{p.title}</div>
+                                    </td>
+                                    <td className="text-ink-2">{p.clientName}</td>
+                                    <td>
+                                        <span className="erp-chip erp-chip-neutral">{p.involvement}</span>
+                                    </td>
+                                    <td className="text-right font-mono">{p.baseHoursLogged.toFixed(1)}h</td>
+                                    <td className="text-right font-mono">{p.crHoursLogged.toFixed(1)}h</td>
+                                    <td className="text-right font-mono font-semibold text-success">
+                                        {formatCurrency(p.totalCompensation, 'INR', 0)}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            ) : (
+                <ProjectsGrid
+                    projects={filteredProjects}
+                    onStartTimer={handleStartTimer}
+                    onViewDetails={handleViewDetails}
                 />
-            </ErrorBoundary>
-
-            <ErrorBoundary name="FilterBar">
-                <FilterBar
-                    currentFilter={statusFilter}
-                    onFilterChange={setStatusFilter}
-                    viewMode={viewMode}
-                    onViewModeChange={setViewMode}
-                />
-            </ErrorBoundary>
-
-            <ErrorBoundary name="ProjectsGrid">
-                {filteredProjects.length > 0 ? (
-                    <ProjectsGrid
-                        projects={filteredProjects}
-                        onStartTimer={handleStartTimer}
-                        onViewDetails={handleViewDetails}
-                    />
-                ) : (
-                    <EmptyState onRefresh={() => { setSearchQuery(''); setStatusFilter('ACTIVE'); }} />
-                )}
-            </ErrorBoundary>
-
+            )}
         </div>
     );
 };

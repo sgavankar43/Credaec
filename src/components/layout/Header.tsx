@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Bell, ChevronDown, Info, LogOut, Settings, Key } from 'lucide-react';
+import { Bell, ChevronDown, Info, LogOut, Settings, Key, Menu } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import ProfileSettingsModal from './ProfileSettingsModal';
@@ -8,7 +8,11 @@ import { useLanguage } from '../../hooks/useLanguage';
 import GlobalSearch from './GlobalSearch';
 import { notificationService, type Notification } from '../../services/authService';
 
-const Header: React.FC = () => {
+interface HeaderProps {
+    onMenuOpen?: () => void;
+}
+
+const Header: React.FC<HeaderProps> = ({ onMenuOpen }) => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
     const { t } = useLanguage();
@@ -33,7 +37,7 @@ const Header: React.FC = () => {
             const intervalId = setInterval(fetchNotifications, 30000);
             return () => clearInterval(intervalId);
         }
-    }, [fetchNotifications]);
+    }, [fetchNotifications, user]);
 
     const unreadCount = notifications.filter(n => !n.isRead).length;
 
@@ -113,30 +117,44 @@ const Header: React.FC = () => {
 
     return (
         <>
-            <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 sticky top-0 z-50 sticky-header-shadow">
-                <GlobalSearch />
+            <header className="h-14 bg-paper border-b border-rule flex items-center justify-between px-4 lg:px-6 sticky top-0 z-30 shrink-0 gap-4">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {onMenuOpen && (
+                        <button
+                            type="button"
+                            onClick={onMenuOpen}
+                            aria-label="Open navigation"
+                            className="lg:hidden p-2 rounded-input text-ink-2 hover:bg-paper-2 transition-colors"
+                        >
+                            <Menu className="h-5 w-5" />
+                        </button>
+                    )}
+                    <GlobalSearch />
+                </div>
 
-                <div className="flex items-center space-x-4">
+                <div className="flex items-center gap-2 shrink-0">
                     <div ref={notifRef} className="relative">
                         <button
+                            type="button"
                             onClick={() => setShowNotifications(!showNotifications)}
-                            className="relative p-2 rounded-full text-gray-400 hover:text-gray-500 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                            aria-label="View notifications"
+                            className="relative p-2 rounded-input text-muted-ink hover:text-ink hover:bg-paper-2 transition-colors"
                         >
-                            <span className="sr-only">View notifications</span>
-                            <Bell className="h-5 w-5" />
+                            <Bell className="h-4 w-4" />
                             {unreadCount > 0 && (
-                                <span className="absolute top-1.5 right-1.5 block h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />
+                                <span className="absolute top-1.5 right-1.5 block h-2 w-2 rounded-full bg-signal ring-2 ring-paper" />
                             )}
                         </button>
 
                         {showNotifications && (
-                            <div className="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg ring-1 ring-black ring-opacity-5 py-1 z-50">
-                                <div className="px-4 py-3 border-b border-gray-100 flex justify-between items-center">
-                                    <h3 className="text-sm font-semibold text-gray-900">Notifications</h3>
+                            <div className="erp-popover absolute right-0 mt-2 w-80 py-1 z-50">
+                                <div className="px-4 py-2.5 border-b border-rule flex justify-between items-center">
+                                    <h3 className="text-sm font-semibold text-ink">Notifications</h3>
                                     {unreadCount > 0 && (
                                         <button
+                                            type="button"
                                             onClick={handleMarkAllRead}
-                                            className="text-xs text-blue-600 hover:text-blue-500"
+                                            className="text-xs font-medium text-accent hover:text-accent-hover transition-colors"
                                         >
                                             Mark all read
                                         </button>
@@ -144,24 +162,24 @@ const Header: React.FC = () => {
                                 </div>
                                 <div className="max-h-96 overflow-y-auto">
                                     {loadingNotifications ? (
-                                        <div className="px-4 py-8 text-center text-sm text-gray-500">
-                                            Loading...
+                                        <div className="px-4 py-8 text-center text-sm text-muted-ink">
+                                            Loading…
                                         </div>
                                     ) : notifications.length === 0 ? (
-                                        <div className="px-4 py-8 text-center text-sm text-gray-500">
-                                            No notifications yet
+                                        <div className="px-4 py-8 text-center text-sm text-muted-ink">
+                                            No notifications yet.
                                         </div>
                                     ) : (
                                         notifications.map((notif) => (
                                             <div
                                                 key={notif.id}
-                                                className={`px-4 py-3 hover:bg-gray-50 border-b border-gray-50 last:border-0 ${!notif.isRead ? 'bg-blue-50/30' : ''}`}
+                                                className={`px-4 py-3 hover:bg-paper-2 border-b border-rule last:border-0 transition-colors ${!notif.isRead ? 'bg-accent-soft/50' : ''}`}
                                             >
-                                                <div className="flex justify-between items-start">
-                                                    <p className="text-sm font-medium text-gray-900">{notif.title}</p>
-                                                    <span className="text-xs text-gray-400">{formatTime(notif.createdAt)}</span>
+                                                <div className="flex justify-between items-start gap-2">
+                                                    <p className="text-sm font-medium text-ink">{notif.title}</p>
+                                                    <span className="text-xs text-muted-ink shrink-0 num">{formatTime(notif.createdAt)}</span>
                                                 </div>
-                                                <p className="text-xs text-gray-600 mt-1">{notif.message}</p>
+                                                <p className="text-xs text-ink-2 mt-1">{notif.message}</p>
                                             </div>
                                         ))
                                     )}
@@ -172,51 +190,60 @@ const Header: React.FC = () => {
 
                     <div ref={profileRef} className="relative">
                         <button
+                            type="button"
                             onClick={() => setShowProfileMenu(!showProfileMenu)}
-                            className="flex items-center space-x-3 focus:outline-none hover:bg-gray-50 p-1.5 rounded-lg transition-colors"
+                            className="flex items-center gap-2.5 hover:bg-paper-2 px-2 py-1 rounded-input transition-colors"
                         >
-                            <div className="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold text-sm">
+                            <div className="h-7 w-7 rounded-input bg-accent-soft text-accent flex items-center justify-center font-semibold text-xs shrink-0">
                                 {user?.avatarInitials || 'GU'}
                             </div>
-                            <div className="hidden md:flex flex-col text-left">
-                                <span className="text-sm font-medium text-gray-700">{user?.name || 'Guest User'}</span>
-                                <span className="text-xs text-gray-500">{user?.designation || user?.role || 'Visitor'}</span>
+                            <div className="hidden md:flex flex-col text-left leading-tight">
+                                <span className="text-sm font-medium text-ink">{user?.name || 'Guest User'}</span>
+                                <span className="text-xs text-muted-ink">{user?.designation || user?.role || 'Visitor'}</span>
                             </div>
-                            <ChevronDown className="h-4 w-4 text-gray-400" />
+                            <ChevronDown className="h-4 w-4 text-muted-ink" />
                         </button>
 
                         {showProfileMenu && (
-                            <div className="absolute right-0 mt-2 w-56 bg-white rounded-lg shadow-lg ring-1 ring-black ring-opacity-5 py-1 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                                <div className="px-4 py-3 border-b border-gray-100">
-                                    <p className="text-sm text-gray-900 font-medium">Signed in as</p>
-                                    <p className="text-sm text-gray-500 truncate">{user?.email}</p>
+                            <div className="erp-popover absolute right-0 mt-2 w-56 py-1 z-50">
+                                <div className="px-4 py-2.5 border-b border-rule">
+                                    <p className="text-xs text-muted-ink">Signed in as</p>
+                                    <p className="text-sm text-ink font-medium truncate">{user?.email}</p>
                                 </div>
                                 <div className="py-1">
                                     <button
+                                        type="button"
                                         onClick={openProfile}
-                                        className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
+                                        className="w-full text-left px-4 py-2 text-sm text-ink-2 hover:bg-paper-2 hover:text-ink flex items-center gap-2.5 transition-colors"
                                     >
-                                        <span className="mr-3 text-gray-400"><Info className="h-4 w-4" /></span> {t('My Profile', 'My Profile')}
+                                        <Info className="h-4 w-4 text-muted-ink" />
+                                        <span>{t('My Profile', 'My Profile')}</span>
                                     </button>
                                     <button
+                                        type="button"
                                         onClick={openChangePassword}
-                                        className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
+                                        className="w-full text-left px-4 py-2 text-sm text-ink-2 hover:bg-paper-2 hover:text-ink flex items-center gap-2.5 transition-colors"
                                     >
-                                        <span className="mr-3 text-gray-400"><Key className="h-4 w-4" /></span> Change Password
+                                        <Key className="h-4 w-4 text-muted-ink" />
+                                        <span>Change Password</span>
                                     </button>
                                     <button
+                                        type="button"
                                         onClick={openSettings}
-                                        className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center"
+                                        className="w-full text-left px-4 py-2 text-sm text-ink-2 hover:bg-paper-2 hover:text-ink flex items-center gap-2.5 transition-colors"
                                     >
-                                        <span className="mr-3 text-gray-400"><Settings className="h-4 w-4" /></span> {t('Preferences', 'Preferences')}
+                                        <Settings className="h-4 w-4 text-muted-ink" />
+                                        <span>{t('Preferences', 'Preferences')}</span>
                                     </button>
                                 </div>
-                                <div className="py-1 border-t border-gray-100">
+                                <div className="py-1 border-t border-rule">
                                     <button
+                                        type="button"
                                         onClick={handleLogout}
-                                        className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center"
+                                        className="w-full text-left px-4 py-2 text-sm text-error hover:bg-error-soft flex items-center gap-2.5 transition-colors"
                                     >
-                                        <span className="mr-3 text-red-400"><LogOut className="h-4 w-4" /></span> {t('Sign out', 'Sign out')}
+                                        <LogOut className="h-4 w-4" />
+                                        <span>{t('Sign out', 'Sign out')}</span>
                                     </button>
                                 </div>
                             </div>

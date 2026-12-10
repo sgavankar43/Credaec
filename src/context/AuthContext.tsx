@@ -1,10 +1,12 @@
 import { createContext } from 'react';
+import type { Role } from '../types/schema';
 
 export interface AuthUser {
     id: string;
+    employeeCode?: string;
     name: string;
     email: string;
-    role: 'ADMIN' | 'EMPLOYEE';
+    role: Role;
     avatarInitials: string;
     designation?: string;
     department?: string;

@@ -23,22 +23,20 @@ const RoleSwitcher: React.FC<RoleSwitcherProps> = ({ currentMode }) => {
     };
 
     return (
-        <div className="px-4 py-3.5 border-t border-white/10 bg-[#002D5A]">
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                    <div className={`p-1.5 rounded-md ${isAdminView
-                        ? 'bg-indigo-400/25 text-indigo-300'
-                        : 'bg-emerald-400/25 text-emerald-300'
-                        }`}>
+        <div className="px-3 py-3 border-t border-rail-rule bg-rail-2">
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                    <div className="p-1.5 rounded-input bg-rail-hover text-signal shrink-0">
                         {isAdminView ? <ShieldCheck className="w-4 h-4" /> : <UserCircle className="w-4 h-4" />}
                     </div>
-                    <p className="text-[11px] uppercase tracking-wider font-bold text-blue-100">
-                        {isAdminView ? 'Admin Console' : 'Employee Portal'}
+                    <p className="text-xs font-medium text-rail-ink truncate">
+                        {isAdminView ? 'Admin console' : 'Employee portal'}
                     </p>
                 </div>
                 <button
+                    type="button"
                     onClick={handleSwitch}
-                    className="text-xs font-semibold text-white bg-white/15 hover:bg-white/25 py-1.5 px-3.5 rounded-md flex items-center gap-1.5 transition-all border border-white/10"
+                    className="text-xs font-medium text-rail-ink bg-rail-hover hover:bg-rail-active py-1.5 px-2.5 rounded-input flex items-center gap-1.5 transition-colors border border-rail-rule shrink-0"
                 >
                     <ArrowLeftRight className="w-3.5 h-3.5" />
                     Switch

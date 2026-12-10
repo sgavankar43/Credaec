@@ -1,15 +1,17 @@
 import React from 'react';
 import { Play } from 'lucide-react';
-import type { Project, TaskCategory } from '../../../types/schema';
+import type { EmployeeProjectSummary, EmployeeProjectWorkspace, WorkType } from '../../../types/schema';
 
 interface TimerFormProps {
-    projects: Project[];
-    categories: TaskCategory[];
+    projects: EmployeeProjectSummary[];
+    workspace: EmployeeProjectWorkspace | null;
     selectedProject: string;
-    selectedCategory: string;
+    workType: WorkType;
+    selectedChangeRequestId: string;
     notes: string;
     onProjectChange: (val: string) => void;
-    onCategoryChange: (val: string) => void;
+    onWorkTypeChange: (val: WorkType) => void;
+    onChangeRequestChange: (val: string) => void;
     onNotesChange: (val: string) => void;
     onStart?: () => void;
     readOnly?: boolean;
@@ -17,69 +19,102 @@ interface TimerFormProps {
 
 const TimerForm: React.FC<TimerFormProps> = ({
     projects,
-    categories,
+    workspace,
     selectedProject,
-    selectedCategory,
+    workType,
+    selectedChangeRequestId,
     notes,
     onProjectChange,
-    onCategoryChange,
+    onWorkTypeChange,
+    onChangeRequestChange,
     onNotesChange,
     onStart,
-    readOnly
+    readOnly,
 }) => {
-    const canStart = !!selectedProject && !!selectedCategory;
-
-    // Find selected category to check rules
-    const categoryDetails = categories.find(c => c.id === selectedCategory);
+    const crList = workspace?.crAssignments || [];
+    const hasCore = Boolean(workspace?.coreAssignment);
+    const canStart =
+        Boolean(selectedProject) &&
+        (workType === 'BASELINE' ? hasCore : Boolean(selectedChangeRequestId));
 
     return (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-            <h3 className="font-semibold text-slate-900 mb-4">Work Details</h3>
+        <div className="erp-panel p-6">
+            <h3 className="text-base font-semibold text-ink mb-4">Work Details</h3>
 
-            <div className="grid grid-cols-1 gap-6">
-                {/* Row 1: Project & Category */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="grid grid-cols-1 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                            Project <span className="text-red-500">*</span>
+                        <label htmlFor="tf-project" className="block text-sm font-medium text-ink-2 mb-1.5">
+                            Assigned Project <span className="text-error">*</span>
                         </label>
                         <select
+                            id="tf-project"
                             value={selectedProject}
-                            onChange={(e) => onProjectChange(e.target.value)}
+                            onChange={e => onProjectChange(e.target.value)}
                             disabled={readOnly}
-                            className="w-full rounded-lg border-slate-200 focus:ring-blue-500 focus:border-blue-500 disabled:bg-slate-50 disabled:text-slate-500"
+                            className="erp-select w-full"
                         >
-                            <option value="">Select Project...</option>
-                            {projects.map(p => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}
+                            <option value="">Select project…</option>
+                            {projects.map(p => (
+                                <option key={p.id} value={p.id}>
+                                    {p.projectCode}: {p.title}
+                                </option>
+                            ))}
                         </select>
                     </div>
+
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                            Category <span className="text-red-500">*</span>
+                        <label htmlFor="tf-work-type" className="block text-sm font-medium text-ink-2 mb-1.5">
+                            Work Stream <span className="text-error">*</span>
                         </label>
                         <select
-                            value={selectedCategory}
-                            onChange={(e) => onCategoryChange(e.target.value)}
-                            disabled={readOnly}
-                            className="w-full rounded-lg border-slate-200 focus:ring-blue-500 focus:border-blue-500 disabled:bg-slate-50 disabled:text-slate-500"
+                            id="tf-work-type"
+                            value={workType}
+                            onChange={e => onWorkTypeChange(e.target.value as WorkType)}
+                            disabled={readOnly || !selectedProject}
+                            className="erp-select w-full"
                         >
-                            <option value="">Select Category...</option>
-                            {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                            {hasCore && <option value="BASELINE">BASELINE (Core Project)</option>}
+                            {crList.length > 0 && <option value="CHANGE_REQUEST">CHANGE_REQUEST (Scope Addition)</option>}
+                            {!hasCore && crList.length === 0 && (
+                                <option value="BASELINE">Select project first…</option>
+                            )}
                         </select>
                     </div>
                 </div>
 
-                {/* Row 2: Notes */}
+                {workType === 'CHANGE_REQUEST' && crList.length > 0 && (
+                    <div>
+                        <label htmlFor="tf-cr" className="block text-sm font-medium text-ink-2 mb-1.5">
+                            Assigned Change Request <span className="text-error">*</span>
+                        </label>
+                        <select
+                            id="tf-cr"
+                            value={selectedChangeRequestId}
+                            onChange={e => onChangeRequestChange(e.target.value)}
+                            disabled={readOnly}
+                            className="erp-select w-full"
+                        >
+                            {crList.map(cr => (
+                                <option key={cr.changeRequestId} value={cr.changeRequestId}>
+                                    {cr.title}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
+
                 <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                        Notes {categoryDetails?.isNotesRequired && <span className="text-red-400 text-xs font-normal ml-1">(Required)</span>}
+                    <label htmlFor="tf-notes" className="block text-sm font-medium text-ink-2 mb-1.5">
+                        Notes
                     </label>
                     <textarea
+                        id="tf-notes"
                         rows={3}
                         value={notes}
-                        onChange={(e) => onNotesChange(e.target.value)}
-                        placeholder="What are you working on?"
-                        className="w-full rounded-lg border-slate-200 focus:ring-blue-500 focus:border-blue-500"
+                        onChange={e => onNotesChange(e.target.value)}
+                        placeholder="Drawing sheet, revision, or task summary..."
+                        className="erp-input w-full py-2 min-h-[84px] resize-y"
                     />
                 </div>
             </div>
@@ -87,12 +122,12 @@ const TimerForm: React.FC<TimerFormProps> = ({
             {onStart && (
                 <button
                     type="button"
-                    onClick={() => onStart?.()}
+                    onClick={() => onStart()}
                     disabled={!canStart}
-                    className="mt-6 w-full flex items-center justify-center px-4 py-3 rounded-lg text-white font-medium transition-all active:scale-[0.99] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed bg-blue-600 hover:bg-blue-700 shadow-sm"
+                    className="erp-btn erp-btn-primary mt-6 w-full min-h-[40px]"
                 >
-                    <Play className="h-4 w-4 mr-2 fill-current" />
-                    Start Timer
+                    <Play className="h-4 w-4 fill-current" />
+                    <span>Start Timer</span>
                 </button>
             )}
         </div>

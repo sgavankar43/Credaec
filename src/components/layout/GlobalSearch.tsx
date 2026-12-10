@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Search, ArrowRight, User as UserIcon, Briefcase, FileText } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Briefcase, FileText, Search, User as UserIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../../services/apiClient';
-import type { Project, User } from '../../types/schema';
-import { useLanguage } from '../../hooks/useLanguage';
+import type { DirectoryUser } from '../../services/authService';
 import { useAuth } from '../../hooks/useAuth';
+import { useLanguage } from '../../hooks/useLanguage';
 
 interface SearchResult {
     id: string;
@@ -15,48 +15,59 @@ interface SearchResult {
     icon?: React.ReactNode;
 }
 
+interface SearchProjectItem {
+    id: string;
+    projectCode?: string;
+    title?: string;
+    clientName?: string;
+}
+
+const typeLabel: Record<SearchResult['type'], string> = {
+    PAGE: 'Page',
+    PROJECT: 'Project',
+    EMPLOYEE: 'Employee',
+};
+
 const GlobalSearch: React.FC = () => {
     const navigate = useNavigate();
     const { t } = useLanguage();
     const { user } = useAuth();
     const isAdmin = user?.role === 'ADMIN';
-    const basePath = isAdmin ? '/admin' : '/employee';
     const [query, setQuery] = useState('');
     const [isOpen, setIsOpen] = useState(false);
     const [results, setResults] = useState<SearchResult[]>([]);
     const [selectedIndex, setSelectedIndex] = useState(0);
     const containerRef = useRef<HTMLDivElement>(null);
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [users, setUsers] = useState<User[]>([]);
+    const [projects, setProjects] = useState<SearchProjectItem[]>([]);
+    const [users, setUsers] = useState<DirectoryUser[]>([]);
 
     useEffect(() => {
         Promise.all([
-            apiClient.get<Project[]>('/projects'),
-            apiClient.get<User[]>('/users/directory'),
-        ]).then(([p, u]) => {
-            setProjects(p);
-            setUsers(u);
-        }).catch(() => {});
+            apiClient.get<SearchProjectItem[]>('/projects'),
+            apiClient.get<DirectoryUser[]>('/users/directory'),
+        ])
+            .then(([p, u]) => {
+                setProjects(Array.isArray(p) ? p : []);
+                setUsers(Array.isArray(u) ? u : []);
+            })
+            .catch(() => {});
     }, []);
 
-    // Static Pages Map — only routes the signed-in role can actually open.
     const staticPages = useMemo<SearchResult[]>(() => {
         if (!isAdmin) {
             return [
                 { id: 'page_dashboard', type: 'PAGE', title: t('Dashboard', 'Dashboard'), path: '/employee/dashboard', icon: <FileText className="h-4 w-4" /> },
-                { id: 'page_timer', type: 'PAGE', title: t('Time Tracker', 'Time Tracker'), path: '/employee/timer', icon: <FileText className="h-4 w-4" /> },
-                { id: 'page_timesheet', type: 'PAGE', title: t('My Timesheet', 'My Timesheet'), path: '/employee/timesheet', icon: <FileText className="h-4 w-4" /> },
                 { id: 'page_projects', type: 'PAGE', title: t('My Projects', 'My Projects'), path: '/employee/projects', icon: <Briefcase className="h-4 w-4" /> },
-                { id: 'page_reports', type: 'PAGE', title: t('My Reports', 'My Reports'), path: '/employee/reports', icon: <FileText className="h-4 w-4" /> },
+                { id: 'page_timer', type: 'PAGE', title: t('Live Timer', 'Live Timer'), path: '/employee/timer', icon: <FileText className="h-4 w-4" /> },
             ];
         }
         return [
             { id: 'page_dashboard', type: 'PAGE', title: t('Dashboard', 'Dashboard'), path: '/admin/dashboard', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_clients', type: 'PAGE', title: t('Clients', 'Clients'), path: '/admin/clients', icon: <FileText className="h-4 w-4" /> },
             { id: 'page_projects', type: 'PAGE', title: t('Projects', 'Projects'), path: '/admin/projects', icon: <Briefcase className="h-4 w-4" /> },
-            { id: 'page_team', type: 'PAGE', title: t('Team Management', 'Team Management'), path: '/admin/team', icon: <UserIcon className="h-4 w-4" /> },
-            { id: 'page_approvals', type: 'PAGE', title: t('Approvals', 'Approvals'), path: '/admin/approvals', icon: <FileText className="h-4 w-4" /> },
-            { id: 'page_timesheets', type: 'PAGE', title: t('Timesheets', 'Timesheets'), path: '/admin/timesheets', icon: <FileText className="h-4 w-4" /> },
-            { id: 'page_reports', type: 'PAGE', title: t('Reports', 'Reports'), path: '/admin/reports', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_team', type: 'PAGE', title: t('Team & Onboarding', 'Team & Onboarding'), path: '/admin/team', icon: <UserIcon className="h-4 w-4" /> },
+            { id: 'page_audits', type: 'PAGE', title: t('6-Month Audits', '6-Month Audits'), path: '/admin/audits', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_settings', type: 'PAGE', title: t('Settings', 'Settings'), path: '/admin/settings', icon: <FileText className="h-4 w-4" /> },
         ];
     }, [t, isAdmin]);
 
@@ -66,7 +77,6 @@ const GlobalSearch: React.FC = () => {
                 setIsOpen(false);
             }
         };
-
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
@@ -77,134 +87,129 @@ const GlobalSearch: React.FC = () => {
             return;
         }
 
-        const searchQuery = query.toLowerCase();
+        const q = query.toLowerCase();
         const newResults: SearchResult[] = [];
 
-        // 1. Search Pages
-        const matchedPages = staticPages.filter(page =>
-            page.title.toLowerCase().includes(searchQuery)
-        );
-        newResults.push(...matchedPages);
+        newResults.push(...staticPages.filter(page => page.title.toLowerCase().includes(q)));
 
-        // 2. Search Projects (from Backend)
         const matchedProjects = projects
-            .filter(p => (p.name || '').toLowerCase().includes(searchQuery) || (p.clientName || '').toLowerCase().includes(searchQuery))
+            .filter(
+                p =>
+                    (p.title || '').toLowerCase().includes(q) ||
+                    (p.projectCode || '').toLowerCase().includes(q) ||
+                    (p.clientName || '').toLowerCase().includes(q),
+            )
             .map(p => ({
                 id: p.id,
                 type: 'PROJECT' as const,
-                title: p.name,
+                title: `${p.projectCode ? `${p.projectCode} - ` : ''}${p.title || p.id}`,
                 subtitle: p.clientName,
-                path: `${basePath}/projects`,
-                icon: <Briefcase className="h-4 w-4" />
+                path: isAdmin ? `/admin/projects/${p.id}` : `/employee/projects/${p.id}`,
+                icon: <Briefcase className="h-4 w-4" />,
             }));
         newResults.push(...matchedProjects);
 
-        // 3. Search Employees (admin only — employees have no team directory page)
         if (isAdmin) {
-            const matchedUsers = users
-                .filter(u => (u.name || '').toLowerCase().includes(searchQuery) || (u.email || '').toLowerCase().includes(searchQuery))
+            const matchedEmployees = users
+                .filter(
+                    u =>
+                        u.name.toLowerCase().includes(q) ||
+                        (u.employeeCode || '').toLowerCase().includes(q) ||
+                        (u.designation || '').toLowerCase().includes(q),
+                )
                 .map(u => ({
                     id: u.id,
                     type: 'EMPLOYEE' as const,
                     title: u.name,
-                    subtitle: u.designation,
+                    subtitle: `${u.employeeCode || ''} ${u.designation || u.department || u.role}`.trim(),
                     path: '/admin/team',
-                    icon: <UserIcon className="h-4 w-4" />
+                    icon: <UserIcon className="h-4 w-4" />,
                 }));
-            newResults.push(...matchedUsers);
+            newResults.push(...matchedEmployees);
         }
 
-        setResults(newResults);
-        setIsOpen(true);
+        setResults(newResults.slice(0, 8));
         setSelectedIndex(0);
-
-    }, [query, staticPages, projects, users, isAdmin, basePath]);
+    }, [query, staticPages, projects, users, isAdmin]);
 
     const handleSelect = (result: SearchResult) => {
-        setQuery('');
-        setIsOpen(false);
         navigate(result.path);
+        setIsOpen(false);
+        setQuery('');
     };
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setSelectedIndex(prev => (prev + 1) % results.length);
+            setSelectedIndex(prev => (prev + 1) % Math.max(1, results.length));
         } else if (e.key === 'ArrowUp') {
             e.preventDefault();
-            setSelectedIndex(prev => (prev - 1 + results.length) % results.length);
-        } else if (e.key === 'Enter') {
+            setSelectedIndex(prev => (prev - 1 + results.length) % Math.max(1, results.length));
+        } else if (e.key === 'Enter' && results.length > 0) {
             e.preventDefault();
-            if (results[selectedIndex]) {
-                handleSelect(results[selectedIndex]);
-            }
+            handleSelect(results[selectedIndex]);
         } else if (e.key === 'Escape') {
             setIsOpen(false);
         }
     };
 
     return (
-        <div className="relative w-96" ref={containerRef}>
-            <div className="relative w-full">
-                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                    <Search className="h-4 w-4 text-gray-400" />
-                </span>
+        <div ref={containerRef} className="relative w-full">
+            <div className="relative flex items-center">
+                <Search className="h-4 w-4 text-muted-ink absolute left-3 pointer-events-none" />
                 <input
                     type="text"
-                    className="block w-full pl-10 pr-3 py-2 border border-slate-200 rounded-lg leading-5 bg-slate-50 text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 sm:text-sm transition-all"
-                    placeholder={t('Search projects, employees...', 'Search projects, employees...')}
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={e => {
+                        setQuery(e.target.value);
+                        setIsOpen(true);
+                    }}
+                    onFocus={() => setIsOpen(true)}
                     onKeyDown={handleKeyDown}
-                    onFocus={() => { if (query) setIsOpen(true); }}
+                    placeholder="Search projects, clients, team..."
+                    className="w-full h-9 pl-9 pr-3 text-sm bg-paper-2 border border-rule rounded-input text-ink placeholder:text-muted-ink focus:outline-none focus:border-accent"
                 />
             </div>
 
-            {/* Results Dropdown */}
-            {isOpen && results.length > 0 && (
-                <div className="absolute top-full left-0 mt-2 w-full bg-white rounded-lg shadow-xl ring-1 ring-black ring-opacity-5 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 max-h-96 overflow-y-auto">
-                    {/* Categories could be added here if needed */}
-                    <div className="px-2">
-                        {results.map((result, index) => (
-                            <button
-                                key={result.id}
-                                onClick={() => handleSelect(result)}
-                                className={`w-full text-left px-3 py-2.5 rounded-md flex items-center justify-between group transition-colors ${index === selectedIndex ? 'bg-blue-50' : 'hover:bg-slate-50'
-                                    }`}
-                            >
-                                <div className="flex items-center min-w-0">
-                                    <div className={`flex-shrink-0 h-8 w-8 rounded-full flex items-center justify-center ${result.type === 'PAGE' ? 'bg-indigo-50 text-indigo-600' :
-                                        result.type === 'PROJECT' ? 'bg-orange-50 text-orange-600' :
-                                            'bg-blue-50 text-blue-600'
-                                        }`}>
-                                        {result.icon}
-                                    </div>
-                                    <div className="ml-3 min-w-0 flex-1">
-                                        <div className="text-sm font-medium text-slate-900 truncate">
-                                            {result.title}
-                                            {result.type !== 'PAGE' && (
-                                                <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-500 uppercase tracking-wide">
-                                                    {result.type}
-                                                </span>
-                                            )}
+            {isOpen && query.trim() && (
+                <div className="absolute left-0 right-0 mt-1.5 bg-paper border border-rule rounded-card shadow-lg z-50 overflow-hidden">
+                    {results.length === 0 ? (
+                        <div className="px-4 py-3 text-xs text-muted-ink">No matching results found.</div>
+                    ) : (
+                        <ul className="divide-y divide-rule">
+                            {results.map((result, idx) => (
+                                <li key={`${result.type}-${result.id}`}>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleSelect(result)}
+                                        className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
+                                            idx === selectedIndex ? 'bg-accent-soft/60' : 'hover:bg-paper-2'
+                                        }`}
+                                    >
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                            <span className="text-muted-ink shrink-0">{result.icon}</span>
+                                            <div className="min-w-0">
+                                                <div className="text-sm font-medium text-ink truncate">
+                                                    {result.title}
+                                                </div>
+                                                {result.subtitle && (
+                                                    <div className="text-xs text-muted-ink truncate">
+                                                        {result.subtitle}
+                                                    </div>
+                                                )}
+                                            </div>
                                         </div>
-                                        {result.subtitle && (
-                                            <div className="text-xs text-slate-500 truncate">{result.subtitle}</div>
-                                        )}
-                                    </div>
-                                </div>
-                                {index === selectedIndex && (
-                                    <ArrowRight className="h-4 w-4 text-blue-400 ml-2" />
-                                )}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            )}
-
-            {isOpen && query && results.length === 0 && (
-                <div className="absolute top-full left-0 mt-2 w-full bg-white rounded-lg shadow-xl ring-1 ring-black ring-opacity-5 py-8 text-center z-50">
-                    <p className="text-sm text-slate-500">No results found for "{query}"</p>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <span className="text-[11px] font-mono text-muted-ink">
+                                                {typeLabel[result.type]}
+                                            </span>
+                                            <ArrowRight className="w-3.5 h-3.5 text-muted-ink" />
+                                        </div>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                 </div>
             )}
         </div>

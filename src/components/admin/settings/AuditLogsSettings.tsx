@@ -1,8 +1,7 @@
-
 import React, { useState, useEffect, useMemo } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { auditService, EMPTY_AUDIT_FILTERS, type AuditLog, type AuditStats, type AuditFilters } from '../../../services/auditService';
-import { downloadCsv, csvEscape } from '../../../services/reportData';
+import { downloadCsv } from '../../../lib/csv';
 import { useToast } from '../../../hooks/useToast';
 import AuditStatsCards from '../../admin/audit/AuditStats';
 import AuditFilterPanel from '../../admin/audit/AuditFilterPanel';
@@ -94,9 +93,8 @@ const AuditLogsSettings: React.FC = () => {
             log.summary,
             log.metadata.ipAddress
         ]);
-        const csv = [headers, ...rows].map(row => row.map(csvEscape).join(',')).join('\n');
         const dateStamp = new Date().toISOString().slice(0, 10);
-        downloadCsv(`audit-logs-${dateStamp}.csv`, csv);
+        downloadCsv(`audit-logs-${dateStamp}.csv`, headers, rows);
         success(`Exported ${filteredLogs.length} audit log entries.`);
     };
 
@@ -104,37 +102,36 @@ const AuditLogsSettings: React.FC = () => {
 
     return (
         <div className="space-y-6">
-
-            {/* Header Actions */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h2 className="text-lg font-semibold text-slate-900">System Audit Logs</h2>
-                    <p className="text-sm text-slate-500">Track and monitor all critical system activities.</p>
+                    <h2 className="text-lg font-semibold text-ink">System Audit Logs</h2>
+                    <p className="text-sm text-muted-ink">Track and monitor all critical system activities.</p>
                 </div>
-                <div className="flex space-x-2">
+                <div className="flex gap-2">
                     <button
+                        type="button"
+                        aria-label="Refresh logs"
                         onClick={loadData}
-                        className={`p-2 text-slate-600 hover:bg-slate-100 rounded-lg border border-slate-200 transition-all ${isRefreshing ? 'animate-spin' : ''}`}
+                        className="erp-btn erp-btn-secondary px-2.5"
                         title="Refresh Logs"
                         disabled={isRefreshing}
                     >
-                        <RefreshCw className="h-4 w-4" />
+                        <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
                     </button>
                     <button
+                        type="button"
                         onClick={handleExport}
-                        className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium"
+                        className="erp-btn erp-btn-secondary"
                         title="Export filtered logs as CSV"
                     >
-                        <Download className="h-4 w-4 mr-2" />
-                        Export
+                        <Download className="h-4 w-4" />
+                        <span>Export</span>
                     </button>
                 </div>
             </div>
 
-            {/* KPI Stats */}
             {stats && <AuditStatsCards stats={stats} />}
 
-            {/* Filters */}
             <AuditFilterPanel
                 filters={filters}
                 onApply={setFilters}
@@ -143,10 +140,8 @@ const AuditLogsSettings: React.FC = () => {
                 totalCount={logs.length}
             />
 
-            {/* Logs Table */}
             <AuditLogTable logs={filteredLogs} onViewIds={handleViewDetails} />
 
-            {/* Drawer */}
             {selectedLog && (
                 <AuditLogDrawer log={selectedLog} onClose={() => setSelectedLogId(null)} />
             )}

@@ -47,71 +47,75 @@ const ResetPasswordPage: React.FC = () => {
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-8">
-                <div className="mb-8">
-                    <h2 className="text-2xl font-bold text-slate-900">Reset Password</h2>
-                    <p className="text-slate-500 mt-2">Enter your new password below.</p>
+        <div className="min-h-screen bg-paper-2 flex items-center justify-center p-4">
+            <div className="erp-panel w-full max-w-md p-8">
+                <div className="mb-6 pb-4 border-b border-rule">
+                    <h1 className="text-xl font-semibold text-ink">Reset Password</h1>
+                    <p className="text-sm text-muted-ink mt-1">Enter your new password below.</p>
                 </div>
 
                 {success ? (
-                    <div className="text-center py-8">
-                        <CheckCircle className="h-16 w-16 text-green-500 mx-auto mb-4" />
-                        <h3 className="text-lg font-semibold text-slate-900 mb-2">Password reset successful</h3>
-                        <p className="text-slate-500 mb-6">Redirecting to login...</p>
+                    <div className="text-center py-6">
+                        <CheckCircle className="h-12 w-12 text-success mx-auto mb-3" />
+                        <h2 className="text-base font-semibold text-ink mb-1.5">Password reset successful</h2>
+                        <p className="text-sm text-muted-ink mb-6">Redirecting to login…</p>
                         <Link
                             to="/login"
-                            className="text-blue-600 hover:text-blue-700 font-medium"
+                            className="text-sm text-accent hover:text-accent-hover font-medium transition-colors"
                         >
                             Go to login
                         </Link>
                     </div>
                 ) : (
-                    <form onSubmit={handleSubmit} className="space-y-5">
+                    <form onSubmit={handleSubmit} className="space-y-4">
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-1">New Password</label>
+                            <label htmlFor="rp-new" className="block text-sm font-medium text-ink-2 mb-1.5">
+                                New password
+                            </label>
                             <div className="relative">
-                                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+                                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-ink" />
                                 <input
+                                    id="rp-new"
                                     type="password"
+                                    autoComplete="new-password"
                                     required
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none text-slate-900"
-                                    placeholder="••••••••"
+                                    className="erp-input w-full min-h-[40px] pl-10 pr-3"
+                                    placeholder="Minimum 8 characters"
                                 />
                             </div>
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-1">Confirm Password</label>
+                            <label htmlFor="rp-confirm" className="block text-sm font-medium text-ink-2 mb-1.5">
+                                Confirm password
+                            </label>
                             <div className="relative">
-                                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+                                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-ink" />
                                 <input
+                                    id="rp-confirm"
                                     type="password"
+                                    autoComplete="new-password"
                                     required
                                     value={confirmPassword}
                                     onChange={(e) => setConfirmPassword(e.target.value)}
-                                    className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none text-slate-900"
-                                    placeholder="••••••••"
+                                    className="erp-input w-full min-h-[40px] pl-10 pr-3"
+                                    placeholder="Re-enter new password"
                                 />
                             </div>
                         </div>
 
                         {error && (
-                            <p className="text-sm text-red-600">{error}</p>
+                            <p className="text-sm text-error">{error}</p>
                         )}
 
                         <button
                             type="submit"
                             disabled={loading}
-                            className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 focus:ring-4 focus:ring-blue-200 transition-all flex items-center justify-center"
+                            className="erp-btn erp-btn-primary w-full min-h-[40px]"
                         >
-                            {loading ? (
-                                <span className="inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-white"></span>
-                            ) : (
-                                'Reset Password'
-                            )}
+                            {loading ? 'Updating…' : 'Reset Password'}
                         </button>
                     </form>
                 )}

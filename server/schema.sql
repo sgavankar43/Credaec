@@ -1,0 +1,200 @@
+-- Project Management System (PMS) Normalized PostgreSQL Schema
+
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    employee_code TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('ADMIN', 'EMPLOYEE')),
+    department TEXT,
+    designation TEXT,
+    avatar_initials TEXT,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    email_prefs_task_assign BOOLEAN NOT NULL DEFAULT TRUE,
+    email_prefs_task_update BOOLEAN NOT NULL DEFAULT TRUE,
+    email_prefs_approval BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    type TEXT,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    email_sent BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON refresh_tokens (user_id);
+
+-- 1. Master Client Directory
+CREATE TABLE IF NOT EXISTS clients (
+    id TEXT PRIMARY KEY,
+    client_name TEXT NOT NULL,
+    company_name TEXT,
+    country TEXT NOT NULL DEFAULT 'United States',
+    default_currency TEXT NOT NULL DEFAULT 'USD',
+    email TEXT,
+    phone TEXT,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_clients_name ON clients (client_name);
+
+-- 2. Projects (Tied to a Client, with manual setup cost & locked FX rate)
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    project_code TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+    currency_code TEXT NOT NULL DEFAULT 'USD',
+    estimated_hours NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    hourly_client_rate NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    manual_project_cost NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    manual_exchange_rate NUMERIC(12, 4) NOT NULL DEFAULT 1,
+    base_revenue_locked NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED')),
+    start_date DATE NOT NULL,
+    end_date DATE,
+    description TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_projects_client_id ON projects (client_id);
+CREATE INDEX IF NOT EXISTS idx_projects_status_start ON projects (status, start_date);
+
+-- 3. Core Team Assignments (Project-specific fixed pay)
+CREATE TABLE IF NOT EXISTS project_assignments (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    employee_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    assigned_role TEXT NOT NULL,
+    allocated_hours NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    fixed_pay_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    payout_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payout_status IN ('PENDING', 'APPROVED', 'PAID')),
+    assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (project_id, employee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_project_assignments_employee ON project_assignments (employee_id);
+
+-- 4. Last-Minute Client Changes
+CREATE TABLE IF NOT EXISTS change_requests (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT,
+    is_billable BOOLEAN NOT NULL DEFAULT TRUE,
+    client_extra_fee NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    extra_revenue_base NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED')),
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_change_requests_project ON change_requests (project_id);
+
+-- 5. Selective Staffing & Differential Pay for Last-Minute Changes
+CREATE TABLE IF NOT EXISTS change_request_assignments (
+    id TEXT PRIMARY KEY,
+    change_request_id TEXT NOT NULL REFERENCES change_requests(id) ON DELETE CASCADE,
+    employee_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    pay_model TEXT NOT NULL DEFAULT 'FLAT' CHECK (pay_model IN ('FLAT', 'HOURLY')),
+    hours_worked NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    rate_or_flat_fee NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    extra_pay_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    payout_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payout_status IN ('PENDING', 'APPROVED', 'PAID')),
+    assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (change_request_id, employee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_cr_assignments_employee ON change_request_assignments (employee_id);
+
+-- 6. Time Logs (Separates BASELINE work from CHANGE_REQUEST work)
+CREATE TABLE IF NOT EXISTS time_logs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    employee_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    change_request_id TEXT REFERENCES change_requests(id) ON DELETE SET NULL,
+    work_type TEXT NOT NULL DEFAULT 'BASELINE' CHECK (work_type IN ('BASELINE', 'CHANGE_REQUEST')),
+    hours_logged NUMERIC(8, 2) NOT NULL,
+    duration_ms BIGINT NOT NULL DEFAULT 0,
+    logged_date DATE NOT NULL,
+    notes TEXT,
+    source TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source IN ('MANUAL', 'TIMER')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_time_logs_project_employee ON time_logs (project_id, employee_id);
+CREATE INDEX IF NOT EXISTS idx_time_logs_logged_date ON time_logs (logged_date);
+
+-- 7. Active Live Timers (Single open timer per employee)
+CREATE TABLE IF NOT EXISTS active_timers (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    change_request_id TEXT REFERENCES change_requests(id) ON DELETE SET NULL,
+    work_type TEXT NOT NULL DEFAULT 'BASELINE' CHECK (work_type IN ('BASELINE', 'CHANGE_REQUEST')),
+    status TEXT NOT NULL CHECK (status IN ('RUNNING', 'PAUSED')),
+    first_started_at TIMESTAMPTZ,
+    start_time TIMESTAMPTZ,
+    accumulated_ms BIGINT NOT NULL DEFAULT 0,
+    logged_date DATE NOT NULL,
+    notes TEXT
+);
+
+-- 8. Immutable Payout Ledger (Source of truth for 6-month audits)
+CREATE TABLE IF NOT EXISTS payout_ledger (
+    id TEXT PRIMARY KEY,
+    employee_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+    change_request_id TEXT REFERENCES change_requests(id) ON DELETE SET NULL,
+    assignment_id TEXT,
+    cr_assignment_id TEXT,
+    payout_type TEXT NOT NULL CHECK (payout_type IN ('PROJECT_BASE_PAY', 'LAST_MINUTE_CHANGE_PAY')),
+    amount_base NUMERIC(14, 2) NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'PAID')),
+    approved_at TIMESTAMPTZ,
+    paid_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_payout_ledger_employee_paid ON payout_ledger (employee_id, paid_at);
+CREATE INDEX IF NOT EXISTS idx_payout_ledger_project ON payout_ledger (project_id);
+
+-- 9. Audit Logs & App Settings
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    module TEXT NOT NULL,
+    action TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'INFO',
+    performed_by JSONB NOT NULL DEFAULT '{}'::jsonb,
+    target JSONB NOT NULL DEFAULT '{}'::jsonb,
+    summary TEXT,
+    details TEXT,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    changes JSONB
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs (timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_module ON audit_logs (module, timestamp DESC);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

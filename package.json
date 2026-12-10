@@ -4,11 +4,15 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node server/scripts/dev.cjs",
+    "dev:client": "vite",
+    "dev:server": "node server/server.cjs",
+    "start": "node server/server.cjs",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "qa:api": "node server/scripts/qa-api.cjs",
+    "qa:api": "node server/scripts/qa-pms.cjs",
+    "db:seed": "node server/scripts/seed-pg.cjs",
     "mail:onboarding": "node server/scripts/send-onboarding-emails.cjs"
   },
   "dependencies": {
@@ -23,6 +27,7 @@
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^0.562.0",
     "nodemailer": "^10.0.1",
+    "pg": "^8.23.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",

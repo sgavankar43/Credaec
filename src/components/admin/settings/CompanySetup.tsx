@@ -7,10 +7,6 @@ interface CompanySetupProps {
 }
 
 const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
-    // Local state for the form, or sync strictly with props?
-    // Let's use props + callback for "controlled" feel, but local validation if needed.
-    // For simplicity, directly calling onChange on input.
-
     const handleChange = <K extends keyof CompanyConfig>(field: K, value: CompanyConfig[K]) => {
         onChange({ [field]: value });
     };
@@ -27,64 +23,69 @@ const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
 
     return (
         <div className="space-y-6">
-            {/* Company Profile Card */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-                <h3 className="text-lg font-semibold text-slate-900 mb-4">Company Profile</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="col-span-2">
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Company Name</label>
+            <div className="erp-panel p-6">
+                <h3 className="text-base font-semibold text-ink pb-3 mb-5 border-b border-rule">Company Profile</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="md:col-span-2">
+                        <label htmlFor="cs-name" className="block text-sm font-medium text-ink-2 mb-1">Company name</label>
                         <input
+                            id="cs-name"
                             type="text"
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="erp-input w-full"
                             value={data.name}
                             onChange={(e) => handleChange('name', e.target.value)}
                         />
                     </div>
 
-                    <div className="col-span-2">
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Address</label>
+                    <div className="md:col-span-2">
+                        <label htmlFor="cs-addr" className="block text-sm font-medium text-ink-2 mb-1">Address</label>
                         <input
+                            id="cs-addr"
                             type="text"
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="erp-input w-full"
                             value={data.address}
                             onChange={(e) => handleChange('address', e.target.value)}
                         />
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">City</label>
+                        <label htmlFor="cs-city" className="block text-sm font-medium text-ink-2 mb-1">City</label>
                         <input
+                            id="cs-city"
                             type="text"
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="erp-input w-full"
                             value={data.city}
                             onChange={(e) => handleChange('city', e.target.value)}
                         />
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">State / Region</label>
+                        <label htmlFor="cs-state" className="block text-sm font-medium text-ink-2 mb-1">State or region</label>
                         <input
+                            id="cs-state"
                             type="text"
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="erp-input w-full"
                             value={data.state}
                             onChange={(e) => handleChange('state', e.target.value)}
                         />
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Country</label>
+                        <label htmlFor="cs-country" className="block text-sm font-medium text-ink-2 mb-1">Country</label>
                         <input
+                            id="cs-country"
                             type="text"
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="erp-input w-full"
                             value={data.country}
                             onChange={(e) => handleChange('country', e.target.value)}
                         />
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Timezone</label>
+                        <label htmlFor="cs-tz" className="block text-sm font-medium text-ink-2 mb-1">Timezone</label>
                         <select
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            id="cs-tz"
+                            className="erp-select w-full"
                             value={data.timezone}
                             onChange={(e) => handleChange('timezone', e.target.value)}
                         >
@@ -97,16 +98,15 @@ const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
                 </div>
             </div>
 
-            {/* Business Rules Card */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-                <h3 className="text-lg font-semibold text-slate-900 mb-4">Business Rules</h3>
+            <div className="erp-panel p-6">
+                <h3 className="text-base font-semibold text-ink pb-3 mb-5 border-b border-rule">Business Rules</h3>
                 <div className="space-y-6">
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-1">Default Currency</label>
+                            <label htmlFor="cs-curr" className="block text-sm font-medium text-ink-2 mb-1">Default currency</label>
                             <select
-                                className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                                id="cs-curr"
+                                className="erp-select w-full"
                                 value={data.currency}
                                 onChange={(e) => handleChange('currency', e.target.value as CompanyConfig['currency'])}
                             >
@@ -117,9 +117,10 @@ const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-1">Week Start Day</label>
+                            <label htmlFor="cs-start" className="block text-sm font-medium text-ink-2 mb-1">Week start day</label>
                             <select
-                                className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                                id="cs-start"
+                                className="erp-select w-full"
                                 value={data.weekStartDay}
                                 onChange={(e) => handleChange('weekStartDay', e.target.value as CompanyConfig['weekStartDay'])}
                             >
@@ -130,24 +131,25 @@ const CompanySetup: React.FC<CompanySetupProps> = ({ data, onChange }) => {
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-3">Working Days & Hours</label>
+                        <span className="block text-sm font-medium text-ink-2 mb-2.5">Working days</span>
                         <div className="flex flex-wrap gap-2">
                             {days.map(day => (
                                 <button
                                     key={day}
+                                    type="button"
                                     onClick={() => toggleWorkingDay(day)}
-                                    className={`px-4 py-2 text-sm font-medium rounded-lg border transition-all ${data.workingDays.includes(day)
-                                        ? 'bg-blue-600 text-white border-blue-600'
-                                        : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                                        }`}
+                                    className={`px-3.5 py-2 text-xs font-medium rounded-input border transition-colors ${
+                                        data.workingDays.includes(day)
+                                            ? 'bg-accent text-accent-foreground border-accent'
+                                            : 'bg-paper text-ink-2 border-rule hover:border-rule-2'
+                                    }`}
                                 >
-                                    {day}
+                                    {day.charAt(0) + day.slice(1).toLowerCase()}
                                 </button>
                             ))}
                         </div>
-                        <p className="text-xs text-slate-500 mt-2">Select the typical working days for your organization.</p>
+                        <p className="text-xs text-muted-ink mt-2">Select the typical working days for your organization.</p>
                     </div>
-
                 </div>
             </div>
         </div>

@@ -1,188 +1,174 @@
 const express = require('express');
 const { authenticate, requireAdmin } = require('../middleware/auth.cjs');
 const { writeAudit } = require('../services/audit.cjs');
-const { notifyAssignment, evaluateProjectThresholds } = require('../services/projectAlerts.cjs');
-const router = express.Router();
+const pmsService = require('../services/pmsService.cjs');
 
+const router = express.Router();
 router.use(authenticate);
-const db = require('../db.cjs');
 
 const isAdmin = req => req.user.role === 'ADMIN';
 
-// Employees see project metadata but never internal budgets, cost rates or billing rates.
-function sanitizeProject(project, admin) {
-    if (admin) return project;
-    const { budgetAmount, globalRate, monthlyHourCap, ...rest } = project;
-    void budgetAmount;
-    void globalRate;
-    void monthlyHourCap;
-    return {
-        ...rest,
-        teamMembers: (project.teamMembers || []).map(m => ({
-            userId: m.userId,
-            role: m.role,
-            accessLevel: m.accessLevel,
-        })),
-        milestones: (project.milestones || []).map(m => ({
-            id: m.id,
-            name: m.name,
-            estimatedHours: m.estimatedHours,
-            deadline: m.deadline,
-            status: m.status,
-        })),
-    };
-}
-
-const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
-
-const entryMs = entry => {
-    if (typeof entry.durationMs === 'number') return entry.durationMs;
-    if (typeof entry.durationSeconds === 'number') return entry.durationSeconds * 1000;
-    return (Number(entry.durationMinutes) || 0) * 60000;
-};
-
-// Adds client name and live hours-to-date so project tables and reports don't show blanks.
-function enrichProject(project, clientMap, hoursByProject) {
-    const client = clientMap.get(project.clientId);
-    const agg = hoursByProject.get(project.id) || { totalMs: 0, billableMs: 0 };
-    const manager = (project.teamMembers || []).find(m => m.role === 'PROJECT_MANAGER');
-    const managerUser = manager ? db.users.findById(manager.userId) : null;
-    return {
-        ...project,
-        clientName: client ? client.name : '',
-        clientCode: client ? (client.code || '') : '',
-        managerName: managerUser ? managerUser.name : '',
-        usedHours: round2(agg.totalMs / 3600000),
-        billableHours: round2(agg.billableMs / 3600000),
-    };
-}
-
-function buildProjectContext() {
-    const clientMap = new Map((db.data.clients || []).map(c => [c.id, c]));
-    const hoursByProject = new Map();
-    (db.data.entries || []).forEach(entry => {
-        const ms = entryMs(entry);
-        const agg = hoursByProject.get(entry.projectId) || { totalMs: 0, billableMs: 0 };
-        agg.totalMs += ms;
-        if (entry.isBillable) agg.billableMs += ms;
-        hoursByProject.set(entry.projectId, agg);
-    });
-    return { clientMap, hoursByProject };
-}
-
-// Get all projects
-router.get('/', (req, res) => {
-    const { clientMap, hoursByProject } = buildProjectContext();
-    const projects = db.data.projects || [];
-    res.json(projects.map(p => enrichProject(sanitizeProject(p, isAdmin(req)), clientMap, hoursByProject)));
+// GET /api/projects — Admins see all projects + financials; Employees see ONLY assigned projects & personal compensation
+router.get('/', async (req, res) => {
+    if (isAdmin(req)) {
+        const projects = await pmsService.listProjects();
+        return res.json(projects);
+    }
+    const assigned = await pmsService.getEmployeeProjects(req.user.id);
+    return res.json(assigned);
 });
 
-// Get project by ID
-router.get('/:id', (req, res) => {
-    const project = (db.data.projects || []).find(p => p.id === req.params.id);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
-    const { clientMap, hoursByProject } = buildProjectContext();
-    res.json(enrichProject(sanitizeProject(project, isAdmin(req)), clientMap, hoursByProject));
+// GET /api/projects/:projectId/team-payouts — Unified contributor + payout merge (Admin only)
+router.get('/:projectId/team-payouts', requireAdmin, async (req, res) => {
+    const result = await pmsService.getProjectTeamAndPayouts(req.params.projectId);
+    if (!result) {
+        return res.status(404).json({ error: 'Project not found' });
+    }
+    res.json(result);
 });
 
-// Create project (admin only)
-router.post('/', requireAdmin, (req, res) => {
-    const body = req.body || {};
-    if (!body.name || !body.clientId) {
-        return res.status(400).json({ error: 'name and clientId are required' });
+// GET /api/projects/:projectId/change-requests — List CRs for project
+router.get('/:projectId/change-requests', requireAdmin, async (req, res) => {
+    const project = await pmsService.getProjectById(req.params.projectId);
+    if (!project) {
+        return res.status(404).json({ error: 'Project not found' });
     }
-    if (!(db.data.clients || []).some(c => c.id === body.clientId)) {
-        return res.status(400).json({ error: 'Unknown clientId' });
-    }
+    const crs = await pmsService.listChangeRequests(req.params.projectId);
+    res.json(crs);
+});
 
-    if (!db.data.projects) db.data.projects = [];
-    const project = {
-        id: `proj_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-        ...body,
-        createdBy: req.user.id,
-        createdByName: (db.users.findById(req.user.id) || {}).name || req.user.email,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-    };
-    db.data.projects.push(project);
-    db.save();
-
-    notifyAssignment(project, (project.teamMembers || []).map(m => m.userId));
-
-    writeAudit({
+// POST /api/projects/:projectId/change-requests — Create last-minute client change
+router.post('/:projectId/change-requests', requireAdmin, async (req, res) => {
+    const created = await pmsService.createChangeRequest(req.params.projectId, req.body || {});
+    await writeAudit({
         req,
         module: 'PROJECTS',
         action: 'CREATE',
-        target: { type: 'PROJECT', id: project.id, name: project.name },
-        summary: `Created project ${project.name}`,
+        target: { type: 'CHANGE_REQUEST', id: created.id, name: created.title },
+        summary: `Added ${created.isBillable ? 'billable' : 'unbilled'} change request "${created.title}" on project ${req.params.projectId}`,
     });
-
-    res.status(201).json(project);
+    res.status(201).json(created);
 });
 
-// Update project (admin only)
-router.put('/:id', requireAdmin, (req, res) => {
-    const index = (db.data.projects || []).findIndex(p => p.id === req.params.id);
-    if (index === -1) return res.status(404).json({ error: 'Project not found' });
-
-    const body = req.body || {};
-    if (body.name !== undefined && !body.name) {
-        return res.status(400).json({ error: 'Project name cannot be empty' });
+// POST /api/projects/:projectId/assignments — Assign core member with fixed Project Base Pay + PayoutLedger
+router.post('/:projectId/assignments', requireAdmin, async (req, res) => {
+    try {
+        const assignment = await pmsService.assignProjectMember(req.params.projectId, req.body || {});
+        await writeAudit({
+            req,
+            module: 'PROJECTS',
+            action: 'CREATE',
+            target: { type: 'PROJECT_ASSIGNMENT', id: assignment.id, name: `${assignment.fullName} · ${assignment.assignedRole}` },
+            summary: `Assigned ${assignment.fullName} to project ${req.params.projectId} with base pay ${assignment.fixedPayAmount}`,
+        });
+        res.status(201).json(assignment);
+    } catch (err) {
+        if (err.code === '23505') {
+            return res.status(409).json({ error: 'Employee is already assigned as a core member of this project' });
+        }
+        throw err;
     }
-    if (body.clientId !== undefined && !(db.data.clients || []).some(c => c.id === body.clientId)) {
-        return res.status(400).json({ error: 'Unknown clientId' });
+});
+
+// PATCH /api/projects/:projectId/assignments/:assignmentId — Update fixed pay / hours / payout status
+router.patch('/:projectId/assignments/:assignmentId', requireAdmin, async (req, res) => {
+    const updated = await pmsService.updateProjectAssignment(req.params.projectId, req.params.assignmentId, req.body || {});
+    if (!updated) {
+        return res.status(404).json({ error: 'Assignment not found' });
     }
-
-    const existing = db.data.projects[index];
-    const previousMemberIds = new Set((existing.teamMembers || []).map(m => m.userId).filter(Boolean));
-
-    db.data.projects[index] = {
-        ...existing,
-        ...body,
-        id: existing.id,
-        createdBy: existing.createdBy || req.user.id,
-        createdAt: existing.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-    };
-    db.save();
-
-    // Only members added by this update get a fresh assignment email.
-    const updated = db.data.projects[index];
-    const addedMembers = (updated.teamMembers || [])
-        .filter(m => m.userId && !previousMemberIds.has(m.userId));
-    if (addedMembers.length > 0) {
-        notifyAssignment(updated, addedMembers.map(m => m.userId));
-    }
-    evaluateProjectThresholds(updated.id, { req });
-
-    writeAudit({
+    await writeAudit({
         req,
-        module: 'PROJECTS',
+        module: 'PAYOUTS',
         action: 'UPDATE',
-        target: { type: 'PROJECT', id: db.data.projects[index].id, name: db.data.projects[index].name },
-        summary: `Updated project ${db.data.projects[index].name}`,
+        target: { type: 'PROJECT_ASSIGNMENT', id: updated.id, name: updated.fullName },
+        summary: `Updated assignment for ${updated.fullName} (Base Pay: ${updated.fixedPayAmount}, Status: ${updated.payoutStatus})`,
     });
-
-    res.json(db.data.projects[index]);
+    res.json(updated);
 });
 
-// Delete project (admin only)
-router.delete('/:id', requireAdmin, (req, res) => {
-    const project = (db.data.projects || []).find(p => p.id === req.params.id);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+// DELETE /api/projects/:projectId/assignments/:assignmentId
+router.delete('/:projectId/assignments/:assignmentId', requireAdmin, async (req, res) => {
+    const removed = await pmsService.removeProjectAssignment(req.params.projectId, req.params.assignmentId);
+    if (!removed) {
+        return res.status(404).json({ error: 'Assignment not found' });
+    }
+    res.json({ success: true });
+});
 
-    db.data.projects = db.data.projects.filter(p => p.id !== req.params.id);
-    db.save();
+// GET /api/projects/:id — Single project details (Admin: full; Employee: assigned workspace only)
+router.get('/:id', async (req, res) => {
+    if (isAdmin(req)) {
+        const project = await pmsService.getProjectById(req.params.id);
+        if (!project) return res.status(404).json({ error: 'Project not found' });
+        return res.json(project);
+    }
+    const workspace = await pmsService.getEmployeeProjectWorkspace(req.params.id, req.user.id);
+    if (!workspace) {
+        return res.status(404).json({ error: 'Project not found or not assigned to you' });
+    }
+    return res.json(workspace);
+});
 
-    writeAudit({
+// POST /api/projects — Manual Project Setup (cost + FX lock + optional initial core assignments)
+router.post('/', requireAdmin, async (req, res) => {
+    try {
+        const created = await pmsService.createProjectWithManualSetup(req.body || {}, req.user.id);
+        await writeAudit({
+            req,
+            module: 'PROJECTS',
+            action: 'CREATE',
+            target: { type: 'PROJECT', id: created.id, name: created.title },
+            summary: `Created project ${created.projectCode} (${created.title}) with locked revenue ${created.baseRevenueLocked}`,
+        });
+        res.status(201).json(created);
+    } catch (err) {
+        if (err.code === '23505') {
+            return res.status(409).json({ error: 'Project code already exists' });
+        }
+        throw err;
+    }
+});
+
+// PUT /api/projects/:id
+router.put('/:id', requireAdmin, async (req, res) => {
+    try {
+        const updated = await pmsService.updateProject(req.params.id, req.body || {});
+        if (!updated) return res.status(404).json({ error: 'Project not found' });
+        await writeAudit({
+            req,
+            module: 'PROJECTS',
+            action: 'UPDATE',
+            target: { type: 'PROJECT', id: updated.id, name: updated.title },
+            summary: `Updated project ${updated.projectCode} (${updated.title})`,
+        });
+        res.json(updated);
+    } catch (err) {
+        if (err.code === '23505') {
+            return res.status(409).json({ error: 'Project code already exists' });
+        }
+        throw err;
+    }
+});
+
+// DELETE /api/projects/:id
+router.delete('/:id', requireAdmin, async (req, res) => {
+    try {
+        const deleted = await pmsService.deleteProject(req.params.id);
+        if (!deleted) return res.status(404).json({ error: 'Project not found' });
+    } catch (err) {
+        if (err.code === '23503') {
+            return res.status(409).json({ error: 'Cannot delete project with immutable payout ledger entries. Mark it COMPLETED or CANCELLED instead.' });
+        }
+        throw err;
+    }
+    await writeAudit({
         req,
         module: 'PROJECTS',
         action: 'DELETE',
         severity: 'WARNING',
-        target: { type: 'PROJECT', id: project.id, name: project.name },
-        summary: `Deleted project ${project.name}`,
+        target: { type: 'PROJECT', id: req.params.id, name: req.params.id },
+        summary: `Deleted project ${req.params.id}`,
     });
-
     res.json({ success: true });
 });
 

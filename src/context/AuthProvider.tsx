@@ -14,6 +14,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 .then(me => {
                     const authUser: AuthUser = {
                         id: me.id,
+                        employeeCode: me.employeeCode,
                         name: me.name,
                         email: me.email,
                         role: me.role,

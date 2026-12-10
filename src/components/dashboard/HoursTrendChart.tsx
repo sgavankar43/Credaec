@@ -1,71 +1,140 @@
 import React, { useEffect, useState } from 'react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { apiClient } from '../../services/apiClient';
-import type { TimeEntry } from '../../types/schema';
-import { startOfWeek, endOfWeek, eachDayOfInterval, format, isSameDay, parseISO } from 'date-fns';
-import { durationToSeconds } from '../../lib/duration';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import {
+    eachDayOfInterval,
+    endOfMonth,
+    endOfWeek,
+    format,
+    isSameDay,
+    parseISO,
+    startOfMonth,
+    startOfWeek,
+    subWeeks,
+} from 'date-fns';
+import { pmsService } from '../../services/pmsService';
+import type { TimeLog } from '../../types/schema';
+
+type TrendPeriod = 'THIS_WEEK' | 'LAST_WEEK' | 'THIS_MONTH';
+
+const PERIOD_LABELS: Record<TrendPeriod, string> = {
+    THIS_WEEK: 'This Week',
+    LAST_WEEK: 'Last Week',
+    THIS_MONTH: 'This Month',
+};
 
 const HoursTrendChart: React.FC = () => {
-    const [entries, setEntries] = useState<TimeEntry[]>([]);
+    const [logs, setLogs] = useState<TimeLog[]>([]);
+    const [period, setPeriod] = useState<TrendPeriod>('THIS_WEEK');
 
     useEffect(() => {
-        apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
-        const interval = setInterval(() => {
-            apiClient.get<TimeEntry[]>('/entries').then(setEntries).catch(() => {});
-        }, 5000);
-        return () => clearInterval(interval);
+        let cancelled = false;
+        const load = () => {
+            pmsService
+                .listTimeLogs()
+                .then(data => {
+                    if (!cancelled) setLogs(Array.isArray(data) ? data : []);
+                })
+                .catch(() => {});
+        };
+        load();
+        const interval = setInterval(load, 10000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
     }, []);
 
     const now = new Date();
-    const start = startOfWeek(now, { weekStartsOn: 1 });
-    const end = endOfWeek(now, { weekStartsOn: 1 });
+    const { start, end } = (() => {
+        if (period === 'LAST_WEEK') {
+            const ref = subWeeks(now, 1);
+            return {
+                start: startOfWeek(ref, { weekStartsOn: 1 }),
+                end: endOfWeek(ref, { weekStartsOn: 1 }),
+            };
+        }
+        if (period === 'THIS_MONTH') {
+            return {
+                start: startOfMonth(now),
+                end: endOfMonth(now),
+            };
+        }
+        return {
+            start: startOfWeek(now, { weekStartsOn: 1 }),
+            end: endOfWeek(now, { weekStartsOn: 1 }),
+        };
+    })();
+
     const days = eachDayOfInterval({ start, end });
 
     const data = days.map(day => {
-        const dayEntries = entries.filter(e => isSameDay(parseISO(e.date || new Date().toISOString()), day));
-        const totalSeconds = dayEntries.reduce((sum, e) => sum + durationToSeconds(e), 0);
-        const billableSeconds = dayEntries.filter(e => e.isBillable).reduce((sum, e) => sum + durationToSeconds(e), 0);
+        const dayLogs = logs.filter(l => l.loggedDate && isSameDay(parseISO(l.loggedDate), day));
+        const baseline = dayLogs
+            .filter(l => l.workType === 'BASELINE')
+            .reduce((sum, l) => sum + Number(l.hoursLogged || 0), 0);
+        const changeReq = dayLogs
+            .filter(l => l.workType === 'CHANGE_REQUEST')
+            .reduce((sum, l) => sum + Number(l.hoursLogged || 0), 0);
 
         return {
-            name: format(day, 'EEE'),
-            total: Math.round((totalSeconds / 3600) * 100) / 100,
-            billable: Math.round((billableSeconds / 3600) * 100) / 100
+            name: period === 'THIS_MONTH' ? format(day, 'd') : format(day, 'EEE'),
+            baseline: Math.round(baseline * 100) / 100,
+            changeReq: Math.round(changeReq * 100) / 100,
         };
     });
 
     return (
-        <div className="bg-white p-6 rounded-xl border border-slate-100 shadow-sm h-96">
-            <div className="flex items-center justify-between mb-6">
-                <h3 className="text-lg font-semibold text-slate-800">Hours Trend (This Week)</h3>
-                <select className="text-sm border-gray-300 rounded-md shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50 p-1">
-                    <option>This Week</option>
-                    <option>Last Week</option>
-                    <option>This Month</option>
+        <div className="erp-panel p-5 h-96 flex flex-col">
+            <div className="flex items-center justify-between mb-4 pb-3 border-b border-rule">
+                <div>
+                    <h2 className="text-base font-semibold text-ink">Hours Trend ({PERIOD_LABELS[period]})</h2>
+                    <p className="text-xs text-muted-ink">Baseline scope vs change request hours</p>
+                </div>
+                <select
+                    aria-label="Hours trend period"
+                    value={period}
+                    onChange={e => setPeriod(e.target.value as TrendPeriod)}
+                    className="erp-select text-xs w-auto"
+                >
+                    <option value="THIS_WEEK">This Week</option>
+                    <option value="LAST_WEEK">Last Week</option>
+                    <option value="THIS_MONTH">This Month</option>
                 </select>
             </div>
 
-            <div className="h-72 w-full" style={{ minWidth: 0, minHeight: 0 }}>
+            <div className="flex-1 w-full min-h-0">
                 <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+                    <AreaChart data={data} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
                         <defs>
-                            <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.1} />
-                                <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
+                            <linearGradient id="colorBase" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="var(--color-accent)" stopOpacity={0.18} />
+                                <stop offset="95%" stopColor="var(--color-accent)" stopOpacity={0} />
                             </linearGradient>
-                            <linearGradient id="colorBillable" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#10b981" stopOpacity={0.1} />
-                                <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                            <linearGradient id="colorCR" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="5%" stopColor="var(--color-signal)" stopOpacity={0.18} />
+                                <stop offset="95%" stopColor="var(--color-signal)" stopOpacity={0} />
                             </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                        <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#64748b' }} />
-                        <YAxis axisLine={false} tickLine={false} tick={{ fill: '#64748b' }} />
-                        <Tooltip
-                            contentStyle={{ backgroundColor: '#fff', borderRadius: '8px', border: '1px solid #e2e8f0' }}
-                            itemStyle={{ color: '#1e293b' }}
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                        <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                        <Tooltip />
+                        <Area
+                            type="monotone"
+                            dataKey="baseline"
+                            name="Baseline Hrs"
+                            stroke="var(--color-accent)"
+                            fillOpacity={1}
+                            fill="url(#colorBase)"
                         />
-                        <Area type="monotone" dataKey="total" stroke="#3b82f6" strokeWidth={3} fillOpacity={1} fill="url(#colorTotal)" name="Total Hours" />
-                        <Area type="monotone" dataKey="billable" stroke="#10b981" strokeWidth={3} fillOpacity={1} fill="url(#colorBillable)" name="Billable Hours" />
+                        <Area
+                            type="monotone"
+                            dataKey="changeReq"
+                            name="Change Request Hrs"
+                            stroke="var(--color-signal)"
+                            fillOpacity={1}
+                            fill="url(#colorCR)"
+                        />
                     </AreaChart>
                 </ResponsiveContainer>
             </div>

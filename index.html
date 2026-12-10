@@ -3,35 +3,21 @@
 
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+  <link rel="icon" type="image/png" href="/credence-logo.png" />
+  <link rel="apple-touch-icon" href="/credence-logo.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Credence Timesheet is an enterprise project management, employee onboarding, live time tracking, and workforce hours analytics web app." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <title>credence-time-tracker</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <title>Credence Timesheet</title>
 </head>
 
 <body>
   <div id="root"></div>
-
-  <script>
-    window.onerror = function (msg, url, lineNo, columnNo, error) {
-      var div = document.createElement('div');
-      div.style.color = 'white';
-      div.style.backgroundColor = 'red';
-      div.style.padding = '20px';
-      div.style.fontSize = '20px';
-      div.style.position = 'fixed';
-      div.style.top = '0';
-      div.style.left = '0';
-      div.style.width = '100%';
-      div.style.zIndex = '9999';
-      div.innerText = 'Global Error: ' + msg + '\nLocation: ' + url + ':' + lineNo + ':' + columnNo;
-      document.body.appendChild(div);
-      console.error('Global Error detected:', msg, error);
-      return false;
-    };
-  </script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 

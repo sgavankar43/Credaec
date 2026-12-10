@@ -51,151 +51,160 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
 
     if (!isOpen) return null;
 
-    // Use Portal to render outside of parent stacking context
     return ReactDOM.createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 font-sans text-gray-900 dark:text-gray-100">
-            {/* Backdrop */}
-            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
+        <div className="erp-modal-backdrop font-sans text-ink">
+            <div className="fixed inset-0" onClick={onClose} />
 
-            {/* Modal Content */}
-            <div className="relative bg-white dark:bg-slate-800 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 border dark:border-slate-700">
-
-                {/* Header */}
-                <div className="flex border-b border-gray-100 dark:border-slate-700">
+            <div className="erp-panel relative z-10 w-full max-w-2xl overflow-hidden shadow-popover">
+                <div className="flex border-b border-rule relative">
                     <button
+                        type="button"
                         onClick={() => setActiveTab('PROFILE')}
-                        className={`flex-1 py-4 text-sm font-medium text-center transition-colors ${activeTab === 'PROFILE' ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50 dark:bg-blue-900/20' : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-750'}`}
+                        className={`flex-1 py-3.5 text-sm font-medium text-center transition-colors border-b-2 ${
+                            activeTab === 'PROFILE'
+                                ? 'text-accent border-accent bg-accent-soft/40'
+                                : 'text-muted-ink border-transparent hover:text-ink hover:bg-paper-2'
+                        }`}
                     >
-                        <div className="flex items-center justify-center space-x-2">
+                        <div className="flex items-center justify-center gap-2">
                             <User className="h-4 w-4" />
                             <span>{t('My Profile', 'My Profile')}</span>
                         </div>
                     </button>
                     <button
+                        type="button"
                         onClick={() => setActiveTab('SETTINGS')}
-                        className={`flex-1 py-4 text-sm font-medium text-center transition-colors ${activeTab === 'SETTINGS' ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50/50 dark:bg-blue-900/20' : 'text-gray-500 dark:text-slate-400 hover:text-gray-700 dark:hover:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-750'}`}
+                        className={`flex-1 py-3.5 text-sm font-medium text-center transition-colors border-b-2 ${
+                            activeTab === 'SETTINGS'
+                                ? 'text-accent border-accent bg-accent-soft/40'
+                                : 'text-muted-ink border-transparent hover:text-ink hover:bg-paper-2'
+                        }`}
                     >
-                        <div className="flex items-center justify-center space-x-2">
+                        <div className="flex items-center justify-center gap-2">
                             <Settings className="h-4 w-4" />
                             <span>{t('Preferences', 'Preferences')}</span>
                         </div>
                     </button>
 
-                    {/* Close Button */}
-                    <button onClick={onClose} className="absolute top-4 right-4 p-1 rounded-full hover:bg-gray-100 dark:hover:bg-slate-700 text-gray-400 hover:text-gray-600 dark:hover:text-slate-200 transition-colors">
-                        <X className="h-5 w-5" />
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close modal"
+                        className="absolute top-3 right-3 p-1.5 rounded-input hover:bg-paper-2 text-muted-ink hover:text-ink transition-colors"
+                    >
+                        <X className="h-4 w-4" />
                     </button>
                 </div>
 
-                {/* Body */}
-                <div className="p-8 min-h-[400px]">
+                <div className="p-6 lg:p-8 min-h-[380px]">
                     {activeTab === 'PROFILE' ? (
-                        <div className="space-y-8 animate-in slide-in-from-left-4 duration-300">
-                            {/* Profile Header */}
-                            <div className="flex items-center space-x-6">
-                                <div className="h-24 w-24 rounded-full bg-blue-600 flex items-center justify-center text-white text-3xl font-bold shadow-lg ring-4 ring-blue-50 dark:ring-blue-900">
+                        <div className="space-y-6">
+                            <div className="flex items-center gap-5">
+                                <div className="h-16 w-16 rounded-card bg-accent text-accent-foreground flex items-center justify-center text-xl font-semibold shrink-0">
                                     {user?.avatarInitials}
                                 </div>
-                                <div>
-                                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white">{user?.name}</h2>
-                                    <p className="text-gray-500 dark:text-slate-400 font-medium">{user?.designation}</p>
-                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-400 mt-2">
+                                <div className="min-w-0">
+                                    <h2 className="text-xl font-semibold text-ink">{user?.name}</h2>
+                                    <p className="text-sm text-muted-ink">{user?.designation}</p>
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-success-soft text-success mt-2">
                                         Active Employee
                                     </span>
                                 </div>
                             </div>
 
-                            {/* Details Grid */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-gray-50 dark:bg-slate-750 p-6 rounded-xl border border-gray-100 dark:border-slate-700">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 erp-well p-5 border border-rule">
                                 <div className="space-y-1">
-                                    <label className="text-xs font-medium text-gray-500 dark:text-slate-400 uppercase tracking-wider flex items-center">
-                                        <Mail className="h-3 w-3 mr-1.5" /> Email Address
-                                    </label>
-                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">{user?.email}</p>
+                                    <span className="text-xs font-medium text-muted-ink flex items-center gap-1.5">
+                                        <Mail className="h-3.5 w-3.5" /> Email address
+                                    </span>
+                                    <p className="text-sm font-medium text-ink">{user?.email}</p>
                                 </div>
                                 <div className="space-y-1">
-                                    <label className="text-xs font-medium text-gray-500 dark:text-slate-400 uppercase tracking-wider flex items-center">
-                                        <Shield className="h-3 w-3 mr-1.5" /> Role Access
-                                    </label>
-                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">{user?.role === 'ADMIN' ? 'Full Administrator Access' : 'Standard Employee Access'}</p>
+                                    <span className="text-xs font-medium text-muted-ink flex items-center gap-1.5">
+                                        <Shield className="h-3.5 w-3.5" /> Role access
+                                    </span>
+                                    <p className="text-sm font-medium text-ink">
+                                        {user?.role === 'ADMIN' ? 'Full Administrator Access' : 'Standard Employee Access'}
+                                    </p>
                                 </div>
                                 <div className="space-y-1">
-                                    <label className="text-xs font-medium text-gray-500 dark:text-slate-400 uppercase tracking-wider flex items-center">
-                                        <BadgeCheck className="h-3 w-3 mr-1.5" /> Department
-                                    </label>
-                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">{user?.department || '—'}</p>
+                                    <span className="text-xs font-medium text-muted-ink flex items-center gap-1.5">
+                                        <BadgeCheck className="h-3.5 w-3.5" /> Department
+                                    </span>
+                                    <p className="text-sm font-medium text-ink">{user?.department || 'Not assigned'}</p>
                                 </div>
                                 <div className="space-y-1">
-                                    <label className="text-xs font-medium text-gray-500 dark:text-slate-400 uppercase tracking-wider flex items-center">
-                                        <BadgeCheck className="h-3 w-3 mr-1.5" /> Employee ID
-                                    </label>
-                                    <p className="text-sm font-medium text-gray-900 dark:text-slate-200">{user?.id}</p>
+                                    <span className="text-xs font-medium text-muted-ink flex items-center gap-1.5">
+                                        <BadgeCheck className="h-3.5 w-3.5" /> Employee ID
+                                    </span>
+                                    <p className="text-sm font-medium text-ink font-mono">{user?.id}</p>
                                 </div>
                             </div>
                         </div>
                     ) : (
-                        <div className="space-y-8 animate-in slide-in-from-right-4 duration-300">
-                            <div>
-                                <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">Application Settings</h3>
-                                <div className="space-y-4">
-
-                                    {/* Setting Item */}
-                                    <div className="flex items-center justify-between p-4 rounded-lg border border-gray-200 dark:border-slate-700 hover:border-blue-200 dark:hover:border-blue-800 hover:bg-blue-50/30 dark:hover:bg-blue-900/10 transition-all">
-                                        <div className="flex items-center space-x-3">
-                                            <div className="p-2 bg-blue-100 dark:bg-blue-900/40 rounded-lg text-blue-600 dark:text-blue-400">
-                                                <Bell className="h-5 w-5" />
-                                            </div>
-                                            <div>
-                                                <p className="font-medium text-gray-900 dark:text-white">Email Notifications</p>
-                                                <p className="text-sm text-gray-500 dark:text-slate-400">Receive weekly summaries and alerts</p>
-                                            </div>
+                        <div className="space-y-5">
+                            <h3 className="text-base font-semibold text-ink">Application Settings</h3>
+                            <div className="space-y-3">
+                                <div className="flex items-center justify-between p-4 rounded-card border border-rule hover:bg-paper-2 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2 bg-accent-soft rounded-input text-accent">
+                                            <Bell className="h-4 w-4" />
                                         </div>
-                                        <label className="relative inline-flex items-center cursor-pointer">
-                                            <input type="checkbox" checked={emailNotifs} onChange={() => setEmailNotifs(!emailNotifs)} className="sr-only peer" />
-                                            <div className="w-11 h-6 bg-gray-200 dark:bg-slate-600 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-100 dark:peer-focus:ring-blue-900 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                                        </label>
-                                    </div>
-
-                                    {/* Setting Item - Language */}
-                                    <div className="flex items-center justify-between p-4 rounded-lg border border-gray-200 dark:border-slate-700 hover:border-blue-200 dark:hover:border-blue-800 hover:bg-blue-50/30 dark:hover:bg-blue-900/10 transition-all">
-                                        <div className="flex items-center space-x-3">
-                                            <div className="p-2 bg-emerald-100 dark:bg-emerald-900/40 rounded-lg text-emerald-600 dark:text-emerald-400">
-                                                <Globe className="h-5 w-5" />
-                                            </div>
-                                            <div>
-                                                <p className="font-medium text-gray-900 dark:text-white">Language</p>
-                                                <p className="text-sm text-gray-500 dark:text-slate-400">Select your preferred system language</p>
-                                            </div>
+                                        <div>
+                                            <p className="text-sm font-medium text-ink">Email Notifications</p>
+                                            <p className="text-xs text-muted-ink">Receive weekly summaries and alerts</p>
                                         </div>
-                                        <select
-                                            value={language}
-                                            onChange={(e) => setLanguage(e.target.value as Language)}
-                                            className="block w-40 pl-3 pr-10 py-2 text-base border-gray-300 dark:border-slate-600 dark:bg-slate-800 dark:text-white focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md"
-                                        >
-                                            <option>English (US)</option>
-                                            <option>Spanish</option>
-                                            <option>French</option>
-                                            <option>German</option>
-                                        </select>
                                     </div>
+                                    <label className="relative inline-flex items-center cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={emailNotifs}
+                                            onChange={() => setEmailNotifs(!emailNotifs)}
+                                            className="sr-only peer"
+                                        />
+                                        <div className="w-10 h-5 bg-rule-2 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-focus rounded-full peer peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-paper after:rounded-full after:h-4 after:w-4 after:transition-transform peer-checked:bg-accent" />
+                                    </label>
+                                </div>
 
+                                <div className="flex items-center justify-between p-4 rounded-card border border-rule hover:bg-paper-2 transition-colors gap-4">
+                                    <div className="flex items-center gap-3">
+                                        <div className="p-2 bg-success-soft rounded-input text-success">
+                                            <Globe className="h-4 w-4" />
+                                        </div>
+                                        <div>
+                                            <p className="text-sm font-medium text-ink">Language</p>
+                                            <p className="text-xs text-muted-ink">Select your preferred system language</p>
+                                        </div>
+                                    </div>
+                                    <select
+                                        aria-label="System language"
+                                        value={language}
+                                        onChange={(e) => setLanguage(e.target.value as Language)}
+                                        className="erp-select w-40"
+                                    >
+                                        <option>English (US)</option>
+                                        <option>Spanish</option>
+                                        <option>French</option>
+                                        <option>German</option>
+                                    </select>
                                 </div>
                             </div>
                         </div>
                     )}
                 </div>
 
-                {/* Footer */}
-                <div className="bg-gray-50 dark:bg-slate-800/50 px-8 py-4 border-t border-gray-100 dark:border-slate-700 flex justify-end">
+                <div className="bg-paper-2 px-6 py-4 border-t border-rule flex justify-end gap-3">
                     <button
+                        type="button"
                         onClick={onClose}
-                        className="px-4 py-2 bg-white dark:bg-slate-700 border border-gray-300 dark:border-slate-600 rounded-lg text-sm font-medium text-gray-700 dark:text-slate-200 hover:bg-gray-50 dark:hover:bg-slate-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+                        className="erp-btn erp-btn-secondary"
                     >
                         Close
                     </button>
                     {activeTab === 'SETTINGS' && (
                         <button
-                            className="ml-3 px-4 py-2 bg-blue-600 border border-transparent rounded-lg text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-60"
+                            type="button"
+                            className="erp-btn erp-btn-primary"
                             onClick={handleSave}
                             disabled={saving}
                         >
@@ -203,7 +212,6 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
                         </button>
                     )}
                 </div>
-
             </div>
         </div>,
         document.body

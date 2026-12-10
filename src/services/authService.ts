@@ -1,13 +1,32 @@
 import { apiClient, setTokens, logoutSession } from './apiClient';
-import type { AuthUser } from '../context/AuthContext';
+import type { Notification, Role } from '../types/schema';
 
-interface LoginResponse {
+export interface LoginResponse {
     accessToken: string;
     refreshToken: string;
-    user: AuthUser;
+    user: {
+        id: string;
+        employeeCode?: string;
+        name: string;
+        email: string;
+        role: Role;
+        avatarInitials: string;
+        designation?: string;
+        department?: string;
+    };
 }
 
-interface MeResponse extends AuthUser {
+export interface UserProfile {
+    id: string;
+    employeeCode: string;
+    name: string;
+    email: string;
+    role: Role;
+    avatarInitials: string;
+    designation?: string;
+    department?: string;
+    isActive?: boolean;
+    createdAt?: string;
     emailPrefs?: {
         taskAssign: boolean;
         taskUpdate: boolean;
@@ -15,93 +34,123 @@ interface MeResponse extends AuthUser {
     };
 }
 
+export interface DirectoryUser {
+    id: string;
+    employeeCode: string;
+    name: string;
+    avatarInitials: string;
+    designation?: string;
+    department?: string;
+    role: Role;
+}
+
+export interface BulkEmployeeRow {
+    employeeCode?: string;
+    name: string;
+    email: string;
+    department?: string;
+    designation?: string;
+    role?: string;
+    password?: string;
+}
+
+export interface BulkUploadResult {
+    created: UserProfile[];
+    skipped: Array<{ row: number; email?: string; reason: string }>;
+    errors: Array<{ row: number; email?: string; reason: string }>;
+    emailsSent: number;
+    emailConfigured: boolean;
+    summary: {
+        totalRows: number;
+        createdCount: number;
+        skippedCount: number;
+        errorCount: number;
+    };
+}
+
 export const authService = {
-    async login(email: string, password: string): Promise<AuthUser> {
-        const data = await apiClient.post<LoginResponse>('/auth/login', { email, password });
-        setTokens(data.accessToken, data.refreshToken);
-        return data.user;
-    },
-
-    async getMe(): Promise<MeResponse> {
-        return apiClient.get<MeResponse>('/auth/me');
-    },
-
-    async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-        await apiClient.post('/auth/change-password', { currentPassword, newPassword });
-    },
-
-    async forgotPassword(email: string): Promise<void> {
-        await apiClient.post('/auth/forgot-password', { email });
-    },
-
-    async resetPassword(token: string, newPassword: string): Promise<void> {
-        await apiClient.post('/auth/reset-password', { token, newPassword });
+    async login(email: string, password: string): Promise<LoginResponse['user']> {
+        const res = await apiClient.post<LoginResponse>('/auth/login', { email, password });
+        setTokens(res.accessToken, res.refreshToken);
+        return res.user;
     },
 
     async logout(): Promise<void> {
         await logoutSession();
     },
-};
 
-export interface Notification {
-    id: string;
-    userId: string;
-    title: string;
-    message: string;
-    type: string | null;
-    isRead: boolean;
-    emailSent: boolean;
-    createdAt: string;
-}
+    async getMe(): Promise<UserProfile> {
+        return apiClient.get<UserProfile>('/auth/me');
+    },
+
+    async updateProfile(data: { name?: string; designation?: string; department?: string; emailPrefs?: Record<string, boolean> }): Promise<UserProfile> {
+        return apiClient.put<UserProfile>('/auth/profile', data);
+    },
+
+    async changePassword(currentPassword: string, newPassword: string): Promise<{ message: string }> {
+        return apiClient.post('/auth/change-password', { currentPassword, newPassword });
+    },
+
+    async forgotPassword(email: string): Promise<{ message: string; resetToken?: string; resetUrl?: string }> {
+        return apiClient.post('/auth/forgot-password', { email });
+    },
+
+    async resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+        return apiClient.post('/auth/reset-password', { token, newPassword });
+    },
+
+    async getDirectory(): Promise<DirectoryUser[]> {
+        return apiClient.get<DirectoryUser[]>('/users/directory');
+    },
+
+    async getUsers(params?: { role?: string; active?: string; q?: string }): Promise<UserProfile[]> {
+        const search = new URLSearchParams();
+        if (params?.role) search.set('role', params.role);
+        if (params?.active !== undefined) search.set('active', params.active);
+        if (params?.q) search.set('q', params.q);
+        const qs = search.toString();
+        return apiClient.get<UserProfile[]>(`/users${qs ? `?${qs}` : ''}`);
+    },
+
+    async createUser(data: {
+        employeeCode?: string;
+        name: string;
+        email: string;
+        password: string;
+        role?: Role;
+        designation?: string;
+        department?: string;
+    }): Promise<UserProfile> {
+        return apiClient.post<UserProfile>('/users', data);
+    },
+
+    async bulkCreateUsers(employees: BulkEmployeeRow[]): Promise<BulkUploadResult> {
+        return apiClient.post<BulkUploadResult>('/users/bulk', { employees });
+    },
+
+    async updateUser(id: string, data: Partial<UserProfile>): Promise<UserProfile> {
+        return apiClient.put<UserProfile>(`/users/${encodeURIComponent(id)}`, data);
+    },
+
+    async resetUserPassword(id: string, newPassword: string): Promise<{ message: string }> {
+        return apiClient.put(`/users/${encodeURIComponent(id)}/password`, { newPassword });
+    },
+
+    async deleteUser(id: string): Promise<{ message: string }> {
+        return apiClient.delete(`/users/${encodeURIComponent(id)}`);
+    },
+};
 
 export const notificationService = {
     async getAll(): Promise<Notification[]> {
         return apiClient.get<Notification[]>('/notifications');
     },
 
-    async markRead(id: string): Promise<void> {
-        await apiClient.put(`/notifications/${id}/read`);
+    async markRead(id: string): Promise<{ message: string }> {
+        return apiClient.put(`/notifications/${encodeURIComponent(id)}/read`, {});
     },
 
-    async markAllRead(): Promise<void> {
-        await apiClient.put('/notifications/read-all');
-    },
-
-    async create(userId: string, title: string, message: string, type?: string): Promise<Notification> {
-        return apiClient.post<Notification>('/notifications', { userId, title, message, type });
-    },
-};
-
-export interface ApiUser {
-    id: string;
-    name: string;
-    email: string;
-    role: 'ADMIN' | 'EMPLOYEE';
-    department: string | null;
-    designation: string | null;
-    avatarInitials: string;
-    status: string;
-    hourlyCostRate: number | null;
-}
-
-export const userService = {
-    async getAll(): Promise<ApiUser[]> {
-        return apiClient.get<ApiUser[]>('/users');
-    },
-
-    async create(user: { name: string; email: string; role: string; department?: string; designation?: string; password: string; hourlyCostRate?: number }): Promise<ApiUser> {
-        return apiClient.post<ApiUser>('/users', user);
-    },
-
-    async update(id: string, updates: Partial<ApiUser>): Promise<ApiUser> {
-        return apiClient.put<ApiUser>(`/users/${encodeURIComponent(id)}`, updates);
-    },
-
-    async resetPassword(id: string, newPassword: string): Promise<void> {
-        await apiClient.put(`/users/${encodeURIComponent(id)}/password`, { newPassword });
-    },
-
-    async deleteUser(id: string): Promise<void> {
-        await apiClient.delete(`/users/${encodeURIComponent(id)}`);
+    async markAllRead(): Promise<{ message: string }> {
+        return apiClient.put('/notifications/read-all', {});
     },
 };

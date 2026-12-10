@@ -1,0 +1,469 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Calendar, Download, FileSpreadsheet, ShieldCheck, Users } from 'lucide-react';
+import type { PayoutLedgerEntry, SixMonthAuditReport } from '../../types/schema';
+import { pmsService } from '../../services/pmsService';
+import { useToast } from '../../hooks/useToast';
+import { formatCurrency } from '../../lib/currency';
+import { downloadCsv } from '../../lib/csv';
+
+function formatIsoDate(d: Date): string {
+    return d.toISOString().slice(0, 10);
+}
+
+function getDefaultSixMonthWindow(): { startDate: string; endDate: string } {
+    const end = new Date();
+    const start = new Date();
+    start.setMonth(start.getMonth() - 6);
+    return { startDate: formatIsoDate(start), endDate: formatIsoDate(end) };
+}
+
+export const SixMonthAuditPage: React.FC = () => {
+    const { showToast } = useToast();
+    const initial = getDefaultSixMonthWindow();
+
+    const [startDate, setStartDate] = useState(initial.startDate);
+    const [endDate, setEndDate] = useState(initial.endDate);
+    const [activeTab, setActiveTab] = useState<'CLIENTS' | 'EMPLOYEES' | 'LEDGER'>('CLIENTS');
+    const [report, setReport] = useState<SixMonthAuditReport | null>(null);
+    const [ledger, setLedger] = useState<PayoutLedgerEntry[]>([]);
+    const [loading, setLoading] = useState(true);
+
+    const loadAudit = useCallback(async (s: string, e: string) => {
+        setLoading(true);
+        try {
+            const [auditRes, ledgerRes] = await Promise.all([
+                pmsService.getSixMonthAudit(s, e),
+                pmsService.getPayoutLedger(),
+            ]);
+            setReport(auditRes);
+            setLedger(Array.isArray(ledgerRes) ? ledgerRes : []);
+        } catch (err) {
+            showToast(err instanceof Error ? err.message : 'Failed to run 6-month audit', 'error');
+        } finally {
+            setLoading(false);
+        }
+    }, [showToast]);
+
+    useEffect(() => {
+        loadAudit(startDate, endDate);
+    }, [loadAudit, startDate, endDate]);
+
+    const applyPreset = (preset: 'LAST_6M' | 'H1' | 'H2') => {
+        const year = new Date().getFullYear();
+        if (preset === 'H1') {
+            setStartDate(`${year}-01-01`);
+            setEndDate(`${year}-06-30`);
+        } else if (preset === 'H2') {
+            setStartDate(`${year}-07-01`);
+            setEndDate(`${year}-12-31`);
+        } else {
+            const w = getDefaultSixMonthWindow();
+            setStartDate(w.startDate);
+            setEndDate(w.endDate);
+        }
+    };
+
+    const exportClientsCsv = () => {
+        if (!report) return;
+        downloadCsv(
+            `credence-6month-client-audit-${startDate}-to-${endDate}.csv`,
+            [
+                'Client',
+                'Company',
+                'Country',
+                'Projects Delivered',
+                'Total Revenue (INR)',
+                'Base Payouts (INR)',
+                'CR Payouts (INR)',
+                'Total Payout Cost (INR)',
+                'Net Profit (INR)',
+                'Margin %',
+                'Total CRs',
+                'Unbilled CRs',
+                'Unbilled CR Ratio %',
+            ],
+            report.clientReport.map(r => [
+                r.clientName,
+                r.companyName,
+                r.country,
+                r.projectsDelivered,
+                r.totalRevenueBase,
+                r.basePayouts,
+                r.crPayouts,
+                r.totalPayoutCost,
+                r.netProfit,
+                r.profitMarginPercent,
+                r.totalChangeRequests,
+                r.unbilledChangeRequests,
+                r.unbilledChangeRatioPercent,
+            ]),
+        );
+    };
+
+    const exportEmployeesCsv = () => {
+        if (!report) return;
+        downloadCsv(
+            `credence-6month-employee-audit-${startDate}-to-${endDate}.csv`,
+            [
+                'Employee Code',
+                'Full Name',
+                'Department',
+                'Projects Handled',
+                'Allocated Base Hrs',
+                'Actual Base Hrs',
+                'CR Hrs',
+                'Total Hrs Worked',
+                'Base Pay Earned (INR)',
+                'CR Pay Earned (INR)',
+                'Total Earned (INR)',
+                'Effective Hourly Cost (INR)',
+                'Estimation Accuracy Ratio',
+                'CRs Handled',
+            ],
+            report.employeeReport.map(e => [
+                e.employeeCode,
+                e.fullName,
+                e.department,
+                e.projectsHandled,
+                e.allocatedBaseHours,
+                e.actualBaseHours,
+                e.changeRequestHours,
+                e.totalHoursWorked,
+                e.basePayEarned,
+                e.changeRequestPayEarned,
+                e.totalEarned,
+                e.effectiveHourlyCost,
+                e.estimationAccuracyRatio ?? '',
+                e.changeRequestsHandled,
+            ]),
+        );
+    };
+
+    return (
+        <div className="erp-page">
+            <div className="erp-page-header">
+                <div>
+                    <h1 className="erp-page-title">6-Month Profitability &amp; Payout Audits</h1>
+                    <p className="erp-page-subtitle">
+                        Semi-annual financial reconciliation across client FX revenue, goodwill scope creep, and team
+                        effective hourly ROI.
+                    </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={activeTab === 'EMPLOYEES' ? exportEmployeesCsv : exportClientsCsv}
+                        disabled={!report}
+                        className="erp-btn erp-btn-secondary"
+                    >
+                        <Download className="w-4 h-4" />
+                        Export CSV
+                    </button>
+                </div>
+            </div>
+
+            <div className="erp-panel p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-medium text-muted-ink inline-flex items-center gap-1.5 mr-1">
+                        <Calendar className="w-4 h-4" />
+                        Audit Window:
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => applyPreset('LAST_6M')}
+                        className="erp-btn erp-btn-secondary text-xs px-3 py-1"
+                    >
+                        Rolling 6 Months
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => applyPreset('H1')}
+                        className="erp-btn erp-btn-secondary text-xs px-3 py-1"
+                    >
+                        H1 (Jan-Jun)
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => applyPreset('H2')}
+                        className="erp-btn erp-btn-secondary text-xs px-3 py-1"
+                    >
+                        H2 (Jul-Dec)
+                    </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                    <input
+                        type="date"
+                        value={startDate}
+                        onChange={e => setStartDate(e.target.value)}
+                        className="erp-input w-auto text-xs"
+                        aria-label="Audit start date"
+                    />
+                    <span className="text-xs text-muted-ink">to</span>
+                    <input
+                        type="date"
+                        value={endDate}
+                        onChange={e => setEndDate(e.target.value)}
+                        className="erp-input w-auto text-xs"
+                        aria-label="Audit end date"
+                    />
+                </div>
+            </div>
+
+            {report && (
+                <div className="erp-ledger">
+                    <div className="erp-ledger-cell">
+                        <span className="erp-ledger-label">Window Revenue (INR)</span>
+                        <div className="erp-ledger-value text-ink">
+                            {formatCurrency(report.summary.totalRevenueBase, 'INR', 0)}
+                        </div>
+                        <span className="text-xs text-muted-ink">
+                            {report.auditWindow.startDate} to {report.auditWindow.endDate}
+                        </span>
+                    </div>
+                    <div className="erp-ledger-cell">
+                        <span className="erp-ledger-label">Total Team Payout Cost</span>
+                        <div className="erp-ledger-value text-ink">
+                            {formatCurrency(report.summary.totalPayoutCost, 'INR', 0)}
+                        </div>
+                        <span className="text-xs text-muted-ink">
+                            {report.summary.totalHoursLogged.toFixed(1)}h logged in window
+                        </span>
+                    </div>
+                    <div className="erp-ledger-cell">
+                        <span className="erp-ledger-label">Net Profit &amp; Margin</span>
+                        <div
+                            className={`erp-ledger-value ${
+                                report.summary.netProfit >= 0 ? 'text-success' : 'text-error'
+                            }`}
+                        >
+                            {formatCurrency(report.summary.netProfit, 'INR', 0)}
+                        </div>
+                        <span className="text-xs text-muted-ink">
+                            {report.summary.overallMarginPercent.toFixed(1)}% weighted margin
+                        </span>
+                    </div>
+                    <div className="erp-ledger-cell">
+                        <span className="erp-ledger-label">Scope Creep Monitor</span>
+                        <div className="erp-ledger-value text-ink">
+                            {report.summary.unbilledChangeRequests} / {report.summary.totalChangeRequests}
+                        </div>
+                        <span className="text-xs text-muted-ink">Unbilled CRs out of total CRs</span>
+                    </div>
+                </div>
+            )}
+
+            <div className="erp-panel overflow-hidden">
+                <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-rule bg-paper-2/50">
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('CLIENTS')}
+                        className={`erp-btn text-xs whitespace-nowrap ${
+                            activeTab === 'CLIENTS' ? 'erp-btn-primary' : 'erp-btn-secondary'
+                        }`}
+                    >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        Client Profitability
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('EMPLOYEES')}
+                        className={`erp-btn text-xs whitespace-nowrap ${
+                            activeTab === 'EMPLOYEES' ? 'erp-btn-primary' : 'erp-btn-secondary'
+                        }`}
+                    >
+                        <Users className="w-3.5 h-3.5" />
+                        Employee ROI
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('LEDGER')}
+                        className={`erp-btn text-xs whitespace-nowrap ${
+                            activeTab === 'LEDGER' ? 'erp-btn-primary' : 'erp-btn-secondary'
+                        }`}
+                    >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        Payout Ledger ({ledger.length})
+                    </button>
+                </div>
+
+                {loading ? (
+                    <div className="p-10 text-center text-sm text-muted-ink">Computing audit metrics…</div>
+                ) : activeTab === 'CLIENTS' && report ? (
+                    <div className="overflow-x-auto">
+                        <table className="erp-table">
+                            <thead>
+                                <tr>
+                                    <th>Client Organization</th>
+                                    <th className="text-right">Projects</th>
+                                    <th className="text-right">Total Revenue</th>
+                                    <th className="text-right">Base Payouts</th>
+                                    <th className="text-right">CR Payouts</th>
+                                    <th className="text-right">Net Profit</th>
+                                    <th className="text-right">Margin %</th>
+                                    <th className="text-right">Unbilled CR Ratio</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {report.clientReport.map(r => (
+                                    <tr key={r.clientId}>
+                                        <td>
+                                            <div className="font-semibold text-ink">{r.clientName}</div>
+                                            <div className="text-xs text-muted-ink">{r.country}</div>
+                                        </td>
+                                        <td className="text-right font-mono">{r.projectsDelivered}</td>
+                                        <td className="text-right font-mono tabular-nums font-medium text-ink">
+                                            {formatCurrency(r.totalRevenueBase, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums text-ink-2">
+                                            {formatCurrency(r.basePayouts, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums text-ink-2">
+                                            {formatCurrency(r.crPayouts, 'INR', 0)}
+                                        </td>
+                                        <td
+                                            className={`text-right font-mono tabular-nums font-semibold ${
+                                                r.netProfit >= 0 ? 'text-success' : 'text-error'
+                                            }`}
+                                        >
+                                            {formatCurrency(r.netProfit, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono">{r.profitMarginPercent.toFixed(1)}%</td>
+                                        <td className="text-right font-mono">
+                                            <span
+                                                className={`erp-chip ${
+                                                    r.unbilledChangeRatioPercent > 40
+                                                        ? 'erp-chip-warning'
+                                                        : 'erp-chip-neutral'
+                                                }`}
+                                            >
+                                                {r.unbilledChangeRequests}/{r.totalChangeRequests} (
+                                                {r.unbilledChangeRatioPercent.toFixed(0)}%)
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : activeTab === 'EMPLOYEES' && report ? (
+                    <div className="overflow-x-auto">
+                        <table className="erp-table">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th className="text-right">Projects</th>
+                                    <th className="text-right">Hours (Base / CR)</th>
+                                    <th className="text-right">Base Pay</th>
+                                    <th className="text-right">CR Pay</th>
+                                    <th className="text-right">Total Earned</th>
+                                    <th className="text-right">Eff. Hourly Cost</th>
+                                    <th className="text-right">Est. Accuracy</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {report.employeeReport.map(emp => (
+                                    <tr key={emp.employeeId}>
+                                        <td>
+                                            <div className="font-semibold text-ink">{emp.fullName}</div>
+                                            <div className="text-xs font-mono text-muted-ink">
+                                                {emp.employeeCode} | {emp.department}
+                                            </div>
+                                        </td>
+                                        <td className="text-right font-mono">{emp.projectsHandled}</td>
+                                        <td className="text-right font-mono tabular-nums text-xs">
+                                            <div>{emp.totalHoursWorked.toFixed(1)}h total</div>
+                                            <div className="text-muted-ink">
+                                                {emp.actualBaseHours.toFixed(1)}h base +{' '}
+                                                {emp.changeRequestHours.toFixed(1)}h CR
+                                            </div>
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums">
+                                            {formatCurrency(emp.basePayEarned, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums">
+                                            {formatCurrency(emp.changeRequestPayEarned, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums font-semibold text-ink">
+                                            {formatCurrency(emp.totalEarned, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums text-ink-2">
+                                            {formatCurrency(emp.effectiveHourlyCost, 'INR', 0)}/hr
+                                        </td>
+                                        <td className="text-right font-mono">
+                                            {emp.estimationAccuracyRatio !== null
+                                                ? `${(emp.estimationAccuracyRatio * 100).toFixed(0)}%`
+                                                : 'N/A'}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="erp-table">
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Employee</th>
+                                    <th>Project</th>
+                                    <th>Payout Type</th>
+                                    <th className="text-right">Amount (INR)</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {ledger.map(item => (
+                                    <tr key={item.id}>
+                                        <td className="font-mono text-xs text-ink-2">
+                                            {item.createdAt ? item.createdAt.slice(0, 10) : '-'}
+                                        </td>
+                                        <td>
+                                            <div className="font-medium text-ink">{item.employeeName}</div>
+                                            <div className="text-[11px] font-mono text-muted-ink">
+                                                {item.employeeCode}
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <div className="text-xs font-mono text-accent">{item.projectCode}</div>
+                                            <div className="text-xs text-ink-2">{item.projectTitle}</div>
+                                        </td>
+                                        <td>
+                                            <span
+                                                className={`erp-chip ${
+                                                    item.payoutType === 'LAST_MINUTE_CHANGE_PAY'
+                                                        ? 'erp-chip-warning'
+                                                        : 'erp-chip-neutral'
+                                                }`}
+                                            >
+                                                {item.payoutType}
+                                            </span>
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums font-semibold text-ink">
+                                            {formatCurrency(item.amountBase, 'INR', 0)}
+                                        </td>
+                                        <td>
+                                            <span
+                                                className={`erp-chip ${
+                                                    item.status === 'PAID'
+                                                        ? 'erp-chip-success'
+                                                        : item.status === 'APPROVED'
+                                                          ? 'erp-chip-accent'
+                                                          : 'erp-chip-neutral'
+                                                }`}
+                                            >
+                                                {item.status}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};

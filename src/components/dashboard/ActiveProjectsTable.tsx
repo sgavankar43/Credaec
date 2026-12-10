@@ -1,130 +1,127 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { pmsService } from '../../services/pmsService';
+import type { Project } from '../../types/schema';
+import { formatCurrency } from '../../lib/currency';
 import { cn } from '../../lib/utils';
-import { apiClient } from '../../services/apiClient';
-import type { Project, TimeEntry } from '../../types/schema';
-import { durationToSeconds } from '../../lib/duration';
-
-interface ProjectWithStats extends Project {
-    usedBudget: number;
-    budgetHealth: 'GOOD' | 'WARNING' | 'CRITICAL';
-    percentageUsed: number;
-}
 
 const ActiveProjectsTable: React.FC = () => {
-    const [activeProjects, setActiveProjects] = useState<ProjectWithStats[]>([]);
+    const navigate = useNavigate();
+    const [projects, setProjects] = useState<Project[]>([]);
 
     useEffect(() => {
-        const fetchProjects = async () => {
-            const [allProjects, entries] = await Promise.all([
-                apiClient.get<Project[]>('/projects'),
-                apiClient.get<TimeEntry[]>('/entries'),
-            ]);
-            const activeOnly = allProjects.filter(p => p.status === 'ACTIVE');
-
-            const projectsStats = activeOnly.map(project => {
-                // Calculate used hours/budget
-                const projectEntries = entries.filter(e => e.projectId === project.id);
-                const usedSeconds = projectEntries.reduce((acc, e) => acc + durationToSeconds(e), 0);
-                const usedHours = usedSeconds / 3600;
-
-                // Determine budget (use amount or estimated hours)
-                // const totalBudget = project.currency ? project.budgetAmount : project.estimatedHours;
-                // Simplified: Assuming we track against hours if no budget amount
-                // const trackingMetric = project.budgetAmount ? (usedHours * 100) : usedHours; 
-                // Or much simpler: Just track hours against estimatedHours for now as universal metric
-
-                const percentage = project.estimatedHours > 0
-                    ? Math.round((usedHours / project.estimatedHours) * 100)
-                    : 0;
-
-                let health: 'GOOD' | 'WARNING' | 'CRITICAL' = 'GOOD';
-                if (percentage > 100) health = 'CRITICAL';
-                else if (percentage > 85) health = 'WARNING';
-
-                return {
-                    ...project,
-                    usedBudget: usedHours, // Displaying used hours primarily
-                    budgetHealth: health,
-                    percentageUsed: percentage
-                };
-            });
-
-            // Sort by health (Critical first)
-            projectsStats.sort((a, b) => b.percentageUsed - a.percentageUsed);
-            setActiveProjects(projectsStats.slice(0, 5)); // Top 5
+        let cancelled = false;
+        const load = () => {
+            pmsService
+                .listAdminProjects()
+                .then(list => {
+                    if (!cancelled) {
+                        const active = list.filter(p => p.status === 'ACTIVE');
+                        setProjects(active.slice(0, 6));
+                    }
+                })
+                .catch(() => {});
         };
-
-        fetchProjects();
-        // periodic refresh 
-        const interval = setInterval(fetchProjects, 5000);
-        return () => clearInterval(interval);
-
+        load();
+        const interval = setInterval(load, 10000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
     }, []);
 
     return (
-        <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden h-full">
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-                <h3 className="text-lg font-semibold text-slate-800">Active Projects Snapshot</h3>
-                <button className="text-sm text-blue-600 hover:text-blue-700 font-medium">View All</button>
+        <div className="erp-panel overflow-hidden">
+            <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
+                <div>
+                    <h2 className="text-base font-semibold text-ink">Active Projects Snapshot</h2>
+                    <p className="text-xs text-muted-ink">Click any row to manage unified team payouts and change orders</p>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => navigate('/admin/projects')}
+                    className="text-sm text-accent hover:text-accent-hover font-medium transition-colors"
+                >
+                    View all
+                </button>
             </div>
 
             <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-100">
+                <table className="erp-table">
+                    <thead>
                         <tr>
-                            <th className="px-6 py-4">Project Name</th>
-                            <th className="px-6 py-4">Client</th>
-                            <th className="px-6 py-4">Budget / Hours Used</th>
-                            <th className="px-6 py-4">Status</th>
-                            <th className="px-6 py-4">Health</th>
+                            <th>Code &amp; Project</th>
+                            <th>Client</th>
+                            <th className="text-right">Total Revenue</th>
+                            <th className="text-right">Team Payouts</th>
+                            <th className="text-right">Net Margin</th>
+                            <th className="text-right">Hours Progress</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
-                        {activeProjects.map((project) => (
-                            <tr key={project.id} className="hover:bg-slate-50 transition-colors">
-                                <td className="px-6 py-4 font-medium text-slate-900">{project.name}</td>
-                                <td className="px-6 py-4 text-slate-500">{project.clientName}</td>
-                                <td className="px-6 py-4">
-                                    <div className="flex items-center space-x-2">
-                                        <div className="w-full bg-slate-200 rounded-full h-2 w-24">
-                                            <div
-                                                className={cn("h-2 rounded-full",
-                                                    project.percentageUsed > 100 ? "bg-red-500" :
-                                                        project.percentageUsed > 85 ? "bg-amber-500" : "bg-blue-500"
-                                                )}
-                                                style={{ width: `${Math.min(project.percentageUsed, 100)}%` }}
-                                            />
-                                        </div>
-                                        <span className="text-xs text-slate-500">{project.percentageUsed}%</span>
-                                    </div>
-                                    <div className="text-[10px] text-slate-400 mt-0.5">
-                                        {project.usedBudget.toFixed(2)} / {project.estimatedHours} h
-                                    </div>
-                                </td>
-                                <td className="px-6 py-4">
-                                    <span className={cn("px-2.5 py-1 rounded-full text-xs font-medium",
-                                        project.status === 'ACTIVE' ? "bg-blue-50 text-blue-700" :
-                                            project.status === 'ON_HOLD' ? "bg-amber-50 text-amber-700" :
-                                                "bg-slate-100 text-slate-600"
-                                    )}>
-                                        {project.status.replace('_', ' ')}
-                                    </span>
-                                </td>
-                                <td className="px-6 py-4">
-                                    <span className={cn("h-3 w-3 rounded-full block",
-                                        project.budgetHealth === 'GOOD' ? "bg-emerald-500" :
-                                            project.budgetHealth === 'WARNING' ? "bg-amber-500" :
-                                                "bg-red-500"
-                                    )} title={project.budgetHealth} />
-                                </td>
-                            </tr>
-                        ))}
-                        {activeProjects.length === 0 && (
+                    <tbody>
+                        {projects.length === 0 ? (
                             <tr>
-                                <td colSpan={5} className="px-6 py-8 text-center text-slate-400">
+                                <td colSpan={6} className="text-center py-8 text-sm text-muted-ink">
                                     No active projects found.
                                 </td>
                             </tr>
+                        ) : (
+                            projects.map(project => {
+                                const rev = Number(project.totalRevenueBase ?? project.baseRevenueLocked ?? 0);
+                                const payouts = Number(project.totalPayouts || 0);
+                                const profit = Number(project.netProfit ?? rev - payouts);
+                                const margin = Number(project.marginPercent || 0);
+                                const logged = Number(project.hoursLogged || 0);
+                                const pct =
+                                    project.estimatedHours > 0
+                                        ? Math.round((logged / project.estimatedHours) * 100)
+                                        : 0;
+                                return (
+                                    <tr
+                                        key={project.id}
+                                        onClick={() => navigate(`/admin/projects/${project.id}`)}
+                                        className="cursor-pointer hover:bg-paper-2/60 transition-colors"
+                                    >
+                                        <td>
+                                            <div className="text-xs font-mono text-accent">{project.projectCode}</div>
+                                            <div className="font-medium text-ink">{project.title}</div>
+                                        </td>
+                                        <td className="text-ink-2">{project.clientName}</td>
+                                        <td className="text-right font-mono tabular-nums text-ink">
+                                            {formatCurrency(rev, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums text-ink-2">
+                                            {formatCurrency(payouts, 'INR', 0)}
+                                        </td>
+                                        <td className="text-right font-mono tabular-nums">
+                                            <div className={`font-semibold ${profit >= 0 ? 'text-success' : 'text-error'}`}>
+                                                {formatCurrency(profit, 'INR', 0)}
+                                            </div>
+                                            <div className="text-[11px] text-muted-ink">{margin.toFixed(1)}%</div>
+                                        </td>
+                                        <td className="text-right">
+                                            <div className="inline-flex items-center gap-2.5 justify-end">
+                                                <div className="bg-paper-3 rounded-full h-1.5 w-20 overflow-hidden shrink-0">
+                                                    <div
+                                                        className={cn(
+                                                            'h-full rounded-full',
+                                                            pct > 100
+                                                                ? 'bg-error'
+                                                                : pct > 85
+                                                                  ? 'bg-signal'
+                                                                  : 'bg-accent',
+                                                        )}
+                                                        style={{ width: `${Math.min(pct, 100)}%` }}
+                                                    />
+                                                </div>
+                                                <span className="text-xs font-mono text-ink-2 tabular-nums">
+                                                    {logged.toFixed(1)}/{project.estimatedHours}h
+                                                </span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                );
+                            })
                         )}
                     </tbody>
                 </table>

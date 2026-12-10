@@ -14,16 +14,16 @@ const ProjectClientSettings: React.FC<ProjectClientSettingsProps> = ({ data, onC
     };
 
     const renderToggle = (label: string, description: string, field: keyof ProjectClientConfig) => (
-        <div className="flex items-center justify-between py-2 border-b border-slate-50">
+        <div className="flex items-center justify-between py-2 border-b border-rule">
             <div>
-                <span className="text-sm font-medium text-slate-700">{label}</span>
-                <p className="text-xs text-slate-500">{description}</p>
+                <span className="text-sm font-medium text-ink-2">{label}</span>
+                <p className="text-xs text-muted-ink">{description}</p>
             </div>
             <button
                 onClick={() => handleChange(field, !data[field])}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${data[field] ? 'bg-blue-600' : 'bg-slate-200'}`}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${data[field] ? 'bg-accent' : 'bg-paper-3'}`}
             >
-                <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition ${data[field] ? 'translate-x-6' : 'translate-x-1'}`} />
+                <span className={`inline-block h-4 w-4 transform rounded-full bg-paper transition ${data[field] ? 'translate-x-6' : 'translate-x-1'}`} />
             </button>
         </div>
     );
@@ -32,12 +32,12 @@ const ProjectClientSettings: React.FC<ProjectClientSettingsProps> = ({ data, onC
         <div className="space-y-6">
 
             {/* Client Settings */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+            <div className="bg-paper border border-rule rounded-card p-6 ">
                 <div className="flex items-center space-x-3 mb-4">
-                    <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
+                    <div className="p-2 bg-accent-soft text-accent rounded-lg">
                         <Building className="h-5 w-5" />
                     </div>
-                    <h3 className="text-lg font-semibold text-slate-900">Client Configuration</h3>
+                    <h3 className="text-lg font-semibold text-ink">Client Configuration</h3>
                 </div>
 
                 <div className="space-y-4">
@@ -47,19 +47,19 @@ const ProjectClientSettings: React.FC<ProjectClientSettingsProps> = ({ data, onC
             </div>
 
             {/* Project Defaults */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+            <div className="bg-paper border border-rule rounded-card p-6 ">
                 <div className="flex items-center space-x-3 mb-4">
-                    <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
+                    <div className="p-2 bg-accent-soft text-accent rounded-lg">
                         <Briefcase className="h-5 w-5" />
                     </div>
-                    <h3 className="text-lg font-semibold text-slate-900">Project Defaults</h3>
+                    <h3 className="text-lg font-semibold text-ink">Project Defaults</h3>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Default Project Status</label>
+                        <label className="block text-sm font-medium text-ink-2 mb-1">Default Project Status</label>
                         <select
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                             value={data.defaultProjectStatus}
                             onChange={(e) => handleChange('defaultProjectStatus', e.target.value as ProjectClientConfig['defaultProjectStatus'])}
                         >
@@ -70,9 +70,9 @@ const ProjectClientSettings: React.FC<ProjectClientSettingsProps> = ({ data, onC
                     </div>
 
                     <div>
-                        <label className="block text-sm font-medium text-slate-700 mb-1">Budget Type Default</label>
+                        <label className="block text-sm font-medium text-ink-2 mb-1">Budget Type Default</label>
                         <select
-                            className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                             value={data.defaultBudgetType}
                             onChange={(e) => handleChange('defaultBudgetType', e.target.value as ProjectClientConfig['defaultBudgetType'])}
                         >
@@ -83,25 +83,25 @@ const ProjectClientSettings: React.FC<ProjectClientSettingsProps> = ({ data, onC
                     </div>
 
                     <div className="col-span-2">
-                        <h4 className="text-sm font-medium text-slate-900 mb-3">Assignment Rules</h4>
+                        <h4 className="text-sm font-medium text-ink mb-3">Assignment Rules</h4>
                         <div className="space-y-3">
                             <div className="flex items-center">
                                 <input
                                     type="checkbox"
                                     checked={data.allowMultiProjectAssignment}
                                     onChange={(e) => handleChange('allowMultiProjectAssignment', e.target.checked)}
-                                    className="h-4 w-4 text-blue-600 rounded border-slate-300"
+                                    className="h-4 w-4 text-accent rounded border-rule-2"
                                 />
-                                <span className="ml-2 text-sm text-slate-600">Allow employees to be assigned to multiple projects</span>
+                                <span className="ml-2 text-sm text-ink-2">Allow employees to be assigned to multiple projects</span>
                             </div>
                             <div className="flex items-center">
                                 <input
                                     type="checkbox"
                                     checked={data.requireProjectManager}
                                     onChange={(e) => handleChange('requireProjectManager', e.target.checked)}
-                                    className="h-4 w-4 text-blue-600 rounded border-slate-300"
+                                    className="h-4 w-4 text-accent rounded border-rule-2"
                                 />
-                                <span className="ml-2 text-sm text-slate-600">Require Project Manager for every project</span>
+                                <span className="ml-2 text-sm text-ink-2">Require Project Manager for every project</span>
                             </div>
                         </div>
                     </div>

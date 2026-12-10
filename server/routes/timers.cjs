@@ -1,235 +1,246 @@
 const express = require('express');
+const crypto = require('crypto');
+const db = require('../db.cjs');
 const { authenticate, requireAdmin } = require('../middleware/auth.cjs');
 const { writeAudit } = require('../services/audit.cjs');
-const { evaluateProjectThresholds } = require('../services/projectAlerts.cjs');
-const router = express.Router();
+const pmsService = require('../services/pmsService.cjs');
 
+const router = express.Router();
 router.use(authenticate);
-const db = require('../db.cjs');
 
 const isAdmin = req => req.user.role === 'ADMIN';
+const toIso = v => (v instanceof Date ? v.toISOString() : (v ?? null));
+const toDateStr = v => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10));
+const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 
 function targetUserId(req) {
     if (isAdmin(req) && req.body && req.body.userId) return req.body.userId;
     return req.user.id;
 }
 
-const round3 = n => Math.round(n * 1000) / 1000;
-
-function accumulatedMs(timer) {
-    if (typeof timer.accumulatedMs === 'number') return timer.accumulatedMs;
-    if (typeof timer.accumulatedSeconds === 'number') return timer.accumulatedSeconds * 1000;
-    return 0;
-}
-
-function elapsedMs(timer) {
-    let totalMs = accumulatedMs(timer);
-    if (timer.status === 'RUNNING' && timer.startTime) {
-        totalMs += Math.max(0, Date.now() - new Date(timer.startTime).getTime());
+function elapsedMs(row) {
+    let totalMs = Number(row.accumulated_ms || 0);
+    if (row.status === 'RUNNING' && row.start_time) {
+        totalMs += Math.max(0, Date.now() - new Date(row.start_time).getTime());
     }
     return Math.max(0, totalMs);
 }
 
-function present(timer) {
-    const ms = elapsedMs(timer);
+function presentTimer(row) {
+    const ms = elapsedMs(row);
+    const accMs = Number(row.accumulated_ms || 0);
     return {
-        ...timer,
-        accumulatedMs: accumulatedMs(timer),
-        accumulatedSeconds: round3(accumulatedMs(timer) / 1000),
+        id: row.id,
+        userId: row.user_id,
+        userName: row.user_name || row.user_id,
+        projectId: row.project_id,
+        projectTitle: row.project_title || row.project_id,
+        projectCode: row.project_code || '',
+        changeRequestId: row.change_request_id || null,
+        changeRequestTitle: row.change_request_title || null,
+        workType: row.work_type,
+        status: row.status,
+        date: toDateStr(row.logged_date),
+        firstStartedAt: toIso(row.first_started_at),
+        startTime: toIso(row.start_time),
+        accumulatedMs: accMs,
+        accumulatedSeconds: Math.round((accMs / 1000) * 1000) / 1000,
         elapsedMs: ms,
         elapsedSeconds: Math.floor(ms / 1000),
-        durationMinutes: round3(ms / 60000),
+        notes: row.notes || '',
         serverTime: new Date().toISOString(),
     };
 }
 
-function projectName(projectId) {
-    const project = (db.data.projects || []).find(p => p.id === projectId);
-    return project ? project.name : projectId;
+async function fetchTimerRowByUser(userId, client = db) {
+    const { rows } = await client.query(
+        `SELECT t.*, u.name AS user_name, p.title AS project_title, p.project_code, cr.title AS change_request_title
+         FROM active_timers t
+         JOIN users u ON u.id = t.user_id
+         JOIN projects p ON p.id = t.project_id
+         LEFT JOIN change_requests cr ON cr.id = t.change_request_id
+         WHERE t.user_id = $1`,
+        [userId]
+    );
+    return rows[0] || null;
 }
 
-function buildEntryFromTimer(timer, totalMs, endIso) {
-    return {
-        id: `entry_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
-        userId: timer.userId,
-        projectId: timer.projectId,
-        categoryId: timer.categoryId,
-        date: timer.date,
-        startTime: timer.firstStartedAt || timer.startTime || endIso,
-        endTime: endIso,
-        durationMs: Math.round(totalMs),
-        durationSeconds: round3(totalMs / 1000),
-        durationMinutes: round3(totalMs / 60000),
-        description: '',
-        status: 'DRAFT',
-        isBillable: true,
-        source: 'TIMER',
-        createdAt: endIso,
-        updatedAt: endIso,
-    };
-}
-
-// Get active timer for a specific user
-router.get('/active/:userId', (req, res) => {
+// GET /api/timers/active/:userId
+router.get('/active/:userId', async (req, res) => {
     if (!isAdmin(req) && req.params.userId !== req.user.id) {
         return res.status(403).json({ error: 'You can only view your own timer' });
     }
-    const timer = db.data.activeTimers.find(t => t.userId === req.params.userId);
-    res.json(timer ? present(timer) : null);
+    const row = await fetchTimerRowByUser(req.params.userId);
+    res.json(row ? presentTimer(row) : null);
 });
 
-// Get all active timers (admin live view)
-router.get('/active', requireAdmin, (req, res) => {
-    res.json(db.data.activeTimers.map(present));
+// GET /api/timers/active — Admin live team tracking board
+router.get('/active', requireAdmin, async (req, res) => {
+    const { rows } = await db.query(
+        `SELECT t.*, u.name AS user_name, p.title AS project_title, p.project_code, cr.title AS change_request_title
+         FROM active_timers t
+         JOIN users u ON u.id = t.user_id
+         JOIN projects p ON p.id = t.project_id
+         LEFT JOIN change_requests cr ON cr.id = t.change_request_id
+         ORDER BY t.first_started_at DESC`
+    );
+    res.json(rows.map(presentTimer));
 });
 
-// Start a new timer
-router.post('/start', (req, res) => {
+// POST /api/timers/start
+router.post('/start', async (req, res) => {
     const userId = targetUserId(req);
-    if (!db.users.findById(userId)) {
+    const { projectId, workType: rawWorkType, changeRequestId: rawCrId, notes } = req.body || {};
+    const workType = rawWorkType === 'CHANGE_REQUEST' ? 'CHANGE_REQUEST' : 'BASELINE';
+    const changeRequestId = workType === 'CHANGE_REQUEST' && rawCrId ? String(rawCrId) : null;
+
+    if (!projectId) {
+        return res.status(400).json({ error: 'projectId is required' });
+    }
+
+    const { rows: userRows } = await db.query('SELECT id, name FROM users WHERE id = $1', [userId]);
+    if (userRows.length === 0) {
         return res.status(400).json({ error: 'Unknown user' });
     }
+    const user = userRows[0];
 
-    const { projectId, categoryId } = req.body;
-    if (!projectId || !categoryId) {
-        return res.status(400).json({ error: 'projectId and categoryId are required' });
-    }
-    if (!(db.data.projects || []).some(p => p.id === projectId)) {
+    const { rows: projRows } = await db.query('SELECT id, title FROM projects WHERE id = $1', [projectId]);
+    if (projRows.length === 0) {
         return res.status(400).json({ error: 'Unknown projectId' });
     }
-    if (!(db.data.taskCategories || []).some(c => c.id === categoryId)) {
-        return res.status(400).json({ error: 'Unknown categoryId' });
-    }
+    const project = projRows[0];
 
-    const user = db.users.findById(userId);
-    const nowIso = new Date().toISOString();
-
-    // Never silently drop time: finalize any existing timer into a real entry first.
-    const existingIndex = db.data.activeTimers.findIndex(t => t.userId === userId);
-    let finalized = null;
-    if (existingIndex !== -1) {
-        const existing = db.data.activeTimers[existingIndex];
-        const existingMs = elapsedMs(existing);
-        db.data.activeTimers.splice(existingIndex, 1);
-        if (existingMs >= 1000) {
-            finalized = buildEntryFromTimer(existing, existingMs, nowIso);
-            db.data.entries.push(finalized);
-            writeAudit({
-                req,
-                module: 'TIMESHEET',
-                action: 'CREATE',
-                target: { type: 'TIME_ENTRY', id: finalized.id, name: `${projectName(finalized.projectId)} · ${finalized.date}` },
-                summary: `Finalized open timer: logged ${round3(existingMs / 60000)} minutes on ${projectName(finalized.projectId)}`,
-            });
+    if (!isAdmin(req)) {
+        const access = await pmsService.getEmployeeProjectAccess(projectId, userId);
+        if (!access.hasAccess) {
+            return res.status(403).json({ error: 'You are not assigned to this project' });
         }
     }
 
-    const newTimer = {
-        id: `timer_${userId}_${Date.now()}`,
-        userId,
-        userName: user ? user.name : userId,
-        projectId,
-        categoryId,
-        firstStartedAt: nowIso,
-        startTime: nowIso,
-        accumulatedMs: 0,
-        accumulatedSeconds: 0,
-        status: 'RUNNING',
-        date: nowIso.split('T')[0],
-    };
-
-    db.data.activeTimers.push(newTimer);
-    db.save();
-
-    if (finalized) {
-        evaluateProjectThresholds(finalized.projectId, { req });
+    if (workType === 'CHANGE_REQUEST') {
+        if (!changeRequestId) {
+            return res.status(400).json({ error: 'changeRequestId is required when tracking CHANGE_REQUEST work' });
+        }
+        const { rows: crRows } = await db.query('SELECT id FROM change_requests WHERE id = $1 AND project_id = $2', [changeRequestId, projectId]);
+        if (crRows.length === 0) {
+            return res.status(400).json({ error: 'Change request does not belong to this project' });
+        }
     }
 
-    writeAudit({
-        req,
-        module: 'TIMESHEET',
-        action: 'CREATE',
-        target: { type: 'TIMER', id: newTimer.id, name: `${user ? user.name : userId} · ${projectName(projectId)}` },
-        summary: `Started timer on ${projectName(projectId)}`,
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
+    let finalizedLog = null;
+
+    await db.withTransaction(async (client) => {
+        const existing = await fetchTimerRowByUser(userId, client);
+        if (existing) {
+            const existingMs = elapsedMs(existing);
+            await client.query('DELETE FROM active_timers WHERE user_id = $1', [userId]);
+            if (existingMs >= 1000) {
+                const logId = `tl_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+                const hours = round2(existingMs / 3600000) || 0.01;
+                await client.query(
+                    `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, work_type, hours_logged, duration_ms, logged_date, notes, source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'TIMER')`,
+                    [logId, existing.project_id, userId, existing.change_request_id, existing.work_type, hours, Math.round(existingMs), toDateStr(existing.logged_date), existing.notes || '']
+                );
+                finalizedLog = { id: logId, projectId: existing.project_id, hoursLogged: hours, workType: existing.work_type };
+            }
+        }
+
+        const timerId = `timer_${userId}_${Date.now()}`;
+        await client.query(
+            `INSERT INTO active_timers (id, user_id, project_id, change_request_id, work_type, status, first_started_at, start_time, accumulated_ms, logged_date, notes)
+             VALUES ($1, $2, $3, $4, $5, 'RUNNING', $6, $6, 0, $7, $8)`,
+            [timerId, userId, projectId, changeRequestId, workType, nowIso, today, notes || '']
+        );
     });
 
-    res.json({ ...present(newTimer), finalizedEntry: finalized });
+    const created = await fetchTimerRowByUser(userId);
+    await writeAudit({
+        req,
+        module: 'TIME_LOGS',
+        action: 'CREATE',
+        target: { type: 'TIMER', id: created.id, name: `${user.name} · ${project.title} (${workType})` },
+        summary: `Started ${workType} timer on ${project.title}`,
+    });
+
+    res.json({ ...presentTimer(created), finalizedLog });
 });
 
-// Pause timer
-router.post('/pause', (req, res) => {
+// POST /api/timers/pause
+router.post('/pause', async (req, res) => {
     const userId = targetUserId(req);
-    const timer = db.data.activeTimers.find(t => t.userId === userId);
-
-    if (!timer || timer.status !== 'RUNNING') {
+    const existing = await fetchTimerRowByUser(userId);
+    if (!existing || existing.status !== 'RUNNING') {
         return res.status(404).json({ error: 'No running timer found' });
     }
 
-    timer.accumulatedMs = elapsedMs(timer);
-    timer.accumulatedSeconds = round3(timer.accumulatedMs / 1000);
-    timer.startTime = null;
-    timer.status = 'PAUSED';
-    db.save();
-
-    res.json(present(timer));
+    const accMs = Math.round(elapsedMs(existing));
+    await db.query(
+        "UPDATE active_timers SET accumulated_ms = $2, start_time = NULL, status = 'PAUSED' WHERE user_id = $1",
+        [userId, accMs]
+    );
+    const updated = await fetchTimerRowByUser(userId);
+    res.json(presentTimer(updated));
 });
 
-// Resume timer
-router.post('/resume', (req, res) => {
+// POST /api/timers/resume
+router.post('/resume', async (req, res) => {
     const userId = targetUserId(req);
-    const timer = db.data.activeTimers.find(t => t.userId === userId);
-
-    if (!timer || timer.status !== 'PAUSED') {
+    const existing = await fetchTimerRowByUser(userId);
+    if (!existing || existing.status !== 'PAUSED') {
         return res.status(404).json({ error: 'No paused timer found' });
     }
 
-    if (!timer.firstStartedAt) timer.firstStartedAt = timer.startTime || new Date().toISOString();
-    timer.startTime = new Date().toISOString();
-    timer.status = 'RUNNING';
-    db.save();
-
-    res.json(present(timer));
+    const nowIso = new Date().toISOString();
+    await db.query(
+        "UPDATE active_timers SET start_time = $2, status = 'RUNNING' WHERE user_id = $1",
+        [userId, nowIso]
+    );
+    const updated = await fetchTimerRowByUser(userId);
+    res.json(presentTimer(updated));
 });
 
-// Stop timer and create time entry
-router.post('/stop', (req, res) => {
+// POST /api/timers/stop
+router.post('/stop', async (req, res) => {
     const userId = targetUserId(req);
-    const notes = req.body.notes;
-    const timerIndex = db.data.activeTimers.findIndex(t => t.userId === userId);
-
-    if (timerIndex === -1) {
+    const existing = await fetchTimerRowByUser(userId);
+    if (!existing) {
         return res.status(404).json({ error: 'No active timer found' });
     }
 
-    const timer = db.data.activeTimers[timerIndex];
-    const totalMs = elapsedMs(timer);
-    const now = new Date().toISOString();
-
+    const totalMs = Math.round(elapsedMs(existing));
     if (totalMs < 1000) {
-        // Less than a second of tracked time — discard the empty timer instead of logging noise.
-        db.data.activeTimers.splice(timerIndex, 1);
-        db.save();
+        await db.query('DELETE FROM active_timers WHERE user_id = $1', [userId]);
         return res.json({ discarded: true, elapsedMs: totalMs });
     }
 
-    const entry = buildEntryFromTimer(timer, totalMs, now);
-    entry.description = notes || '';
+    const notes = req.body && req.body.notes !== undefined ? String(req.body.notes) : (existing.notes || '');
+    const hoursLogged = Math.max(0.01, round2(totalMs / 3600000));
+    const logId = `tl_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
-    db.data.entries.push(entry);
-    db.data.activeTimers.splice(timerIndex, 1);
-    db.save();
-
-    evaluateProjectThresholds(entry.projectId, { req });
-
-    writeAudit({
-        req,
-        module: 'TIMESHEET',
-        action: 'CREATE',
-        target: { type: 'TIME_ENTRY', id: entry.id, name: `${projectName(entry.projectId)} · ${entry.date}` },
-        summary: `Stopped timer and logged ${entry.durationMinutes} minutes on ${projectName(entry.projectId)}`,
+    await db.withTransaction(async (client) => {
+        await client.query(
+            `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, work_type, hours_logged, duration_ms, logged_date, notes, source)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'TIMER')`,
+            [logId, existing.project_id, userId, existing.change_request_id, existing.work_type, hoursLogged, totalMs, toDateStr(existing.logged_date), notes]
+        );
+        await client.query('DELETE FROM active_timers WHERE user_id = $1', [userId]);
     });
 
-    res.json(entry);
+    const createdLogs = await pmsService.listTimeLogs({ id: logId });
+    const log = createdLogs[0];
+
+    await writeAudit({
+        req,
+        module: 'TIME_LOGS',
+        action: 'CREATE',
+        target: { type: 'TIME_LOG', id: log.id, name: `${log.projectTitle} · ${log.workType}` },
+        summary: `Stopped timer and logged ${log.hoursLogged} h (${log.workType}) on ${log.projectTitle}`,
+    });
+
+    res.json(log);
 });
 
 module.exports = router;

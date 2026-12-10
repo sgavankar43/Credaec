@@ -1,182 +1,111 @@
-import React, { useEffect, useState } from 'react';
-import KPICard from './KPICard';
-import { Clock, AlertTriangle, DollarSign, Zap, PieChart, Briefcase, TrendingUp, AlertCircle } from 'lucide-react';
-import { apiClient } from '../../services/apiClient';
-import { startOfMonth, endOfMonth, isWithinInterval, parseISO } from 'date-fns';
-import { durationToSeconds, formatHoursFromSeconds } from '../../lib/duration';
-import type { Project, TimeEntry, User } from '../../types/schema';
+import React, { useCallback, useEffect, useState } from 'react';
+import { formatCurrency } from '../../lib/currency';
+import { pmsService } from '../../services/pmsService';
+import { authService } from '../../services/authService';
 
 const StatsGrid: React.FC = () => {
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [stats, setStats] = useState({
-        totalHours: '0.00',
-        billablePercentage: 0,
-        billableHours: '0.00',
-        pendingApprovals: 0,
         totalRevenue: 0,
-        totalCost: 0,
+        totalPayouts: 0,
+        netProfit: 0,
+        marginPercent: 0,
         activeProjects: 0,
-        overBudgetCount: 0,
-        avgHoursPerEmployee: '0.00',
-        activeEmployees: 0
+        totalProjects: 0,
+        totalCRs: 0,
+        totalHours: 0,
+        crHours: 0,
+        activeEmployees: 0,
     });
 
-    useEffect(() => {
-        const calculateStats = async () => {
-            const [projects, entries, users] = await Promise.all([
-                apiClient.get<Project[]>('/projects'),
-                apiClient.get<TimeEntry[]>('/entries'),
-                apiClient.get<User[]>('/users'),
+    const calculateStats = useCallback(async () => {
+        try {
+            const [projects, logs, users] = await Promise.all([
+                pmsService.listAdminProjects(),
+                pmsService.listTimeLogs(),
+                authService.getUsers({ role: 'EMPLOYEE' }),
             ]);
 
-            // 1. Time Stats (Current Month)
-            const now = new Date();
-            const monthStart = startOfMonth(now);
-            const monthEnd = endOfMonth(now);
+            const totalRevenue = projects.reduce(
+                (acc, p) => acc + Number(p.totalRevenueBase ?? p.baseRevenueLocked ?? 0),
+                0,
+            );
+            const totalPayouts = projects.reduce((acc, p) => acc + Number(p.totalPayouts || 0), 0);
+            const netProfit = totalRevenue - totalPayouts;
+            const marginPercent = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
+            const activeProjects = projects.filter(p => p.status === 'ACTIVE').length;
+            const totalCRs = projects.reduce((acc, p) => acc + Number(p.crCount || 0), 0);
 
-            let monthTotalSeconds = 0;
-            let monthBillableSeconds = 0;
-            let totalCostVal = 0;
+            const totalHours = logs.reduce((acc, l) => acc + Number(l.hoursLogged || 0), 0);
+            const crHours = logs
+                .filter(l => l.workType === 'CHANGE_REQUEST')
+                .reduce((acc, l) => acc + Number(l.hoursLogged || 0), 0);
 
-            entries.forEach(entry => {
-                const entryDate = parseISO(entry.date);
-                if (isWithinInterval(entryDate, { start: monthStart, end: monthEnd })) {
-                    const seconds = durationToSeconds(entry);
-                    monthTotalSeconds += seconds;
-                    if (entry.isBillable) {
-                        monthBillableSeconds += seconds;
-                    }
-
-                    // Cost Calculation — exact seconds, rounded to cents once.
-                    const user = users.find(u => u.id === entry.userId);
-                    const costRate = user?.hourlyCostRate || 0;
-                    totalCostVal += (seconds / 3600) * costRate;
-                }
-            });
-
-            const totalHours = formatHoursFromSeconds(monthTotalSeconds);
-            const billableHours = formatHoursFromSeconds(monthBillableSeconds);
-            const billablePercentage = monthTotalSeconds > 0
-                ? Math.round((monthBillableSeconds / monthTotalSeconds) * 100)
-                : 0;
-
-            // 2. Project Stats
-            const activeProjs = projects.filter(p => p.status === 'ACTIVE');
-            const totalProjectValue = activeProjs.reduce((acc, p) => acc + (p.budgetAmount || 0), 0);
-
-            // 3. Approvals
-            const pendingParams = entries.filter(e => e.status === 'SUBMITTED').length;
-
-            // 4. Over Budget Calculation
-            let overBudget = 0;
-            activeProjs.forEach(proj => {
-                const projEntries = entries.filter(e => e.projectId === proj.id && e.isBillable);
-                const usedSeconds = projEntries.reduce((acc, e) => acc + durationToSeconds(e), 0);
-                if (proj.estimatedHours > 0 && usedSeconds > proj.estimatedHours * 3600) {
-                    overBudget++;
-                }
-            });
-
-            const activeEmployees = users.filter(u => u.role === 'EMPLOYEE' && u.status === 'ACTIVE').length;
-            const avgHoursPerEmployee = activeEmployees > 0
-                ? (monthTotalSeconds / activeEmployees / 3600).toFixed(2)
-                : '0.00';
+            const activeEmployees = users.filter(u => u.isActive !== false).length;
 
             setStats({
+                totalRevenue,
+                totalPayouts,
+                netProfit,
+                marginPercent,
+                activeProjects,
+                totalProjects: projects.length,
+                totalCRs,
                 totalHours,
-                billablePercentage,
-                billableHours,
-                pendingApprovals: pendingParams,
-                totalRevenue: totalProjectValue,
-                totalCost: Math.round(totalCostVal * 100) / 100,
-                activeProjects: activeProjs.length,
-                overBudgetCount: overBudget,
-                avgHoursPerEmployee,
-                activeEmployees
+                crHours,
+                activeEmployees,
             });
-        };
-
-        calculateStats();
-        // Set an interval to refresh stats periodically
-        const interval = setInterval(calculateStats, 5000);
-        return () => clearInterval(interval);
+            setLoadError(false);
+        } catch {
+            setLoadError(true);
+        } finally {
+            setLoading(false);
+        }
     }, []);
 
+    useEffect(() => {
+        calculateStats();
+        const interval = setInterval(calculateStats, 10000);
+        return () => clearInterval(interval);
+    }, [calculateStats]);
+
+    if (loading) {
+        return <div className="erp-panel p-6 text-sm text-muted-ink">Loading organization financial ledger…</div>;
+    }
+
+    if (loadError) {
+        return <div className="erp-panel p-6 text-sm text-error">Unable to load organization summary metrics.</div>;
+    }
+
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {/* Row 1: Hours & Productivity */}
-            <KPICard
-                title="Total Hours (Month)"
-                value={`${stats.totalHours}h`}
-                trend="Live"
-                trendUp={true}
-                icon={Clock}
-            />
-
-            <KPICard
-                title="Billable %"
-                value={`${stats.billablePercentage}%`}
-                subValue={`${stats.billableHours}h Billable`}
-                trend="Target: 80%"
-                trendUp={stats.billablePercentage >= 80}
-                icon={Zap}
-            />
-
-            <KPICard
-                title="Avg Hours / Employee"
-                value={`${stats.avgHoursPerEmployee}h`}
-                subValue={`${stats.activeEmployees} active employees`}
-                trend="Month to Date"
-                trendUp={true}
-                icon={TrendingUp}
-            />
-
-            <KPICard
-                title="Pending Approvals"
-                value={stats.pendingApprovals.toString()}
-                subValue="Timesheets to review"
-                trend={stats.pendingApprovals > 5 ? 'High' : 'Normal'}
-                trendUp={false}
-                className={stats.pendingApprovals > 0 ? "border-l-4 border-l-amber-500" : ""}
-                icon={AlertCircle}
-            />
-
-            {/* Row 2: Financials & Projects */}
-            <KPICard
-                title="Total Project Value"
-                value={`$${stats.totalRevenue.toLocaleString()}`}
-                subValue="Active Budgets"
-                trend="Pipeline"
-                trendUp={true}
-                icon={DollarSign}
-            />
-
-            <KPICard
-                title="Total Cost"
-                value={`$${stats.totalCost.toLocaleString()}`}
-                subValue="Employee Costs (Est)"
-                trend="Month to Date"
-                trendUp={true}
-                icon={PieChart}
-            />
-
-            <KPICard
-                title="Active Projects"
-                value={stats.activeProjects.toString()}
-                subValue="Ongoing"
-                trend="Live"
-                trendUp={true}
-                icon={Briefcase}
-            />
-
-            <KPICard
-                title="Over-Budget Alerts"
-                value={stats.overBudgetCount.toString()}
-                subValue="Exceeded estimates"
-                trend="Critical"
-                trendUp={false}
-                className={stats.overBudgetCount > 0 ? "border-l-4 border-l-red-500" : ""}
-                icon={AlertTriangle}
-            />
+        <div className="erp-ledger">
+            <div className="erp-ledger-cell">
+                <span className="erp-ledger-label">Locked + CR Revenue</span>
+                <div className="erp-ledger-value text-ink">{formatCurrency(stats.totalRevenue, 'INR', 0)}</div>
+                <span className="text-xs text-muted-ink">
+                    {stats.activeProjects} active of {stats.totalProjects} projects ({stats.totalCRs} CRs)
+                </span>
+            </div>
+            <div className="erp-ledger-cell">
+                <span className="erp-ledger-label">Committed Team Payouts</span>
+                <div className="erp-ledger-value text-ink">{formatCurrency(stats.totalPayouts, 'INR', 0)}</div>
+                <span className="text-xs text-muted-ink">{stats.activeEmployees} active delivery engineers</span>
+            </div>
+            <div className="erp-ledger-cell">
+                <span className="erp-ledger-label">Portfolio Net Profit</span>
+                <div className={`erp-ledger-value ${stats.netProfit >= 0 ? 'text-success' : 'text-error'}`}>
+                    {formatCurrency(stats.netProfit, 'INR', 0)}
+                </div>
+                <span className="text-xs text-muted-ink">{stats.marginPercent.toFixed(1)}% weighted gross margin</span>
+            </div>
+            <div className="erp-ledger-cell">
+                <span className="erp-ledger-label">Total Hours Tracked</span>
+                <div className="erp-ledger-value text-ink">{stats.totalHours.toFixed(1)}h</div>
+                <span className="text-xs text-muted-ink">
+                    {(stats.totalHours - stats.crHours).toFixed(1)}h baseline + {stats.crHours.toFixed(1)}h CR
+                </span>
+            </div>
         </div>
     );
 };

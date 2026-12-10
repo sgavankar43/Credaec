@@ -1,74 +1,97 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-    LayoutDashboard,
-    Clock,
-    Briefcase,
-    CheckSquare,
-    Users,
-    UserCheck,
-    FileCheck,
     BarChart3,
-    Receipt,
+    Briefcase,
+    LayoutDashboard,
     Settings,
-    DollarSign,
-    Calendar
+    UserCheck,
+    Users,
+    X,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import RoleSwitcher from './RoleSwitcher';
 
-const Sidebar: React.FC = () => {
+interface SidebarProps {
+    mobileOpen?: boolean;
+    onClose?: () => void;
+}
+
+const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onClose }) => {
     const navItems = [
         { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
-        { name: 'Time Tracker', path: '/admin/timesheets', icon: Clock },
-        { name: 'Projects', path: '/admin/projects', icon: Briefcase },
-        { name: 'Tasks / Categories', path: '/admin/tasks', icon: CheckSquare },
         { name: 'Clients', path: '/admin/clients', icon: Users },
-        { name: 'Team / Employees', path: '/admin/team', icon: UserCheck },
-        { name: 'Approvals', path: '/admin/approvals', icon: FileCheck },
-        { name: 'Reports', path: '/admin/reports', icon: BarChart3 },
-        { name: 'Invoices / Billing', path: '/admin/billing/invoices', icon: Receipt },
-        { name: 'Payroll / Costing', path: '/admin/payroll', icon: DollarSign },
-        { name: 'Team Availability', path: '/admin/availability', icon: Calendar },
+        { name: 'Projects', path: '/admin/projects', icon: Briefcase },
+        { name: 'Team & Onboarding', path: '/admin/team', icon: UserCheck },
+        { name: '6-Month Audits', path: '/admin/audits', icon: BarChart3 },
         { name: 'Settings', path: '/admin/settings', icon: Settings },
     ];
 
-    return (
-        <aside className="w-64 bg-[#003D7A] text-blue-100/80 flex flex-col shadow-xl">
-            <div className="h-20 flex items-center px-5 border-b border-white/10">
-                <div className="flex items-center gap-3">
-                    <div className="h-11 w-11 rounded-xl bg-white flex items-center justify-center shadow-md shrink-0">
-                        <img src="/credence-logo.png" alt="Credence" className="h-9 w-9 object-contain" />
+    const railContent = (
+        <aside className="w-60 h-full bg-rail text-rail-muted flex flex-col border-r border-rail-rule shrink-0">
+            <div className="h-14 flex items-center justify-between px-4 border-b border-rail-rule shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="h-8 w-8 rounded-input bg-paper flex items-center justify-center shrink-0 p-1">
+                        <img
+                            src="/credence-logo.png"
+                            alt="Credence"
+                            width="32"
+                            height="32"
+                            className="h-6 w-6 object-contain"
+                        />
                     </div>
-                    <div className="leading-tight">
-                        <span className="text-[15px] font-bold text-white tracking-wide block">Credence Timesheet</span>
-                        <span className="text-[10px] font-semibold text-blue-200/70 uppercase tracking-widest">Admin Console</span>
+                    <div className="leading-tight min-w-0">
+                        <span className="text-sm font-semibold text-rail-ink block truncate">Credence</span>
+                        <span className="text-xs text-rail-muted block truncate">PMS Console</span>
                     </div>
                 </div>
+                {onClose && (
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close navigation"
+                        className="lg:hidden p-1.5 rounded-input text-rail-muted hover:text-rail-ink hover:bg-rail-hover transition-colors"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                )}
             </div>
 
-            <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
-                {navItems.map((item) => (
+            <nav aria-label="Admin navigation" className="flex-1 py-3 px-2.5 space-y-0.5 overflow-y-auto">
+                {navItems.map(item => (
                     <NavLink
                         key={item.path}
                         to={item.path}
+                        onClick={onClose}
                         className={({ isActive }) =>
                             cn(
-                                "flex items-center px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150",
+                                'flex items-center px-3 py-2 rounded-input text-sm font-medium transition-colors border-l-2',
                                 isActive
-                                    ? "bg-white/15 text-white shadow-sm"
-                                    : "hover:bg-white/8 hover:text-white"
+                                    ? 'bg-rail-active text-rail-ink border-signal'
+                                    : 'border-transparent text-rail-muted hover:bg-rail-hover hover:text-rail-ink',
                             )
                         }
                     >
-                        <item.icon className="h-[18px] w-[18px] mr-3 opacity-70" />
-                        {item.name}
+                        <item.icon className="h-4 w-4 mr-2.5 shrink-0 opacity-85" />
+                        <span className="truncate">{item.name}</span>
                     </NavLink>
                 ))}
             </nav>
 
             <RoleSwitcher currentMode="ADMIN" />
         </aside>
+    );
+
+    return (
+        <>
+            <div className="hidden lg:flex h-full shrink-0">{railContent}</div>
+            {mobileOpen && (
+                <div className="fixed inset-0 z-[var(--z-modal)] flex lg:hidden">
+                    <div className="fixed inset-0 bg-[var(--color-backdrop)]" onClick={onClose} />
+                    <div className="relative z-10 h-full">{railContent}</div>
+                </div>
+            )}
+        </>
     );
 };
 

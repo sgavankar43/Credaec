@@ -1,7 +1,7 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const crypto = require('crypto');
 const db = require('../db.cjs');
 const { authenticate } = require('../middleware/auth.cjs');
 const emailService = require('../services/emailService.cjs');
@@ -9,61 +9,75 @@ const { writeAudit } = require('../services/audit.cjs');
 
 const router = express.Router();
 
-function generateAccessToken(user) {
-    return jwt.sign(
+function generateTokens(user) {
+    const accessToken = jwt.sign(
         { sub: user.id, role: user.role, email: user.email },
         process.env.JWT_SECRET,
         { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
     );
+    const refreshToken = crypto.randomBytes(40).toString('hex');
+    return { accessToken, refreshToken };
 }
 
-function generateRefreshToken() {
-    return crypto.randomBytes(40).toString('hex');
+function presentUser(user) {
+    return {
+        id: user.id,
+        employeeCode: user.employee_code,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        avatarInitials: user.avatar_initials,
+        designation: user.designation,
+        department: user.department,
+    };
 }
 
 // POST /api/auth/login
-router.post('/login', (req, res) => {
-    const { email, password } = req.body;
-
+router.post('/login', async (req, res) => {
+    const { email, password } = req.body || {};
     if (!email || !password) {
         return res.status(400).json({ error: 'Email and password are required' });
     }
 
-    const user = db.users.findByEmail(email);
-    if (!user || user.status !== 'ACTIVE') {
-        writeAudit({
+    const normalized = String(email).toLowerCase().trim();
+    const { rows } = await db.query('SELECT * FROM users WHERE LOWER(email) = $1', [normalized]);
+    const user = rows[0];
+
+    if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+        await writeAudit({
             req,
-            actor: { id: 'unknown', name: String(email), role: 'GUEST', email: String(email) },
+            actor: { id: user ? user.id : 'anonymous', name: email, role: user ? user.role : 'UNKNOWN', email },
             module: 'SECURITY',
-            action: 'FAILED_LOGIN',
+            action: 'LOGIN_FAILED',
             severity: 'WARNING',
-            target: { type: 'USER', name: String(email) },
+            target: { type: 'AUTH', name: email },
             summary: `Failed sign-in attempt for ${email}`,
         });
         return res.status(401).json({ error: 'Invalid email or password' });
     }
 
-    const valid = bcrypt.compareSync(password, user.password_hash);
-    if (!valid) {
-        writeAudit({
+    if (user.status !== 'ACTIVE') {
+        await writeAudit({
             req,
-            actor: { id: user.id, name: user.name, role: 'GUEST', email: user.email },
+            actor: user,
             module: 'SECURITY',
-            action: 'FAILED_LOGIN',
+            action: 'LOGIN_FAILED',
             severity: 'WARNING',
-            target: { type: 'USER', id: user.id, name: user.name },
-            summary: `Incorrect password for ${user.email}`,
+            target: { type: 'AUTH', id: user.id, name: user.name },
+            summary: `Blocked sign-in for inactive account ${user.email}`,
         });
-        return res.status(401).json({ error: 'Invalid email or password' });
+        return res.status(403).json({ error: 'Account is deactivated. Contact your administrator.' });
     }
 
-    const accessToken = generateAccessToken(user);
-    const refreshToken = generateRefreshToken();
+    const { accessToken, refreshToken } = generateTokens(user);
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    db.refreshTokens.create({ token: refreshToken, user_id: user.id, expires_at: expiresAt });
+    await db.query(
+        'INSERT INTO refresh_tokens (token, user_id, expires_at) VALUES ($1, $2, $3)',
+        [refreshToken, user.id, expiresAt]
+    );
 
-    writeAudit({
+    await writeAudit({
         req,
         actor: user,
         module: 'SECURITY',
@@ -75,59 +89,53 @@ router.post('/login', (req, res) => {
     res.json({
         accessToken,
         refreshToken,
-        user: {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            avatarInitials: user.avatar_initials,
-            designation: user.designation,
-            department: user.department,
-        },
+        user: presentUser(user),
     });
 });
 
 // POST /api/auth/refresh-token
-router.post('/refresh-token', (req, res) => {
-    const { refreshToken } = req.body;
+router.post('/refresh-token', async (req, res) => {
+    const { refreshToken } = req.body || {};
     if (!refreshToken) {
         return res.status(400).json({ error: 'Refresh token required' });
     }
 
-    const stored = db.refreshTokens.findValid(refreshToken);
+    const { rows: tokRows } = await db.query(
+        'SELECT * FROM refresh_tokens WHERE token = $1 AND expires_at > NOW()',
+        [refreshToken]
+    );
+    const stored = tokRows[0];
     if (!stored) {
         return res.status(401).json({ error: 'Invalid or expired refresh token' });
     }
 
-    const user = db.users.findById(stored.user_id);
+    const { rows: userRows } = await db.query('SELECT * FROM users WHERE id = $1', [stored.user_id]);
+    const user = userRows[0];
     if (!user || user.status !== 'ACTIVE') {
         return res.status(401).json({ error: 'User not found or inactive' });
     }
 
-    // Rotate on use so a leaked refresh token can only be replayed once.
-    db.refreshTokens.delete(refreshToken);
-    const rotatedToken = generateRefreshToken();
-    db.refreshTokens.create({ token: rotatedToken, user_id: user.id, expires_at: stored.expires_at });
+    const { accessToken, refreshToken: rotatedToken } = generateTokens(user);
+    await db.withTransaction(async (client) => {
+        await client.query('DELETE FROM refresh_tokens WHERE token = $1', [refreshToken]);
+        await client.query(
+            'INSERT INTO refresh_tokens (token, user_id, expires_at) VALUES ($1, $2, $3)',
+            [rotatedToken, user.id, stored.expires_at]
+        );
+    });
 
-    const newAccessToken = generateAccessToken(user);
-    res.json({ accessToken: newAccessToken, refreshToken: rotatedToken });
+    res.json({ accessToken, refreshToken: rotatedToken });
 });
 
 // GET /api/auth/me
-router.get('/me', authenticate, (req, res) => {
-    const user = db.users.findById(req.user.id);
-    if (!user || user.status !== 'ACTIVE') {
-        return res.status(401).json({ error: 'User not found or inactive' });
+router.get('/me', authenticate, async (req, res) => {
+    const { rows } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+    const user = rows[0];
+    if (!user) {
+        return res.status(404).json({ error: 'User not found' });
     }
-
     res.json({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        avatarInitials: user.avatar_initials,
-        designation: user.designation,
-        department: user.department,
+        ...presentUser(user),
         emailPrefs: {
             taskAssign: !!user.email_prefs_task_assign,
             taskUpdate: !!user.email_prefs_task_update,
@@ -136,78 +144,81 @@ router.get('/me', authenticate, (req, res) => {
     });
 });
 
-// PUT /api/auth/preferences — personal email notification preferences
-router.put('/preferences', authenticate, (req, res) => {
-    const user = db.users.findById(req.user.id);
+// PUT /api/auth/preferences
+router.put('/preferences', authenticate, async (req, res) => {
+    const { rows } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+    const user = rows[0];
     if (!user || user.status !== 'ACTIVE') {
         return res.status(401).json({ error: 'User not found or inactive' });
     }
 
     const body = req.body || {};
-    const keys = { taskAssign: 'email_prefs_task_assign', taskUpdate: 'email_prefs_task_update', approval: 'email_prefs_approval' };
-    const updates = {};
-    for (const [field, column] of Object.entries(keys)) {
-        if (body[field] === undefined) continue;
-        if (typeof body[field] !== 'boolean') {
-            return res.status(400).json({ error: `${field} must be a boolean` });
+    const fields = {
+        taskAssign: 'email_prefs_task_assign',
+        taskUpdate: 'email_prefs_task_update',
+        approval: 'email_prefs_approval',
+    };
+
+    const setClauses = ['updated_at = NOW()'];
+    const params = [user.id];
+
+    for (const [key, column] of Object.entries(fields)) {
+        if (body[key] === undefined) continue;
+        if (typeof body[key] !== 'boolean') {
+            return res.status(400).json({ error: `${key} must be a boolean` });
         }
-        updates[column] = body[field] ? 1 : 0;
+        params.push(body[key]);
+        setClauses.push(`${column} = $${params.length}`);
     }
 
-    if (Object.keys(updates).length === 0) {
-        return res.status(400).json({ error: 'No preferences supplied' });
-    }
+    const { rows: updatedRows } = await db.query(
+        `UPDATE users SET ${setClauses.join(', ')} WHERE id = $1 RETURNING *`,
+        params
+    );
+    const updated = updatedRows[0];
 
-    db.users.update(user.id, updates);
-    writeAudit({
+    await writeAudit({
         req,
+        actor: updated,
         module: 'SETTINGS',
         action: 'UPDATE',
-        target: { type: 'USER', id: user.id, name: user.name },
-        summary: `${user.name} updated email notification preferences`,
+        target: { type: 'USER', id: updated.id, name: updated.name },
+        summary: `${updated.name} updated email notification preferences`,
     });
 
-    const updated = db.users.findById(user.id);
     res.json({
-        emailPrefs: {
-            taskAssign: !!updated.email_prefs_task_assign,
-            taskUpdate: !!updated.email_prefs_task_update,
-            approval: !!updated.email_prefs_approval,
-        },
+        taskAssign: !!updated.email_prefs_task_assign,
+        taskUpdate: !!updated.email_prefs_task_update,
+        approval: !!updated.email_prefs_approval,
     });
 });
 
 // POST /api/auth/change-password
-router.post('/change-password', authenticate, (req, res) => {
-    const { currentPassword, newPassword } = req.body;
+router.post('/change-password', authenticate, async (req, res) => {
+    const { currentPassword, newPassword } = req.body || {};
 
     if (!currentPassword || !newPassword) {
-        return res.status(400).json({ error: 'Current and new password are required' });
+        return res.status(400).json({ error: 'Current password and new password are required' });
     }
-
     if (newPassword.length < 8) {
-        return res.status(400).json({ error: 'Password must be at least 8 characters' });
+        return res.status(400).json({ error: 'New password must be at least 8 characters' });
     }
 
-    const user = db.users.findById(req.user.id);
-    if (!user) {
-        return res.status(404).json({ error: 'User not found' });
+    const { rows } = await db.query('SELECT * FROM users WHERE id = $1', [req.user.id]);
+    const user = rows[0];
+    if (!user || !bcrypt.compareSync(currentPassword, user.password_hash)) {
+        return res.status(401).json({ error: 'Current password is incorrect' });
     }
 
-    const valid = bcrypt.compareSync(currentPassword, user.password_hash);
-    if (!valid) {
-        return res.status(400).json({ error: 'Current password is incorrect' });
-    }
+    const hash = bcrypt.hashSync(newPassword, 10);
+    await db.withTransaction(async (client) => {
+        await client.query('UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1', [user.id, hash]);
+        await client.query('DELETE FROM refresh_tokens WHERE user_id = $1', [user.id]);
+    });
 
-    const newHash = bcrypt.hashSync(newPassword, 10);
-    db.users.update(user.id, { password_hash: newHash });
-    db.refreshTokens.deleteByUserId(user.id);
-
-    const tmpl = emailService.passwordChangedAlertTemplate(user);
-    emailService.sendEmail(user.email, tmpl.subject, tmpl.html).catch(() => {});
-
-    writeAudit({
+    await writeAudit({
         req,
+        actor: user,
         module: 'SECURITY',
         action: 'UPDATE',
         severity: 'WARNING',
@@ -219,70 +230,88 @@ router.post('/change-password', authenticate, (req, res) => {
 });
 
 // POST /api/auth/forgot-password
-router.post('/forgot-password', (req, res) => {
-    const { email } = req.body;
+router.post('/forgot-password', async (req, res) => {
+    const { email } = req.body || {};
     if (!email) {
         return res.status(400).json({ error: 'Email is required' });
     }
 
-    const user = db.users.findByEmail(email);
+    const normalized = String(email).toLowerCase().trim();
+    const { rows } = await db.query('SELECT * FROM users WHERE LOWER(email) = $1', [normalized]);
+    const user = rows[0];
 
     if (user && user.status === 'ACTIVE') {
         const token = crypto.randomBytes(32).toString('hex');
-        const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+        const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+        await db.query(
+            'INSERT INTO password_reset_tokens (token, user_id, expires_at, used) VALUES ($1, $2, $3, FALSE)',
+            [token, user.id, expiresAt]
+        );
 
-        db.passwordResetTokens.create({ token, user_id: user.id, expires_at: expiresAt, used: 0 });
-
-        const baseUrl = process.env.APP_URL || 'http://localhost:5174';
-        const resetLink = `${baseUrl}/reset-password?token=${token}`;
+        const appUrl = (process.env.APP_URL || 'http://localhost:5173').replace(/\/+$/, '');
+        const resetLink = `${appUrl}/reset-password?token=${token}`;
         const tmpl = emailService.passwordResetTemplate(user, resetLink);
         emailService.sendEmail(user.email, tmpl.subject, tmpl.html).catch(() => {});
+
+        await writeAudit({
+            req,
+            actor: user,
+            module: 'SECURITY',
+            action: 'CREATE',
+            severity: 'WARNING',
+            target: { type: 'PASSWORD_RESET', id: user.id, name: user.email },
+            summary: `Password reset requested for ${user.email}`,
+        });
     }
 
-    res.json({ message: 'If the email exists, a reset link has been sent' });
+    res.json({ message: 'If an account with that email exists, a reset link has been sent.' });
 });
 
 // POST /api/auth/reset-password
-router.post('/reset-password', (req, res) => {
-    const { token, newPassword } = req.body;
+router.post('/reset-password', async (req, res) => {
+    const { token, newPassword } = req.body || {};
 
     if (!token || !newPassword) {
         return res.status(400).json({ error: 'Token and new password are required' });
     }
-
     if (newPassword.length < 8) {
-        return res.status(400).json({ error: 'Password must be at least 8 characters' });
+        return res.status(400).json({ error: 'New password must be at least 8 characters' });
     }
 
-    const resetToken = db.passwordResetTokens.findValid(token);
+    const { rows } = await db.query(
+        'SELECT * FROM password_reset_tokens WHERE token = $1 AND used = FALSE AND expires_at > NOW()',
+        [token]
+    );
+    const resetToken = rows[0];
     if (!resetToken) {
         return res.status(400).json({ error: 'Invalid or expired reset token' });
     }
 
-    const newHash = bcrypt.hashSync(newPassword, 10);
-    db.users.update(resetToken.user_id, { password_hash: newHash });
-    db.passwordResetTokens.markUsed(token);
-    db.refreshTokens.deleteByUserId(resetToken.user_id);
+    const hash = bcrypt.hashSync(newPassword, 10);
+    await db.withTransaction(async (client) => {
+        await client.query('UPDATE users SET password_hash = $2, updated_at = NOW() WHERE id = $1', [resetToken.user_id, hash]);
+        await client.query('UPDATE password_reset_tokens SET used = TRUE WHERE token = $1', [token]);
+        await client.query('DELETE FROM refresh_tokens WHERE user_id = $1', [resetToken.user_id]);
+    });
 
-    const resetUser = db.users.findById(resetToken.user_id);
-    writeAudit({
+    await writeAudit({
         req,
-        actor: resetUser,
+        actor: { id: resetToken.user_id, name: 'Password Reset', role: 'USER', email: '' },
         module: 'SECURITY',
         action: 'UPDATE',
         severity: 'WARNING',
-        target: { type: 'USER', id: resetToken.user_id, name: resetUser ? resetUser.name : resetToken.user_id },
-        summary: `Password reset completed for ${resetUser ? resetUser.email : resetToken.user_id}`,
+        target: { type: 'USER', id: resetToken.user_id, name: 'Account password' },
+        summary: 'Completed password reset using one-time link',
     });
 
-    res.json({ message: 'Password reset successfully' });
+    res.json({ message: 'Password reset successfully. You can now log in.' });
 });
 
 // POST /api/auth/logout
-router.post('/logout', authenticate, (req, res) => {
-    const { refreshToken } = req.body;
+router.post('/logout', async (req, res) => {
+    const { refreshToken } = req.body || {};
     if (refreshToken) {
-        db.refreshTokens.delete(refreshToken);
+        await db.query('DELETE FROM refresh_tokens WHERE token = $1', [refreshToken]);
     }
     res.json({ message: 'Logged out' });
 });

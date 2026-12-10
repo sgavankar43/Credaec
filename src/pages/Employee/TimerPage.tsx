@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useTimer } from '../../hooks/useTimer';
-import { apiClient } from '../../services/apiClient';
-import { durationToSeconds } from '../../lib/duration';
 import { useToast } from '../../hooks/useToast';
-import type { Project, TaskCategory, TimeEntry } from '../../types/schema';
+import { pmsService } from '../../services/pmsService';
+import type { EmployeeProjectSummary, EmployeeProjectWorkspace, TimeLog, WorkType } from '../../types/schema';
 import TimerHeader from '../../components/employee/timer/TimerHeader';
 import LiveTimerCard from '../../components/employee/timer/LiveTimerCard';
 import TimerForm from '../../components/employee/timer/TimerForm';
@@ -17,156 +16,240 @@ import StopTimerModal from '../../components/employee/timer/StopTimerModal';
 const TimerPage: React.FC = () => {
     const location = useLocation();
     const { user } = useAuth();
-    const { error } = useToast();
+    const { success, error } = useToast();
     const timer = useTimer();
 
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [categories, setCategories] = useState<TaskCategory[]>([]);
-    const [entries, setEntries] = useState<TimeEntry[]>([]);
+    const [projects, setProjects] = useState<EmployeeProjectSummary[]>([]);
+    const [workspace, setWorkspace] = useState<EmployeeProjectWorkspace | null>(null);
+    const [todayLogs, setTodayLogs] = useState<TimeLog[]>([]);
     const [selectedProject, setSelectedProject] = useState(timer.projectId || '');
-    const [selectedCategory, setSelectedCategory] = useState(timer.categoryId || '');
+    const [workType, setWorkType] = useState<WorkType>(timer.workType || 'BASELINE');
+    const [selectedCrId, setSelectedCrId] = useState<string>(timer.changeRequestId || '');
     const [notes, setNotes] = useState('');
+    const [showStopModal, setShowStopModal] = useState(false);
 
     useEffect(() => {
-        apiClient.get<Project[]>('/projects')
-            .then(setProjects)
-            .catch(() => setProjects([]));
-
-        apiClient.get<TaskCategory[]>('/categories')
-            .then(setCategories)
-            .catch(() => setCategories([]));
-    }, []);
-
-    const fetchEntries = useCallback(() => {
         if (!user) return;
-        const today = new Date().toISOString().split('T')[0];
-        apiClient.get<TimeEntry[]>(`/entries?userId=${user.id}&date=${today}`)
-            .then(setEntries)
-            .catch(() => setEntries([]));
+        pmsService
+            .listEmployeeProjects()
+            .then(list => {
+                setProjects(Array.isArray(list) ? list : []);
+                if (!selectedProject && !timer.projectId && list.length > 0) {
+                    const navState = location.state as { projectId?: string } | null;
+                    setSelectedProject(navState?.projectId || list[0].id);
+                }
+            })
+            .catch(() => setProjects([]));
+    }, [user, selectedProject, timer.projectId, location.state]);
+
+    useEffect(() => {
+        if (!selectedProject) {
+            setWorkspace(null);
+            return;
+        }
+        pmsService
+            .getEmployeeProjectWorkspace(selectedProject)
+            .then(ws => {
+                setWorkspace(ws);
+                if (!ws.coreAssignment && ws.crAssignments.length > 0) {
+                    setWorkType('CHANGE_REQUEST');
+                    setSelectedCrId(ws.crAssignments[0].changeRequestId);
+                } else {
+                    if (workType === 'CHANGE_REQUEST' && ws.crAssignments.length === 0) {
+                        setWorkType('BASELINE');
+                    }
+                    if (ws.crAssignments.length > 0 && !selectedCrId) {
+                        setSelectedCrId(ws.crAssignments[0].changeRequestId);
+                    }
+                }
+            })
+            .catch(() => setWorkspace(null));
+    }, [selectedProject, workType, selectedCrId]);
+
+    const fetchTodayLogs = useCallback(() => {
+        if (!user) return;
+        const today = new Date().toISOString().slice(0, 10);
+        pmsService
+            .listTimeLogs({ employeeId: user.id, startDate: today, endDate: today })
+            .then(rows => setTodayLogs(Array.isArray(rows) ? rows : []))
+            .catch(() => setTodayLogs([]));
     }, [user]);
 
     useEffect(() => {
-        fetchEntries();
-    }, [fetchEntries]);
+        fetchTodayLogs();
+    }, [fetchTodayLogs]);
 
     useEffect(() => {
         if (timer.isActive) {
             setSelectedProject(timer.projectId);
-            setSelectedCategory(timer.categoryId);
+            setWorkType(timer.workType);
+            setSelectedCrId(timer.changeRequestId || '');
         }
-    }, [timer.isActive, timer.projectId, timer.categoryId]);
+    }, [timer.isActive, timer.projectId, timer.workType, timer.changeRequestId]);
 
-    useEffect(() => {
-        const navState = location.state as { projectId?: string } | null;
-        if (!timer.isActive && !timer.isPaused && navState?.projectId) {
-            setSelectedProject(navState.projectId);
+    const handleStart = async (
+        overrideProjectId?: string,
+        overrideWorkType?: WorkType,
+        overrideCrId?: string | null,
+    ) => {
+        const projectId = overrideProjectId || selectedProject;
+        const wt = overrideWorkType || workType;
+        const crId = wt === 'CHANGE_REQUEST' ? (overrideCrId ?? selectedCrId) : null;
+
+        if (!projectId) {
+            error('Select an assigned project first.');
+            return;
         }
-    }, [location.state, timer.isActive, timer.isPaused]);
-
-    const dailyEntries = useMemo(() => entries, [entries]);
-
-    const [showStopModal, setShowStopModal] = useState(false);
-
-    const handleStart = async (projectId?: string, categoryId?: string) => {
-        const project = projectId || selectedProject;
-        const category = categoryId || selectedCategory;
-
-        if (!project || !category) {
-            error('Please select a project and category first.');
+        if (wt === 'CHANGE_REQUEST' && !crId) {
+            error('Select an assigned Change Request first.');
             return;
         }
 
-        if (projectId) setSelectedProject(projectId);
-        if (categoryId) setSelectedCategory(categoryId);
-
-        const updated = await timer.start(project, category);
-        // Starting a different project finalizes the previous open timer into an entry.
-        if (updated?.finalizedEntry) fetchEntries();
-    };
-
-    const handlePause = () => {
-        timer.pause();
+        const started = await timer.start({
+            projectId,
+            workType: wt,
+            changeRequestId: crId,
+            notes,
+        });
+        if (!started) {
+            error('Unable to start timer for this assignment.');
+            return;
+        }
+        if (started.finalizedEntry) {
+            fetchTodayLogs();
+        }
     };
 
     const handleConfirmStop = async () => {
         setShowStopModal(false);
-        await timer.stop(notes);
+        const saved = await timer.stop(notes);
         setNotes('');
-        fetchEntries();
+        if (saved) {
+            success(`Saved ${saved.hoursLogged.toFixed(2)}h (${saved.workType}).`);
+        }
+        fetchTodayLogs();
     };
 
-    const getProjectName = (id: string) => projects.find(p => p.id === id)?.name || id;
-    const getCategoryName = (id: string) => categories.find(c => c.id === id)?.name || id;
+    const summary = useMemo(() => {
+        let baseSec = 0;
+        let crSec = 0;
+        todayLogs.forEach(l => {
+            const sec = Math.round(Number(l.hoursLogged || 0) * 3600);
+            if (l.workType === 'CHANGE_REQUEST') crSec += sec;
+            else baseSec += sec;
+        });
+        if (timer.isActive) {
+            if (timer.workType === 'CHANGE_REQUEST') crSec += timer.elapsedSeconds;
+            else baseSec += timer.elapsedSeconds;
+        }
+        return {
+            dailyTotalSeconds: baseSec + crSec,
+            baselineSeconds: baseSec,
+            changeRequestSeconds: crSec,
+        };
+    }, [todayLogs, timer.isActive, timer.workType, timer.elapsedSeconds]);
+
+    const recentHistory = useMemo(
+        () =>
+            todayLogs.slice(0, 6).map(l => ({
+                id: l.id,
+                projectTitle: `${l.projectCode ? `${l.projectCode}: ` : ''}${l.projectTitle || l.projectId}`,
+                workType: l.workType,
+                changeTitle: l.changeTitle,
+                durationSeconds: Math.round(Number(l.hoursLogged || 0) * 3600),
+            })),
+        [todayLogs],
+    );
+
+    const quickStartItems = useMemo(() => {
+        const seen = new Set<string>();
+        const list: Array<{
+            id: string;
+            projectId: string;
+            projectTitle: string;
+            workType: WorkType;
+            changeRequestId: string | null;
+            label: string;
+        }> = [];
+        for (const l of todayLogs) {
+            const key = `${l.projectId}:${l.workType}:${l.changeRequestId || ''}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            list.push({
+                id: key,
+                projectId: l.projectId,
+                projectTitle: `${l.projectCode ? `${l.projectCode}: ` : ''}${l.projectTitle || l.projectId}`,
+                workType: l.workType,
+                changeRequestId: l.changeRequestId,
+                label: l.workType === 'CHANGE_REQUEST' ? l.changeTitle || 'Change Request' : 'Baseline Scope',
+            });
+            if (list.length >= 4) break;
+        }
+        return list;
+    }, [todayLogs]);
+
+    const activeProjectSummary = projects.find(p => p.id === (timer.isActive ? timer.projectId : selectedProject));
+    const displayTask =
+        timer.isActive
+            ? `${timer.workType}${timer.changeTitle ? `: ${timer.changeTitle}` : ''}`
+            : workType === 'CHANGE_REQUEST'
+              ? `CHANGE_REQUEST: ${workspace?.crAssignments.find(c => c.changeRequestId === selectedCrId)?.title || ''}`
+              : 'BASELINE Scope';
 
     return (
-        <div className="max-w-[1600px] mx-auto pb-12">
+        <div className="erp-page">
             <TimerHeader />
 
-            <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
-                <div className="xl:col-span-7 space-y-6">
-                    {(timer.isRunning || timer.isPaused) ? (
-                        <LiveTimerCard
-                            isRunning={timer.isRunning}
-                            isPaused={timer.isPaused}
-                            elapsedSeconds={timer.elapsedSeconds}
-                            project={timer.projectId ? getProjectName(timer.projectId) : undefined}
-                            task={timer.categoryId ? getCategoryName(timer.categoryId) : undefined}
-                            onStart={handleStart}
-                            onPause={handlePause}
-                            onStop={() => setShowStopModal(true)}
-                            disabled={false}
-                        />
-                    ) : (
-                        <TimerForm
-                            projects={projects}
-                            categories={categories}
-                            selectedProject={selectedProject}
-                            selectedCategory={selectedCategory}
-                            notes={notes}
-                            onProjectChange={setSelectedProject}
-                            onCategoryChange={setSelectedCategory}
-                            onNotesChange={setNotes}
-                            onStart={handleStart}
-                            readOnly={false}
-                        />
-                    )}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2">
+                    <LiveTimerCard
+                        isRunning={timer.isRunning}
+                        isPaused={timer.isPaused}
+                        elapsedSeconds={timer.elapsedSeconds}
+                        project={
+                            activeProjectSummary
+                                ? `${activeProjectSummary.projectCode}: ${activeProjectSummary.title}`
+                                : timer.projectName
+                        }
+                        task={displayTask}
+                        onStart={() => handleStart()}
+                        onPause={() => timer.pause()}
+                        onStop={() => setShowStopModal(true)}
+                        disabled={!selectedProject && !timer.isActive}
+                    />
 
-                    {!timer.isRunning && !timer.isPaused && (
-                        <QuickStartCard
-                            recents={dailyEntries.slice(0, 3).map(e => {
-                                const proj = projects.find(p => p.id === e.projectId);
-                                return {
-                                    id: e.id,
-                                    project: proj ? proj.name : 'Unknown',
-                                    category: getCategoryName(e.categoryId),
-                                    categoryId: e.categoryId,
-                                    projectId: e.projectId
-                                };
-                            })}
-                            onQuickStart={(pid, cat) => {
-                                handleStart(pid, cat);
-                            }}
-                        />
-                    )}
+                    <TimerForm
+                        projects={projects}
+                        workspace={workspace}
+                        selectedProject={selectedProject}
+                        workType={workType}
+                        selectedChangeRequestId={selectedCrId}
+                        notes={notes}
+                        onProjectChange={val => {
+                            setSelectedProject(val);
+                            setSelectedCrId('');
+                        }}
+                        onWorkTypeChange={setWorkType}
+                        onChangeRequestChange={setSelectedCrId}
+                        onNotesChange={setNotes}
+                        onStart={timer.isActive ? undefined : () => handleStart()}
+                        readOnly={timer.isActive}
+                    />
                 </div>
 
-                <div className="xl:col-span-5 space-y-6">
+                <div>
                     <TodaySummaryCard
-                        dailyTotalSeconds={dailyEntries.reduce((acc, curr) => acc + durationToSeconds(curr), 0)}
-                        billableSeconds={dailyEntries.filter(e => e.isBillable).reduce((acc, curr) => acc + durationToSeconds(curr), 0)}
-                        nonBillableSeconds={dailyEntries.filter(e => !e.isBillable).reduce((acc, curr) => acc + durationToSeconds(curr), 0)}
+                        dailyTotalSeconds={summary.dailyTotalSeconds}
+                        baselineSeconds={summary.baselineSeconds}
+                        changeRequestSeconds={summary.changeRequestSeconds}
+                        sessionCount={todayLogs.length}
                     />
-                    <RecentHistoryCard
-                        entries={dailyEntries.slice(0, 5).map(e => {
-                            const proj = projects.find(p => p.id === e.projectId);
-                            return {
-                                id: e.id,
-                                projectName: proj?.name || 'Unknown Project',
-                                category: getCategoryName(e.categoryId),
-                                durationSeconds: durationToSeconds(e),
-                                status: e.status
-                            };
-                        })}
+
+                    <RecentHistoryCard entries={recentHistory} />
+
+                    <QuickStartCard
+                        recents={quickStartItems}
+                        onQuickStart={(pid, wt, crId) => handleStart(pid, wt, crId)}
                     />
                 </div>
             </div>

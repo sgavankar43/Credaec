@@ -1,19 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { History, RotateCcw, Save } from 'lucide-react';
 import SettingsSidebar, { type SettingsSection } from '../../../components/admin/settings/SettingsSidebar';
-import { Save, RotateCcw, History } from 'lucide-react';
 import { settingsService, type AppSettings } from '../../../services/settingsService';
 import { useToast } from '../../../hooks/useToast';
-
-// Imported components
 import CompanySetup from '../../../components/admin/settings/CompanySetup';
 import ProjectClientSettings from '../../../components/admin/settings/ProjectClientSettings';
-import TimesheetRules from '../../../components/admin/settings/TimesheetRules';
-import BillingSettings from '../../../components/admin/settings/BillingSettings';
-import PayrollSettings from '../../../components/admin/settings/PayrollSettings';
 import NotificationSettings from '../../../components/admin/settings/NotificationSettings';
 import SecuritySettings from '../../../components/admin/settings/SecuritySettings';
 import AuditLogsSettings from '../../../components/admin/settings/AuditLogsSettings';
-import IntegrationsSettings from '../../../components/admin/settings/IntegrationsSettings';
 
 const SettingsPage: React.FC = () => {
     const { success, error } = useToast();
@@ -22,112 +16,109 @@ const SettingsPage: React.FC = () => {
     const [hasChanges, setHasChanges] = useState(false);
 
     useEffect(() => {
-        settingsService.getSettings().then(setSettings).catch(() => setSettings(null));
+        settingsService
+            .getSettings()
+            .then(setSettings)
+            .catch(() => setSettings(null));
     }, []);
 
     const handleSave = async () => {
-        if (settings) {
-            try {
-                await settingsService.updateSettings(settings);
-                success('Settings saved successfully!');
-                setHasChanges(false);
-            } catch {
-                error('Could not save settings. Please try again.');
-            }
+        if (!settings) return;
+        try {
+            await settingsService.updateSettings(settings);
+            success('Settings saved successfully!');
+            setHasChanges(false);
+        } catch {
+            error('Could not save settings. Please try again.');
         }
     };
 
     const handleReset = () => {
-        settingsService.getSettings().then(setSettings).catch(() => {});
+        settingsService
+            .getSettings()
+            .then(setSettings)
+            .catch(() => {});
         setHasChanges(false);
     };
 
     const handleUpdateSection = <K extends keyof AppSettings>(section: K, data: Partial<AppSettings[K]>) => {
         if (!settings) return;
-        setSettings(prev => prev ? {
-            ...prev,
-            [section]: { ...prev[section], ...data }
-        } : null);
+        setSettings(prev =>
+            prev
+                ? {
+                      ...prev,
+                      [section]: { ...prev[section], ...data },
+                  }
+                : null,
+        );
         setHasChanges(true);
     };
 
     const renderContent = () => {
-        if (!settings) return <div>Loading...</div>;
+        if (!settings) return <div className="text-sm text-muted-ink">Loading…</div>;
 
         switch (activeSection) {
             case 'COMPANY':
-                return <CompanySetup data={settings.company} onChange={(d) => handleUpdateSection('company', d)} />;
+                return <CompanySetup data={settings.company} onChange={d => handleUpdateSection('company', d)} />;
             case 'PROJECTS':
-                return <ProjectClientSettings data={settings.projects} onChange={(d) => handleUpdateSection('projects', d)} />;
-            case 'TIMESHEETS':
-                return <TimesheetRules data={settings.timesheet} onChange={(d) => handleUpdateSection('timesheet', d)} />;
-            case 'BILLING':
-                return <BillingSettings data={settings.billing} onChange={(d) => handleUpdateSection('billing', d)} />;
-            case 'PAYROLL':
-                return <PayrollSettings data={settings.payroll} onChange={(d) => handleUpdateSection('payroll', d)} />;
+                return (
+                    <ProjectClientSettings
+                        data={settings.projects}
+                        onChange={d => handleUpdateSection('projects', d)}
+                    />
+                );
             case 'NOTIFICATIONS':
-                return <NotificationSettings data={settings.notifications} onChange={(d) => handleUpdateSection('notifications', d)} />;
+                return (
+                    <NotificationSettings
+                        data={settings.notifications}
+                        onChange={d => handleUpdateSection('notifications', d)}
+                    />
+                );
             case 'SECURITY':
-                return <SecuritySettings data={settings.security} onChange={(d) => handleUpdateSection('security', d)} />;
+                return <SecuritySettings data={settings.security} onChange={d => handleUpdateSection('security', d)} />;
             case 'DATA':
                 return <AuditLogsSettings />;
-            case 'INTEGRATIONS':
-                return <IntegrationsSettings />;
-            default: return null;
+            default:
+                return null;
         }
     };
 
     return (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+        <div className="erp-page">
+            <div className="erp-page-header">
                 <div>
-                    <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
-                    <div className="flex items-center text-sm text-slate-500 mt-1">
-                        <span>Admin</span>
-                        <span className="mx-2">/</span>
-                        <span className="text-blue-600 font-medium">System Configuration</span>
-                    </div>
+                    <h1 className="erp-page-title">Settings</h1>
+                    <p className="erp-page-subtitle">Organization setup, notification defaults, security, and audit log</p>
                 </div>
 
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-wrap items-center gap-2">
                     <button
+                        type="button"
                         onClick={() => setActiveSection('DATA')}
-                        className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium"
+                        className="erp-btn erp-btn-secondary"
                     >
-                        <History className="h-4 w-4 mr-2" />
+                        <History className="h-4 w-4" />
                         Audit History
                     </button>
-                    <button
-                        onClick={handleReset}
-                        className="flex items-center px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg hover:bg-slate-50 transition-colors text-sm font-medium"
-                    >
-                        <RotateCcw className="h-4 w-4 mr-2" />
+                    <button type="button" onClick={handleReset} className="erp-btn erp-btn-secondary">
+                        <RotateCcw className="h-4 w-4" />
                         Reset
                     </button>
                     <button
+                        type="button"
                         onClick={handleSave}
                         disabled={!hasChanges}
-                        className={`flex items-center px-5 py-2 rounded-lg shadow-md transition-all text-sm font-medium ${hasChanges
-                                ? "bg-slate-900 text-white hover:bg-slate-800 shadow-slate-200"
-                                : "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none"
-                            }`}
+                        className="erp-btn erp-btn-primary"
                     >
-                        <Save className="h-4 w-4 mr-2" />
+                        <Save className="h-4 w-4" />
                         Save Changes
                     </button>
                 </div>
             </div>
 
-            {/* Layout */}
-            <div className="flex flex-col lg:flex-row gap-8">
-                {/* Left Sidebar */}
+            <div className="flex flex-col md:flex-row gap-6">
                 <SettingsSidebar activeSection={activeSection} onSelectSection={setActiveSection} />
-
-                {/* Right Content */}
-                <div className="flex-1 min-w-0">
-                    {renderContent()}
-                </div>
+                <div className="flex-1 min-w-0">{renderContent()}</div>
             </div>
         </div>
     );

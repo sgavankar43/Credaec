@@ -37,14 +37,14 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
         draft.search.trim() !== '';
 
     return (
-        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+        <div className="bg-paper border border-rule rounded-card p-5  space-y-4">
 
             {/* Row 1: Date & Module */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Date Range</label>
+                    <label className="block text-xs font-semibold text-muted-ink mb-1">Date Range</label>
                     <select
-                        className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                         value={draft.dateRange}
                         onChange={e => set({ dateRange: e.target.value as AuditDateRange })}
                     >
@@ -59,19 +59,19 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
                 {draft.dateRange === 'CUSTOM' && (
                     <>
                         <div>
-                            <label className="block text-xs font-semibold text-slate-500 mb-1">From</label>
+                            <label className="block text-xs font-semibold text-muted-ink mb-1">From</label>
                             <input
                                 type="date"
-                                className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                                className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                                 value={draft.dateFrom}
                                 onChange={e => set({ dateFrom: e.target.value })}
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-semibold text-slate-500 mb-1">To</label>
+                            <label className="block text-xs font-semibold text-muted-ink mb-1">To</label>
                             <input
                                 type="date"
-                                className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                                className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                                 value={draft.dateTo}
                                 onChange={e => set({ dateTo: e.target.value })}
                             />
@@ -80,9 +80,9 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
                 )}
 
                 <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Module</label>
+                    <label className="block text-xs font-semibold text-muted-ink mb-1">Module</label>
                     <select
-                        className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                         value={draft.module}
                         onChange={e => set({ module: e.target.value as AuditFilters['module'] })}
                     >
@@ -92,9 +92,9 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
                 </div>
 
                 <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Action Type</label>
+                    <label className="block text-xs font-semibold text-muted-ink mb-1">Action Type</label>
                     <select
-                        className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                         value={draft.action}
                         onChange={e => set({ action: e.target.value as AuditFilters['action'] })}
                     >
@@ -104,11 +104,11 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
                 </div>
 
                 <div>
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Performed By</label>
+                    <label className="block text-xs font-semibold text-muted-ink mb-1">Performed By</label>
                     <input
                         type="text"
                         placeholder="Search User..."
-                        className="w-full text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                        className="w-full text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                         value={draft.performedBy}
                         onChange={e => set({ performedBy: e.target.value })}
                     />
@@ -118,14 +118,14 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
             {/* Row 2: Search & Apply */}
             <div className="flex flex-col md:flex-row gap-4 items-end">
                 <div className="flex-1">
-                    <label className="block text-xs font-semibold text-slate-500 mb-1">Search Details</label>
+                    <label className="block text-xs font-semibold text-muted-ink mb-1">Search Details</label>
                     <div className="relative">
                         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                            <Search className="h-4 w-4 text-slate-400" />
+                            <Search className="h-4 w-4 text-muted-ink" />
                         </div>
                         <input
                             type="text"
-                            className="block w-full pl-10 text-sm border-slate-300 rounded-lg focus:ring-blue-500 focus:border-blue-500"
+                            className="block w-full pl-10 text-sm border-rule-2 rounded-lg focus:ring-accent focus:border-accent"
                             placeholder="Search by ID, Notes, or Remarks..."
                             value={draft.search}
                             onChange={e => set({ search: e.target.value })}
@@ -136,14 +136,14 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
                     </div>
                 </div>
 
-                <span className="text-xs text-slate-500 font-medium whitespace-nowrap pb-2">
-                    Showing <span className="font-bold text-slate-700">{resultCount}</span> of {totalCount} activities
+                <span className="text-xs text-muted-ink font-medium whitespace-nowrap pb-2">
+                    Showing <span className="font-bold text-ink-2">{resultCount}</span> of {totalCount} activities
                 </span>
 
                 <div className="flex space-x-2">
                     <button
                         onClick={handleReset}
-                        className="flex items-center px-4 py-2 bg-slate-100 text-slate-600 rounded-lg hover:bg-slate-200 transition-colors text-sm font-medium"
+                        className="flex items-center px-4 py-2 bg-paper-2 text-ink-2 rounded-lg hover:bg-paper-3 transition-colors text-sm font-medium"
                     >
                         <RotateCcw className="h-4 w-4 mr-2" />
                         Reset
@@ -151,7 +151,7 @@ const AuditFilterPanel: React.FC<AuditFilterPanelProps> = ({ filters, onApply, o
                     <button
                         onClick={handleApply}
                         disabled={!hasActiveFilters}
-                        className="flex items-center px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow-sm transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="flex items-center px-6 py-2 bg-accent text-white rounded-lg hover:bg-accent-hover  transition-colors text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <Filter className="h-4 w-4 mr-2" />
                         Apply Filters

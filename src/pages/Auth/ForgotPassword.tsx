@@ -25,69 +25,69 @@ const ForgotPasswordPage: React.FC = () => {
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-8">
-                <div className="mb-8">
-                    <h2 className="text-2xl font-bold text-slate-900">Forgot Password</h2>
-                    <p className="text-slate-500 mt-2">Enter your email to receive a password reset link.</p>
+        <div className="min-h-screen bg-paper-2 flex items-center justify-center p-4">
+            <div className="erp-panel w-full max-w-md p-8">
+                <div className="mb-6 pb-4 border-b border-rule">
+                    <h1 className="text-xl font-semibold text-ink">Forgot Password</h1>
+                    <p className="text-sm text-muted-ink mt-1">Enter your work email to receive a password reset link.</p>
                 </div>
 
                 {sent ? (
-                    <div className="text-center py-8">
-                        <CheckCircle className="h-16 w-16 text-green-500 mx-auto mb-4" />
-                        <h3 className="text-lg font-semibold text-slate-900 mb-2">Check your email</h3>
-                        <p className="text-slate-500 mb-6">
-                            We've sent a password reset link to <strong>{email}</strong>
+                    <div className="text-center py-6">
+                        <CheckCircle className="h-12 w-12 text-success mx-auto mb-3" />
+                        <h2 className="text-base font-semibold text-ink mb-1.5">Check your email</h2>
+                        <p className="text-sm text-ink-2 mb-6">
+                            We sent a password reset link to <strong>{email}</strong>.
                         </p>
                         <Link
                             to="/login"
-                            className="inline-flex items-center text-blue-600 hover:text-blue-700 font-medium"
+                            className="inline-flex items-center text-sm text-accent hover:text-accent-hover font-medium transition-colors"
                         >
-                            <ArrowLeft className="h-4 w-4 mr-2" />
+                            <ArrowLeft className="h-4 w-4 mr-1.5" />
                             Back to login
                         </Link>
                     </div>
                 ) : (
                     <>
-                        <form onSubmit={handleSubmit} className="space-y-5">
+                        <form onSubmit={handleSubmit} className="space-y-4">
                             <div>
-                                <label className="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
+                                <label htmlFor="fp-email" className="block text-sm font-medium text-ink-2 mb-1.5">
+                                    Email address
+                                </label>
                                 <div className="relative">
-                                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-slate-400" />
+                                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-ink" />
                                     <input
+                                        id="fp-email"
                                         type="email"
+                                        autoComplete="email"
                                         required
                                         value={email}
                                         onChange={(e) => setEmail(e.target.value)}
-                                        className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all outline-none text-slate-900"
-                                        placeholder="name@company.com"
+                                        className="erp-input w-full min-h-[40px] pl-10 pr-3"
+                                        placeholder="name@credaec.in"
                                     />
                                 </div>
                             </div>
 
                             {error && (
-                                <p className="text-sm text-red-600">{error}</p>
+                                <p className="text-sm text-error">{error}</p>
                             )}
 
                             <button
                                 type="submit"
                                 disabled={loading}
-                                className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 focus:ring-4 focus:ring-blue-200 transition-all flex items-center justify-center"
+                                className="erp-btn erp-btn-primary w-full min-h-[40px]"
                             >
-                                {loading ? (
-                                    <span className="inline-block animate-spin rounded-full h-5 w-5 border-b-2 border-white"></span>
-                                ) : (
-                                    'Send Reset Link'
-                                )}
+                                {loading ? 'Sending…' : 'Send Reset Link'}
                             </button>
                         </form>
 
-                        <div className="mt-6 text-center">
+                        <div className="mt-6 pt-4 border-t border-rule text-center">
                             <Link
                                 to="/login"
-                                className="inline-flex items-center text-sm text-slate-600 hover:text-slate-900"
+                                className="inline-flex items-center text-sm text-muted-ink hover:text-ink transition-colors"
                             >
-                                <ArrowLeft className="h-4 w-4 mr-1" />
+                                <ArrowLeft className="h-4 w-4 mr-1.5" />
                                 Back to login
                             </Link>
                         </div>

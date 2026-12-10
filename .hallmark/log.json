@@ -1,0 +1,34 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "genre": "modern-minimal",
+  "theme": "brand",
+  "axes": "light/grotesk-sans/chromatic-blue",
+  "hero": "none (app screen)",
+  "nav": "architectural navy rail + 56px command bar",
+  "footer": "none (app screen)",
+  "imagery": "brand logo and team-bg on /login",
+  "photos": [],
+  "entry": "login split + admin/employee workspace",
+  "fingerprint": [
+   "app",
+   "rail",
+   "ledger",
+   "ibm-plex",
+   "restrained",
+   "brand"
+  ],
+  "sections": [
+   "KPI ledger",
+   "charts",
+   "live status",
+   "active projects"
+  ],
+  "signature": "hairline KPI ledger strip and structured AEC project tables",
+  "waived": [],
+  "prompt": "Credence Timesheet AEC ERP full redesign",
+  "date": "2026-12-07"
+ }
+]

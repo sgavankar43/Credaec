@@ -1,8 +1,6 @@
 const crypto = require('crypto');
 const db = require('../db.cjs');
 
-const MAX_LOGS = 1000;
-
 function browserFromUA(req) {
     const ua = (req && req.headers['user-agent']) || '';
     if (/Edg\//.test(ua)) return 'Edge';
@@ -38,18 +36,17 @@ function actorFromUser(user) {
 }
 
 /**
- * Append an entry to the persistent audit trail.
- * Never throws — auditing must not break the request it describes.
+ * Append an entry to the PostgreSQL audit trail.
+ * Never throws so auditing never breaks the request it describes.
  */
-function writeAudit({ req, actor, module, action, severity = 'INFO', target, summary, details, changes }) {
+async function writeAudit({ req, actor, module, action, severity = 'INFO', target, summary, details, changes }) {
     try {
-        if (!db.data.auditLogs) db.data.auditLogs = [];
-
         let user = null;
         if (actor) {
             user = actor;
         } else if (req && req.user) {
-            user = db.users.findById(req.user.id) || {
+            const { rows } = await db.query('SELECT id, name, role, email FROM users WHERE id = $1', [req.user.id]);
+            user = rows[0] || {
                 id: req.user.id,
                 name: req.user.email,
                 role: req.user.role,
@@ -57,34 +54,39 @@ function writeAudit({ req, actor, module, action, severity = 'INFO', target, sum
             };
         }
 
-        const entry = {
-            id: `audit_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
-            timestamp: new Date().toISOString(),
-            module,
-            action,
-            severity,
-            performedBy: actorFromUser(user),
-            target: {
-                type: (target && target.type) || 'SYSTEM',
-                id: (target && target.id) || '',
-                name: (target && target.name) || '',
-            },
-            summary: summary || '',
-            details: details || '',
-            metadata: {
-                ipAddress: clientIp(req),
-                device: deviceFromUA(req),
-                browser: browserFromUA(req),
-            },
+        const id = `audit_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        const timestamp = new Date().toISOString();
+        const performedBy = actorFromUser(user);
+        const targetObj = {
+            type: (target && target.type) || 'SYSTEM',
+            id: (target && target.id) || '',
+            name: (target && target.name) || '',
         };
-        if (changes && changes.length) entry.changes = changes;
+        const metadata = {
+            ipAddress: clientIp(req),
+            device: deviceFromUA(req),
+            browser: browserFromUA(req),
+        };
 
-        db.data.auditLogs.unshift(entry);
-        if (db.data.auditLogs.length > MAX_LOGS) {
-            db.data.auditLogs.length = MAX_LOGS;
-        }
-        db.save();
-        return entry;
+        await db.query(
+            `INSERT INTO audit_logs (id, timestamp, module, action, severity, performed_by, target, summary, details, metadata, changes)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10::jsonb, $11::jsonb)`,
+            [
+                id,
+                timestamp,
+                module,
+                action,
+                severity,
+                JSON.stringify(performedBy),
+                JSON.stringify(targetObj),
+                summary || '',
+                details || '',
+                JSON.stringify(metadata),
+                changes && changes.length ? JSON.stringify(changes) : null,
+            ]
+        );
+
+        return { id, timestamp, module, action, severity, performedBy, target: targetObj, summary: summary || '', details: details || '', metadata, changes };
     } catch (err) {
         console.error('[audit] failed to write log:', err.message);
         return null;

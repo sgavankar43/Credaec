@@ -1,51 +1,35 @@
-
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { timerService, type ActiveTimer } from '../../services/timerService';
-import { apiClient } from '../../services/apiClient';
-
-interface LiveTimer extends ActiveTimer {
-    projectName: string;
-    taskCategory: string;
-}
 
 const LiveStatusTable: React.FC = () => {
-    const [activeTimers, setActiveTimers] = useState<LiveTimer[]>([]);
+    const [activeTimers, setActiveTimers] = useState<ActiveTimer[]>([]);
 
     useEffect(() => {
         let cancelled = false;
 
         const fetchTimers = async () => {
             try {
-                const [timers, projects, categories] = await Promise.all([
-                    timerService.getAllActiveTimers(),
-                    apiClient.get<{ id: string; name: string }[]>('/projects'),
-                    apiClient.get<{ id: string; name: string }[]>('/categories'),
-                ]);
-
-                if (cancelled) return;
-
-                const enriched = timers.map(timer => {
-                    const project = projects.find(p => p.id === timer.projectId);
-                    const category = categories.find(c => c.id === timer.categoryId);
-
-                    return {
-                        ...timer,
-                        projectName: project?.name || 'Unknown Project',
-                        taskCategory: category?.name || timer.categoryId,
-                    };
-                });
-                setActiveTimers(enriched);
+                const timers = await timerService.getAllActiveTimers();
+                if (!cancelled) setActiveTimers(Array.isArray(timers) ? timers : []);
             } catch {
                 if (!cancelled) setActiveTimers([]);
             }
         };
 
         fetchTimers();
-        const interval = setInterval(fetchTimers, 5000);
+        const pollInterval = setInterval(fetchTimers, 4000);
+        const tickInterval = setInterval(() => {
+            setActiveTimers(prev =>
+                prev.map(t =>
+                    t.status === 'RUNNING' ? { ...t, elapsedSeconds: (t.elapsedSeconds || 0) + 1 } : t,
+                ),
+            );
+        }, 1000);
 
         return () => {
             cancelled = true;
-            clearInterval(interval);
+            clearInterval(pollInterval);
+            clearInterval(tickInterval);
         };
     }, []);
 
@@ -57,46 +41,64 @@ const LiveStatusTable: React.FC = () => {
     };
 
     return (
-        <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-hidden h-full">
-            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
-                <h3 className="text-lg font-semibold text-slate-800">Live Team Status</h3>
-                <span className="relative flex h-3 w-3">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
+        <div className="erp-panel overflow-hidden h-96 flex flex-col">
+            <div className="px-5 py-4 border-b border-rule flex justify-between items-center">
+                <div>
+                    <h2 className="text-base font-semibold text-ink">Live Team Status</h2>
+                    <p className="text-xs text-muted-ink">Active timers segmented by Baseline vs Change Request</p>
+                </div>
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-success-soft text-success num">
+                    {activeTimers.length} active
                 </span>
             </div>
 
-            <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50 text-slate-500 font-medium">
+            <div className="overflow-auto flex-1">
+                <table className="erp-table">
+                    <thead>
                         <tr>
-                            <th className="px-4 py-3">Employee</th>
-                            <th className="px-4 py-3">Current Tracking</th>
-                            <th className="px-4 py-3">Status</th>
+                            <th>Employee</th>
+                            <th>Project &amp; Work Stream</th>
+                            <th className="text-right">Status &amp; Elapsed</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                         {activeTimers.length > 0 ? (
-                            activeTimers.map((timer) => (
-                                <tr key={timer.userId} className="hover:bg-slate-50 transition-colors">
-                                    <td className="px-4 py-3 font-medium text-slate-900">{timer.userName}</td>
-                                    <td className="px-4 py-3 text-slate-500">
-                                        <div>
-                                            <div className="text-slate-900 font-medium">{timer.projectName}</div>
-                                            <div className="text-xs text-slate-400">{timer.taskCategory}</div>
+                            activeTimers.map(timer => (
+                                <tr key={timer.userId}>
+                                    <td className="font-medium text-ink">{timer.userName}</td>
+                                    <td>
+                                        <div className="text-ink font-medium">
+                                            {timer.projectCode ? `${timer.projectCode}: ` : ''}
+                                            {timer.projectTitle || timer.projectId}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 mt-0.5">
+                                            <span
+                                                className={`erp-chip ${
+                                                    timer.workType === 'CHANGE_REQUEST'
+                                                        ? 'erp-chip-warning'
+                                                        : 'erp-chip-neutral'
+                                                }`}
+                                            >
+                                                {timer.workType}
+                                            </span>
+                                            {timer.changeTitle && (
+                                                <span className="text-xs text-muted-ink">{timer.changeTitle}</span>
+                                            )}
                                         </div>
                                     </td>
-                                    <td className="px-4 py-3">
-                                        <div className="flex items-center space-x-2">
-                                            <span className={`px-2 py-0.5 rounded text-xs font-semibold uppercase tracking-wide ${
-                                                timer.status === 'RUNNING'
-                                                    ? 'bg-emerald-100 text-emerald-700'
-                                                    : 'bg-amber-100 text-amber-700'
-                                            }`}>
-                                                {timer.status}
+                                    <td className="text-right">
+                                        <div className="inline-flex items-center gap-2.5">
+                                            <span
+                                                className={`px-2 py-0.5 rounded text-xs font-medium ${
+                                                    timer.status === 'RUNNING'
+                                                        ? 'bg-success-soft text-success'
+                                                        : 'bg-warning-soft text-warning'
+                                                }`}
+                                            >
+                                                {timer.status === 'RUNNING' ? 'Running' : 'Paused'}
                                             </span>
-                                            <span className="text-xs font-mono font-medium text-slate-600">
-                                                {formatDuration(timer.elapsedSeconds)}
+                                            <span className="font-mono text-xs font-semibold text-ink tabular-nums">
+                                                {formatDuration(timer.elapsedSeconds || 0)}
                                             </span>
                                         </div>
                                     </td>
@@ -104,8 +106,8 @@ const LiveStatusTable: React.FC = () => {
                             ))
                         ) : (
                             <tr>
-                                <td colSpan={3} className="px-4 py-8 text-center text-slate-400">
-                                    No active timers.
+                                <td colSpan={3} className="text-center py-10 text-sm text-muted-ink">
+                                    No employees currently running timers.
                                 </td>
                             </tr>
                         )}
@@ -115,6 +117,5 @@ const LiveStatusTable: React.FC = () => {
         </div>
     );
 };
-
 
 export default LiveStatusTable;

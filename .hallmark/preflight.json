@@ -1,0 +1,19 @@
+{
+  "scanned": "2026-12-07",
+  "findings": {
+    "fonts": "Inter via Google Fonts (index.html:10) mapped to fontFamily.sans (tailwind.config.cjs:36-38)",
+    "palette": "RGB channel CSS custom properties in :root (src/index.css:6-41) + Tailwind config (tailwind.config.cjs:9-35); brand assets public/credence-logo.png and public/team-bg.png with hardcoded #003D7A, #001f3f, #0066B3, #F7941D (Login.tsx, Sidebar.tsx)",
+    "motion": "CSS/Tailwind transitions only (transition-all, transition-colors, animate-pulse); no motion library (package.json:14-32)",
+    "spacing": "Default Tailwind v3 4px scale (tailwind.config.cjs:8-40); no custom spacing tokens",
+    "framework": "React 18.2 + Vite 7.2 + TypeScript 5.9 + Tailwind CSS 3.4.17 + React Router 6.22 + Recharts 2.12 + Lucide React 0.562 (package.json:14-54)"
+  },
+  "preserve": [
+    "Credence brand identity (public/credence-logo.png, #003D7A/#0066B3 navy-blue, #F7941D amber)",
+    "All routes, API wiring (apiClient/Express backend), React Context providers, and interactive handlers"
+  ],
+  "introduce": [
+    "Hallmark tokens.css, base.css, and top-of-stylesheet stamp",
+    "Locked design.md as the base ERP design methodology for future pages/projects",
+    "App-screen discipline (sloplint --scope app --genre modern-minimal), tabular numerals, 8-state controls, focus rings, and zero AI-slop tells"
+  ]
+}

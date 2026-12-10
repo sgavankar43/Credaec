@@ -1,0 +1,19 @@
+{
+  "name": "Credence Timesheet",
+  "short_name": "Credence",
+  "description": "Project management, bulk onboarding, live project timers, and workforce analytics for engineering teams.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "/credence-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

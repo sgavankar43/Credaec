@@ -1,35 +1,56 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
+import type { WorkType } from '../../../types/schema';
+
+interface QuickStartItem {
+    id: string;
+    projectId: string;
+    projectTitle: string;
+    workType: WorkType;
+    changeRequestId: string | null;
+    label: string;
+}
 
 interface QuickStartCardProps {
-    recents: { id: string, project: string, category: string, categoryId: string, projectId: string }[];
-    onQuickStart: (projectId: string, categoryId: string) => void;
+    recents: QuickStartItem[];
+    onQuickStart: (projectId: string, workType: WorkType, changeRequestId: string | null) => void;
 }
 
 const QuickStartCard: React.FC<QuickStartCardProps> = ({ recents, onQuickStart }) => {
     return (
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mt-6">
-            <h3 className="font-semibold text-slate-900 mb-4 text-sm uppercase tracking-wide">Last Used</h3>
+        <div className="erp-panel p-5 mt-6">
+            <h3 className="font-semibold text-ink mb-3 text-sm">Quick Start</h3>
             <div className="space-y-2">
-                {recents.map(item => (
-                    <button
-                        key={item.id}
-                        onClick={() => onQuickStart(item.projectId, item.categoryId)}
-                        className="w-full flex items-center justify-between p-3 rounded-lg border border-slate-100 hover:border-blue-200 hover:bg-blue-50 transition-all group text-left"
-                    >
-                        <div>
-                            <div className="font-medium text-slate-900 text-sm group-hover:text-blue-700">{item.project}</div>
-                            <div className="text-xs text-slate-500">{item.category}</div>
-                        </div>
-                        <div className="h-6 w-6 rounded-full bg-white border border-slate-200 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                            <ArrowRight className="h-3 w-3 text-blue-600" />
-                        </div>
-                    </button>
-                ))}
+                {recents.length === 0 ? (
+                    <div className="text-xs text-muted-ink">No recent work streams yet.</div>
+                ) : (
+                    recents.map(item => (
+                        <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => onQuickStart(item.projectId, item.workType, item.changeRequestId)}
+                            className="w-full flex items-center justify-between p-3 rounded-input border border-rule hover:border-accent/40 hover:bg-accent-soft/50 transition-colors group text-left"
+                        >
+                            <div className="min-w-0">
+                                <div className="font-medium text-ink text-sm group-hover:text-accent truncate">
+                                    {item.projectTitle}
+                                </div>
+                                <div className="text-xs text-muted-ink truncate">{item.label}</div>
+                            </div>
+                            <div className="h-6 w-6 rounded-input bg-paper border border-rule flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                                <ArrowRight className="h-3 w-3 text-accent" />
+                            </div>
+                        </button>
+                    ))
+                )}
             </div>
-            <button className="w-full mt-4 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50 rounded transition-colors">
-                View All Projects
-            </button>
+            <Link
+                to="/employee/projects"
+                className="block text-center w-full mt-3 py-2 text-xs font-medium text-accent hover:bg-accent-soft rounded-input transition-colors"
+            >
+                View all projects
+            </Link>
         </div>
     );
 };

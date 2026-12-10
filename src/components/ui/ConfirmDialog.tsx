@@ -25,36 +25,37 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-            <div className="bg-white rounded-xl shadow-2xl w-full max-w-md animate-in fade-in zoom-in duration-200">
-                <div className="flex items-start gap-4 p-6">
-                    <div className={confirmVariant === 'danger' ? 'text-red-600' : 'text-blue-600'}>
-                        <AlertTriangle className="h-6 w-6" />
+        <div className="erp-modal-backdrop">
+            <div className="erp-panel w-full max-w-md shadow-popover overflow-hidden">
+                <div className="flex items-start gap-3.5 p-6">
+                    <div className={`mt-0.5 shrink-0 ${confirmVariant === 'danger' ? 'text-error' : 'text-accent'}`}>
+                        <AlertTriangle className="h-5 w-5" />
                     </div>
-                    <div className="flex-1">
-                        <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
-                        <p className="mt-1 text-sm text-slate-500">{message}</p>
+                    <div className="flex-1 min-w-0">
+                        <h3 className="text-base font-semibold text-ink">{title}</h3>
+                        <p className="mt-1 text-sm text-ink-2">{message}</p>
                     </div>
                     <button
+                        type="button"
+                        aria-label="Close dialog"
                         onClick={onCancel}
-                        className="text-slate-400 hover:text-slate-600"
+                        className="text-muted-ink hover:text-ink transition-colors"
                     >
-                        <X className="h-5 w-5" />
+                        <X className="h-4 w-4" />
                     </button>
                 </div>
-                <div className="flex items-center justify-end gap-3 px-6 py-4 bg-slate-50 rounded-b-xl border-t border-slate-100">
+                <div className="flex items-center justify-end gap-2.5 px-6 py-3.5 bg-paper-2 border-t border-rule">
                     <button
+                        type="button"
                         onClick={onCancel}
-                        className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                        className="erp-btn erp-btn-secondary"
                     >
                         {cancelLabel}
                     </button>
                     <button
+                        type="button"
                         onClick={onConfirm}
-                        className={confirmVariant === 'danger'
-                            ? 'px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 shadow-sm'
-                            : 'px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 shadow-sm'
-                        }
+                        className={confirmVariant === 'danger' ? 'erp-btn erp-btn-danger' : 'erp-btn erp-btn-primary'}
                     >
                         {confirmLabel}
                     </button>

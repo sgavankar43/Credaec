@@ -1,77 +1,106 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import {
-    LayoutDashboard,
-    Timer,
-    CalendarCheck,
-    FolderOpen,
-    BarChart3
-} from 'lucide-react';
+import { FolderOpen, LayoutDashboard, Timer, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAuth } from '../../hooks/useAuth';
 import { useLanguage } from '../../hooks/useLanguage';
 import RoleSwitcher from './RoleSwitcher';
 
-const EmployeeSidebar: React.FC = () => {
+interface EmployeeSidebarProps {
+    mobileOpen?: boolean;
+    onClose?: () => void;
+}
+
+const EmployeeSidebar: React.FC<EmployeeSidebarProps> = ({ mobileOpen = false, onClose }) => {
     const { user } = useAuth();
     const { t } = useLanguage();
 
     const navItems = [
         { name: t('My Dashboard', 'My Dashboard'), path: '/employee/dashboard', icon: LayoutDashboard },
-        { name: t('Live Timer', 'Live Timer'), path: '/employee/timer', icon: Timer },
-        { name: t('Timesheet', 'Timesheet'), path: '/employee/timesheet', icon: CalendarCheck },
         { name: t('My Projects', 'My Projects'), path: '/employee/projects', icon: FolderOpen },
-        { name: t('My Reports', 'My Reports'), path: '/employee/reports', icon: BarChart3 },
+        { name: t('Live Timer', 'Live Timer'), path: '/employee/timer', icon: Timer },
     ];
 
-    return (
-        <aside className="w-64 bg-[#003D7A] text-blue-100/80 flex flex-col shadow-xl">
-            <div className="h-20 flex items-center px-5 border-b border-white/10">
-                <div className="flex items-center gap-3">
-                    <div className="h-11 w-11 rounded-xl bg-white flex items-center justify-center shadow-md shrink-0">
-                        <img src="/credence-logo.png" alt="Credence" className="h-9 w-9 object-contain" />
+    const railContent = (
+        <aside className="w-60 h-full bg-rail text-rail-muted flex flex-col border-r border-rail-rule shrink-0">
+            <div className="h-14 flex items-center justify-between px-4 border-b border-rail-rule shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="h-8 w-8 rounded-input bg-paper flex items-center justify-center shrink-0 p-1">
+                        <img
+                            src="/credence-logo.png"
+                            alt="Credence"
+                            width="32"
+                            height="32"
+                            className="h-6 w-6 object-contain"
+                        />
                     </div>
-                    <div className="leading-tight">
-                        <span className="text-[15px] font-bold text-white tracking-wide block">Credence Timesheet</span>
-                        <span className="text-[10px] font-semibold text-blue-200/70 uppercase tracking-widest">Employee Portal</span>
+                    <div className="leading-tight min-w-0">
+                        <span className="text-sm font-semibold text-rail-ink block truncate">Credence</span>
+                        <span className="text-xs text-rail-muted block truncate">Employee Portal</span>
                     </div>
                 </div>
+                {onClose && (
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close navigation"
+                        className="lg:hidden p-1.5 rounded-input text-rail-muted hover:text-rail-ink hover:bg-rail-hover transition-colors"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                )}
             </div>
 
-            <div className="px-4 py-3.5 border-b border-white/10">
-                <div className="flex items-center space-x-3">
-                    <div className="h-10 w-10 rounded-full bg-[#F7941D] flex items-center justify-center text-white font-bold text-sm shadow-sm">
+            <div className="px-4 py-3 border-b border-rail-rule">
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="h-8 w-8 rounded-input bg-signal text-signal-ink flex items-center justify-center font-semibold text-xs shrink-0">
                         {user?.avatarInitials}
                     </div>
-                    <div>
-                        <div className="text-sm font-semibold text-white">{user?.name}</div>
-                        <div className="text-xs text-blue-200/60">{user?.designation}</div>
+                    <div className="min-w-0">
+                        <div className="text-sm font-medium text-rail-ink truncate">{user?.name}</div>
+                        <div className="text-xs text-rail-muted truncate">
+                            {user?.employeeCode ? `${user.employeeCode} ` : ''}
+                            {user?.designation || ''}
+                        </div>
                     </div>
                 </div>
             </div>
 
-            <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
-                {navItems.map((item) => (
+            <nav aria-label="Employee navigation" className="flex-1 py-3 px-2.5 space-y-0.5 overflow-y-auto">
+                {navItems.map(item => (
                     <NavLink
                         key={item.path}
                         to={item.path}
+                        onClick={onClose}
                         className={({ isActive }) =>
                             cn(
-                                "flex items-center px-3 py-2.5 rounded-lg text-[13px] font-medium transition-all duration-150",
+                                'flex items-center px-3 py-2 rounded-input text-sm font-medium transition-colors border-l-2',
                                 isActive
-                                    ? "bg-white/15 text-white shadow-sm"
-                                    : "hover:bg-white/8 hover:text-white"
+                                    ? 'bg-rail-active text-rail-ink border-signal'
+                                    : 'border-transparent text-rail-muted hover:bg-rail-hover hover:text-rail-ink',
                             )
                         }
                     >
-                        <item.icon className="h-[18px] w-[18px] mr-3 opacity-70" />
-                        {item.name}
+                        <item.icon className="h-4 w-4 mr-2.5 shrink-0 opacity-85" />
+                        <span className="truncate">{item.name}</span>
                     </NavLink>
                 ))}
             </nav>
 
             <RoleSwitcher currentMode="EMPLOYEE" />
         </aside>
+    );
+
+    return (
+        <>
+            <div className="hidden lg:flex h-full shrink-0">{railContent}</div>
+            {mobileOpen && (
+                <div className="fixed inset-0 z-[var(--z-modal)] flex lg:hidden">
+                    <div className="fixed inset-0 bg-[var(--color-backdrop)]" onClick={onClose} />
+                    <div className="relative z-10 h-full">{railContent}</div>
+                </div>
+            )}
+        </>
     );
 };
 

@@ -1,77 +1,47 @@
 import React from 'react';
-import { Calendar as CalendarIcon } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { useTimer } from '../../hooks/useTimer';
+import { Link } from 'react-router-dom';
+import { FolderOpen, Play } from 'lucide-react';
 import TimerBanner from '../../components/employee/dashboard/TimerBanner';
 import KPIStats from '../../components/employee/dashboard/KPIStats';
-import TimesheetSnapshot from '../../components/employee/dashboard/TimesheetSnapshot';
 import RecentEntries from '../../components/employee/dashboard/RecentEntries';
 import { MyProjectsCard, NotificationsCard } from '../../components/employee/dashboard/RightSidebarComponents';
+import { useAuth } from '../../hooks/useAuth';
 
 const EmployeeDashboard: React.FC = () => {
-    const navigate = useNavigate();
-    const timer = useTimer();
+    const { user } = useAuth();
 
     return (
-        <div className="min-h-screen bg-surface pb-12">
-            <div className="bg-white border-b border-slate-200 px-8 py-5 flex items-center justify-between sticky top-0 z-20">
+        <div className="erp-page">
+            <div className="erp-page-header">
                 <div>
-                    <h1 className="text-2xl font-bold text-slate-900">Dashboard</h1>
-                    <p className="text-slate-500 text-sm mt-1">Your work summary & timesheet status</p>
+                    <h1 className="erp-page-title">Welcome back, {user?.name?.split(' ')[0] || 'Engineer'}</h1>
+                    <p className="erp-page-subtitle">
+                        Track your assigned baseline deliverables, last-minute change requests, and live timer activity.
+                    </p>
                 </div>
-                <div className="flex items-center space-x-3">
-                    <div className="relative">
-                        <button className="flex items-center space-x-2 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
-                            <CalendarIcon className="h-4 w-4 text-slate-500" />
-                            <span>This Month</span>
-                        </button>
-                    </div>
-
-                    <button
-                        onClick={() => navigate('/employee/timesheet')}
-                        className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
-                    >
-                        + Add Time Entry
-                    </button>
-
-                    {!timer.isActive ? (
-                        <button
-                            onClick={() => navigate('/employee/timer')}
-                            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm shadow-blue-200"
-                        >
-                            Go to Timer
-                        </button>
-                    ) : (
-                        <button
-                            onClick={() => navigate('/employee/timer')}
-                            className="text-sm font-medium text-emerald-600 bg-emerald-50 px-3 py-2 rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors flex items-center gap-2"
-                        >
-                            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                            {timer.isRunning ? 'Timer Running' : 'Timer Paused'}
-                        </button>
-                    )}
+                <div className="flex flex-wrap items-center gap-2">
+                    <Link to="/employee/projects" className="erp-btn erp-btn-secondary">
+                        <FolderOpen className="w-4 h-4" />
+                        My Projects
+                    </Link>
+                    <Link to="/employee/timer" className="erp-btn erp-btn-primary">
+                        <Play className="w-4 h-4" />
+                        Live Timer
+                    </Link>
                 </div>
             </div>
 
             <TimerBanner />
 
-            <div className="max-w-[1600px] mx-auto px-8 pt-8">
-                <KPIStats />
+            <KPIStats />
 
-                <div className="grid grid-cols-12 gap-8">
-                    <div className="col-span-12 xl:col-span-8 space-y-8">
-                        <div>
-                            <TimesheetSnapshot />
-                        </div>
-                        <div>
-                            <RecentEntries />
-                        </div>
-                    </div>
-
-                    <div className="col-span-12 xl:col-span-4 space-y-6">
-                        <MyProjectsCard />
-                        <NotificationsCard />
-                    </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2 space-y-6">
+                    <RecentEntries />
+                </div>
+                <div className="space-y-6">
+                    <MyProjectsCard />
+                    <NotificationsCard />
                 </div>
             </div>
         </div>
