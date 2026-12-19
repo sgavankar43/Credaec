@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
     eachDayOfInterval,
@@ -13,6 +13,7 @@ import {
 } from 'date-fns';
 import { pmsService } from '../../services/pmsService';
 import type { TimeLog } from '../../types/schema';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 type TrendPeriod = 'THIS_WEEK' | 'LAST_WEEK' | 'THIS_MONTH';
 
@@ -26,23 +27,16 @@ const HoursTrendChart: React.FC = () => {
     const [logs, setLogs] = useState<TimeLog[]>([]);
     const [period, setPeriod] = useState<TrendPeriod>('THIS_WEEK');
 
-    useEffect(() => {
-        let cancelled = false;
-        const load = () => {
-            pmsService
-                .listTimeLogs()
-                .then(data => {
-                    if (!cancelled) setLogs(Array.isArray(data) ? data : []);
-                })
-                .catch(() => {});
-        };
-        load();
-        const interval = setInterval(load, 10000);
-        return () => {
-            cancelled = true;
-            clearInterval(interval);
-        };
+    const load = useCallback(async () => {
+        try {
+            const data = await pmsService.listTimeLogs();
+            setLogs(Array.isArray(data) ? data : []);
+        } catch {
+            // Keep the most recent chart data visible while a refresh is unavailable.
+        }
     }, []);
+
+    useRefreshOnFocus(load, 60000);
 
     const now = new Date();
     const { start, end } = (() => {

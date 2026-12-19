@@ -1,5 +1,10 @@
 import { apiClient, setTokens, logoutSession } from './apiClient';
-import type { Notification, Role } from '../types/schema';
+import type {
+    EmployeeProjectSummary,
+    Notification,
+    PayoutLedgerEntry,
+    Role,
+} from '../types/schema';
 
 export interface LoginResponse {
     accessToken: string;
@@ -25,7 +30,7 @@ export interface UserProfile {
     avatarInitials: string;
     designation?: string;
     department?: string;
-    isActive?: boolean;
+    status: 'ACTIVE' | 'INACTIVE';
     createdAt?: string;
     emailPrefs?: {
         taskAssign: boolean;
@@ -54,12 +59,20 @@ export interface BulkEmployeeRow {
     password?: string;
 }
 
+export interface UserWorkSummary {
+    user: UserProfile;
+    projects: EmployeeProjectSummary[];
+    ledger: PayoutLedgerEntry[];
+}
+
 export interface BulkUploadResult {
+    createdCount?: number;
+    skippedCount?: number;
     created: UserProfile[];
-    skipped: Array<{ row: number; email?: string; reason: string }>;
+    skipped?: Array<{ row: number; email?: string; reason: string }>;
     errors: Array<{ row: number; email?: string; reason: string }>;
     emailsSent: number;
-    emailConfigured: boolean;
+    emailConfigured?: boolean;
     summary: {
         totalRows: number;
         createdCount: number;
@@ -134,6 +147,10 @@ export const authService = {
 
     async resetUserPassword(id: string, newPassword: string): Promise<{ message: string }> {
         return apiClient.put(`/users/${encodeURIComponent(id)}/password`, { newPassword });
+    },
+
+    async getUserWorkSummary(id: string): Promise<UserWorkSummary> {
+        return apiClient.get<UserWorkSummary>(`/users/${encodeURIComponent(id)}/work-summary`);
     },
 
     async deleteUser(id: string): Promise<{ message: string }> {

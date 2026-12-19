@@ -5,6 +5,7 @@ const db = require('../db.cjs');
 const { authenticate, requireAdmin } = require('../middleware/auth.cjs');
 const { writeAudit } = require('../services/audit.cjs');
 const emailService = require('../services/emailService.cjs');
+const pmsService = require('../services/pmsService.cjs');
 
 const router = express.Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -208,9 +209,13 @@ router.post('/bulk', async (req, res) => {
             }
         });
 
+        let emailsSent = 0;
         for (const item of created) {
             const tmpl = emailService.welcomeTemplate({ name: item.row.name, email: item.row.email }, item.rawPassword);
-            emailService.sendEmail(item.row.email, tmpl.subject, tmpl.html).catch(() => {});
+            const mailRes = await emailService.sendEmail(item.row.email, tmpl.subject, tmpl.html).catch(() => null);
+            if (mailRes && (mailRes.messageId || mailRes.logged)) {
+                emailsSent += 1;
+            }
         }
 
         await writeAudit({
@@ -220,13 +225,54 @@ router.post('/bulk', async (req, res) => {
             target: { type: 'USER_BULK', id: 'bulk', name: `${created.length} employees` },
             summary: `Bulk onboarded ${created.length} employee account(s) (${errors.length} skipped)`,
         });
+
+        return res.status(201).json({
+            createdCount: created.length,
+            skippedCount: errors.length,
+            emailsSent,
+            summary: {
+                totalRows: rows.length,
+                createdCount: created.length,
+                skippedCount: errors.length,
+                errorCount: errors.length,
+            },
+            created: created.map(item => sanitizeDirectoryUser(item.row)),
+            errors,
+        });
     }
 
     res.status(201).json({
-        createdCount: created.length,
+        createdCount: 0,
         skippedCount: errors.length,
-        created: created.map(item => sanitizeDirectoryUser(item.row)),
+        emailsSent: 0,
+        summary: {
+            totalRows: rows.length,
+            createdCount: 0,
+            skippedCount: errors.length,
+            errorCount: errors.length,
+        },
+        created: [],
         errors,
+    });
+});
+
+// GET /api/users/:id/work-summary — Admin drill-down per employee (projects, hours, base & CR pay)
+router.get('/:id/work-summary', async (req, res) => {
+    const { rows } = await db.query(
+        'SELECT id, employee_code, name, email, role, department, designation, avatar_initials, status FROM users WHERE id = $1',
+        [req.params.id]
+    );
+    if (rows.length === 0) {
+        return res.status(404).json({ error: 'User not found' });
+    }
+    const [projects, ledger] = await Promise.all([
+        pmsService.getEmployeeProjects(req.params.id),
+        pmsService.listPayoutLedger({ employeeId: req.params.id }),
+    ]);
+    res.json({
+        user: sanitizeDirectoryUser(rows[0]),
+        projects,
+        ledger,
     });
 });
 
@@ -313,6 +359,26 @@ router.put('/:id', async (req, res) => {
     });
 
     res.json(sanitizeDirectoryUser(updatedRows[0]));
+});
+
+// GET /api/users/:id/work-summary — Admin drill-down per employee (projects, hours, base & CR pay)
+router.get('/:id/work-summary', async (req, res) => {
+    const { rows } = await db.query(
+        'SELECT id, employee_code, name, email, role, department, designation, avatar_initials, status FROM users WHERE id = $1',
+        [req.params.id]
+    );
+    if (rows.length === 0) {
+        return res.status(404).json({ error: 'User not found' });
+    }
+    const [projects, ledger] = await Promise.all([
+        pmsService.getEmployeeProjects(req.params.id),
+        pmsService.listPayoutLedger({ employeeId: req.params.id }),
+    ]);
+    res.json({
+        user: sanitizeDirectoryUser(rows[0]),
+        projects,
+        ledger,
+    });
 });
 
 // PUT /api/users/:id/password

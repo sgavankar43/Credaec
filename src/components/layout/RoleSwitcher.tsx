@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { ArrowLeftRight, ShieldCheck, UserCircle } from 'lucide-react';
 
@@ -8,6 +9,7 @@ interface RoleSwitcherProps {
 
 const RoleSwitcher: React.FC<RoleSwitcherProps> = ({ currentMode }) => {
     const { user } = useAuth();
+    const navigate = useNavigate();
 
     if (!user) return null;
 
@@ -19,7 +21,7 @@ const RoleSwitcher: React.FC<RoleSwitcherProps> = ({ currentMode }) => {
 
     const handleSwitch = () => {
         const targetUrl = isAdminView ? '/employee/dashboard' : '/admin/dashboard';
-        window.location.href = targetUrl;
+        navigate(targetUrl);
     };
 
     return (

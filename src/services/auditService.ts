@@ -1,10 +1,10 @@
 import { apiClient } from './apiClient';
 
 export type AuditModule =
-    | 'TIMESHEET'
+    | 'CLIENTS'
     | 'PROJECTS'
-    | 'BILLING'
-    | 'PAYROLL'
+    | 'PAYOUTS'
+    | 'TIME_LOGS'
     | 'SETTINGS'
     | 'SECURITY'
     | 'USERS'
@@ -14,13 +14,8 @@ export type AuditAction =
     | 'CREATE'
     | 'UPDATE'
     | 'DELETE'
-    | 'APPROVE'
-    | 'REJECT'
-    | 'SUBMIT'
-    | 'LOCK'
-    | 'UNLOCK'
     | 'LOGIN'
-    | 'FAILED_LOGIN'
+    | 'LOGIN_FAILED'
     | 'EXPORT';
 
 export type AuditSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
@@ -96,8 +91,8 @@ export const auditService = {
     computeStats: (logs: AuditLog[]): AuditStats => ({
         totalActivities: logs.length,
         criticalActions: logs.filter(l => l.severity === 'CRITICAL').length,
-        failedAttempts: logs.filter(l => l.action === 'FAILED_LOGIN').length,
-        approvals: logs.filter(l => l.action === 'APPROVE').length,
+        failedAttempts: logs.filter(l => l.action === 'LOGIN_FAILED').length,
+        approvals: logs.filter(l => l.module === 'PAYOUTS').length,
         settingsChanges: logs.filter(l => l.module === 'SETTINGS' || l.module === 'SECURITY').length
     }),
 };

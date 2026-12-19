@@ -1,34 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { pmsService } from '../../services/pmsService';
 import type { Project } from '../../types/schema';
 import { formatCurrency } from '../../lib/currency';
 import { cn } from '../../lib/utils';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 const ActiveProjectsTable: React.FC = () => {
     const navigate = useNavigate();
     const [projects, setProjects] = useState<Project[]>([]);
 
-    useEffect(() => {
-        let cancelled = false;
-        const load = () => {
-            pmsService
-                .listAdminProjects()
-                .then(list => {
-                    if (!cancelled) {
-                        const active = list.filter(p => p.status === 'ACTIVE');
-                        setProjects(active.slice(0, 6));
-                    }
-                })
-                .catch(() => {});
-        };
-        load();
-        const interval = setInterval(load, 10000);
-        return () => {
-            cancelled = true;
-            clearInterval(interval);
-        };
+    const load = useCallback(async () => {
+        try {
+            const list = await pmsService.listAdminProjects();
+            const active = list.filter(p => p.status === 'ACTIVE');
+            setProjects(active.slice(0, 6));
+        } catch {
+            // Keep the most recent data visible while a refresh is unavailable.
+        }
     }, []);
+
+    useRefreshOnFocus(load, 60000);
 
     return (
         <div className="erp-panel overflow-hidden">

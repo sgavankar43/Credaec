@@ -208,8 +208,8 @@ export const ClientList: React.FC = () => {
                             type="text"
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
-                            placeholder="Search client, company, country, or email..."
-                            className="erp-input pl-9"
+                            placeholder="Search client, country, or email…"
+                            className="erp-input w-full pl-9"
                         />
                     </div>
                     <div className="flex items-center gap-2">
@@ -244,14 +244,12 @@ export const ClientList: React.FC = () => {
                             <thead>
                                 <tr>
                                     <th>Client Organization</th>
-                                    <th>Geography & Currency</th>
-                                    <th>Primary Contact</th>
+                                    <th>Country &amp; FX</th>
+                                    <th>Contact</th>
                                     <th className="text-right">Projects</th>
-                                    <th className="text-right">Total Revenue</th>
-                                    <th className="text-right">Team Payouts</th>
+                                    <th className="text-right">Revenue / Payout</th>
                                     <th className="text-right">Net Profit</th>
-                                    <th>Status</th>
-                                    <th className="text-right">Actions</th>
+                                    <th className="text-right">Status &amp; Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -273,27 +271,27 @@ export const ClientList: React.FC = () => {
                                                 )}
                                             </td>
                                             <td>
-                                                <div className="flex items-center gap-1.5 text-sm text-ink">
-                                                    <Globe className="w-3.5 h-3.5 text-muted-ink" />
+                                                <div className="flex items-center gap-1.5 text-sm text-ink whitespace-nowrap">
+                                                    <Globe className="w-3.5 h-3.5 text-muted-ink shrink-0" />
                                                     <span>{client.country || 'India'}</span>
                                                 </div>
                                                 <div className="text-xs font-mono text-muted-ink">
-                                                    Contract: {client.defaultCurrency || 'INR'}
+                                                    {client.defaultCurrency || 'INR'}
                                                 </div>
                                             </td>
                                             <td>
                                                 <div className="text-xs text-ink flex items-center gap-1.5">
-                                                    <Mail className="w-3 h-3 text-muted-ink" />
-                                                    <span>{client.email || 'No email'}</span>
+                                                    <Mail className="w-3 h-3 text-muted-ink shrink-0" />
+                                                    <span className="truncate max-w-[180px]">{client.email || 'No email'}</span>
                                                 </div>
                                                 {client.phone && (
                                                     <div className="text-xs text-muted-ink flex items-center gap-1.5 mt-0.5">
-                                                        <Phone className="w-3 h-3" />
+                                                        <Phone className="w-3 h-3 shrink-0" />
                                                         <span>{client.phone}</span>
                                                     </div>
                                                 )}
                                             </td>
-                                            <td className="text-right font-mono tabular-nums">
+                                            <td className="text-right font-mono tabular-nums whitespace-nowrap">
                                                 <span className="inline-flex items-center gap-1 text-ink font-medium">
                                                     <FolderKanban className="w-3.5 h-3.5 text-muted-ink" />
                                                     {client.projectsCount || 0}
@@ -302,32 +300,32 @@ export const ClientList: React.FC = () => {
                                                     {client.activeProjectsCount || 0} active
                                                 </div>
                                             </td>
-                                            <td className="text-right font-mono tabular-nums font-medium text-ink">
-                                                {formatCurrency(rev, 'INR', 0)}
+                                            <td className="text-right font-mono tabular-nums whitespace-nowrap">
+                                                <div className="font-medium text-ink">
+                                                    {formatCurrency(rev, 'INR', 0)}
+                                                </div>
+                                                <div className="text-[11px] text-muted-ink">
+                                                    Pay: {formatCurrency(payouts, 'INR', 0)}
+                                                </div>
                                             </td>
-                                            <td className="text-right font-mono tabular-nums text-ink-2">
-                                                {formatCurrency(payouts, 'INR', 0)}
-                                            </td>
-                                            <td className="text-right font-mono tabular-nums">
+                                            <td className="text-right font-mono tabular-nums whitespace-nowrap">
                                                 <div className={`font-semibold ${profit >= 0 ? 'text-success' : 'text-error'}`}>
                                                     {formatCurrency(profit, 'INR', 0)}
                                                 </div>
                                                 <div className="text-[11px] text-muted-ink">{margin.toFixed(1)}% margin</div>
                                             </td>
-                                            <td>
-                                                <span
-                                                    className={`erp-chip ${
-                                                        client.status === 'ACTIVE' ? 'erp-chip-success' : 'erp-chip-neutral'
-                                                    }`}
-                                                >
-                                                    {client.status}
-                                                </span>
-                                            </td>
-                                            <td className="text-right">
+                                            <td className="text-right whitespace-nowrap">
                                                 <div
-                                                    className="inline-flex items-center justify-end gap-1"
+                                                    className="inline-flex items-center justify-end gap-1.5"
                                                     onClick={e => e.stopPropagation()}
                                                 >
+                                                    <span
+                                                        className={`erp-chip ${
+                                                            client.status === 'ACTIVE' ? 'erp-chip-success' : 'erp-chip-neutral'
+                                                        }`}
+                                                    >
+                                                        {client.status}
+                                                    </span>
                                                     <button
                                                         type="button"
                                                         onClick={e => openEdit(e, client)}
@@ -478,8 +476,8 @@ export const ClientList: React.FC = () => {
                 isOpen={Boolean(deleteTarget)}
                 title="Delete Client Organization"
                 message={`Delete "${deleteTarget?.clientName}"? Clients that already have projects must keep their project history intact.`}
-                confirmText="Delete Client"
-                variant="danger"
+                confirmLabel="Delete Client"
+                confirmVariant="danger"
                 onConfirm={handleConfirmDelete}
                 onCancel={() => setDeleteTarget(null)}
             />

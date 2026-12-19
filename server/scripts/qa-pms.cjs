@@ -205,6 +205,16 @@ async function main() {
             pRes.status === 201 && pRes.data.baseRevenueLocked === 1554000, pRes.data);
         const projectId = pRes.data.id;
 
+        const lockedSetup = await api('PUT', `/projects/${projectId}`, {
+            token: adminToken,
+            body: { currencyCode: 'EUR', manualProjectCost: 100, manualExchangeRate: 1 },
+        });
+        check('project contract currency, quoted cost, and FX rate stay locked after setup', lockedSetup.status === 409, lockedSetup.data);
+        const lockedProject = await api('GET', `/projects/${projectId}`, { token: adminToken });
+        check('rejected contract edit leaves locked base revenue unchanged',
+            lockedProject.status === 200 && lockedProject.data.baseRevenueLocked === 1554000,
+            lockedProject.data);
+
         section('Phase 2: Core Team Allocation & Project Base Pay -> PayoutLedger');
         const paRes = await api('POST', `/projects/${projectId}/assignments`, {
             token: adminToken,
@@ -315,6 +325,17 @@ async function main() {
         check('6-month employee audit computes accuracy ratio & effective hourly cost',
             emp1Audit && emp1Audit.totalEarned === 175000 && emp1Audit.changeRequestsHandled === 1 && emp1Audit.estimationAccuracyRatio > 1,
             emp1Audit);
+
+        const partialAudit = await api('GET', '/audits/six-month?startDate=2026-07-01&endDate=2026-11-30', { token: adminToken });
+        const partialClient = partialAudit.data.clientReport.find(c => c.clientId === clientId);
+        const partialEmployee = partialAudit.data.employeeReport.find(e => e.employeeId === 'QAEMP/01');
+        check('audit excludes December change requests and payouts from a November cutoff',
+            partialClient && partialClient.totalRevenueBase === 1554000 && partialClient.totalChangeRequests === 0 &&
+            partialClient.totalBasePayouts === 0 && partialClient.totalChangePayouts === 0,
+            partialClient);
+        check('audit still includes in-window time logs for an employee assigned before the period',
+            partialEmployee && partialEmployee.actualBaseHours === 80 && partialEmployee.changeRequestHours === 0,
+            partialEmployee);
 
         await stopServer();
     } catch (err) {

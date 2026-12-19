@@ -6,7 +6,8 @@ import ProfileSettingsModal from './ProfileSettingsModal';
 import ChangePasswordModal from '../auth/ChangePasswordModal';
 import { useLanguage } from '../../hooks/useLanguage';
 import GlobalSearch from './GlobalSearch';
-import { notificationService, type Notification } from '../../services/authService';
+import { notificationService } from '../../services/authService';
+import type { Notification } from '../../types/schema';
 
 interface HeaderProps {
     onMenuOpen?: () => void;

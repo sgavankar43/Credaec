@@ -175,20 +175,16 @@ export const CreateProject: React.FC = () => {
         try {
             if (isEdit && id) {
                 await pmsService.updateProject(id, {
-                    clientId,
                     projectCode: projectCode.trim(),
                     title: title.trim(),
                     status,
                     startDate,
                     endDate,
-                    currencyCode,
                     estimatedHours: Number(estimatedHours) || 0,
                     hourlyClientRate: Number(hourlyClientRate) || 0,
-                    manualProjectCost: Number(manualProjectCost),
-                    manualExchangeRate: Number(manualExchangeRate),
                     description: description.trim(),
                 });
-                showToast('Project contract and locked FX revenue updated', 'success');
+                showToast('Project details updated; the original contract and FX lock were retained', 'success');
                 navigate(`/admin/projects/${id}`);
             } else {
                 const created = await pmsService.createProject({
@@ -264,6 +260,7 @@ export const CreateProject: React.FC = () => {
                                 required
                                 value={clientId}
                                 onChange={e => handleClientChange(e.target.value)}
+                                disabled={isEdit}
                                 className="erp-select"
                             >
                                 <option value="">Select client…</option>
@@ -294,9 +291,11 @@ export const CreateProject: React.FC = () => {
                                 onChange={e => setStatus(e.target.value as ProjectStatus)}
                                 className="erp-select"
                             >
+                                <option value="PLANNING">PLANNING</option>
                                 <option value="ACTIVE">ACTIVE</option>
                                 <option value="ON_HOLD">ON_HOLD</option>
                                 <option value="COMPLETED">COMPLETED</option>
+                                <option value="CANCELLED">CANCELLED</option>
                             </select>
                         </div>
                     </div>
@@ -354,7 +353,9 @@ export const CreateProject: React.FC = () => {
                         <div>
                             <h2 className="text-sm font-semibold text-ink">2. Manual Contract Value & FX Locking</h2>
                             <p className="text-xs text-muted-ink">
-                                Locks base revenue in INR at setup time so historical audits remain immune to FX volatility.
+                                {isEdit
+                                    ? 'Contract currency, quoted cost, and setup FX rate stay locked to preserve historical revenue.'
+                                    : 'Locks base revenue in INR at setup time so historical audits remain immune to FX volatility.'}
                             </p>
                         </div>
                         <div className="text-right">
@@ -371,6 +372,7 @@ export const CreateProject: React.FC = () => {
                             <select
                                 value={currencyCode}
                                 onChange={e => handleCurrencyChange(e.target.value)}
+                                disabled={isEdit}
                                 className="erp-select"
                             >
                                 {CURRENCIES.map(cur => (
@@ -391,6 +393,7 @@ export const CreateProject: React.FC = () => {
                                 required
                                 value={manualProjectCost}
                                 onChange={e => setManualProjectCost(e.target.value)}
+                                disabled={isEdit}
                                 placeholder="e.g. 18500"
                                 className="erp-input font-mono"
                             />
@@ -406,6 +409,7 @@ export const CreateProject: React.FC = () => {
                                 required
                                 value={manualExchangeRate}
                                 onChange={e => setManualExchangeRate(e.target.value)}
+                                disabled={isEdit}
                                 className="erp-input font-mono"
                             />
                         </div>

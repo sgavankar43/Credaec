@@ -20,7 +20,7 @@ const toDateStr = v => {
 const newId = prefix => `${prefix}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
 function mapClient(r) {
-    return {
+    const mapped = {
         id: r.id,
         clientName: r.client_name,
         companyName: r.company_name || r.client_name,
@@ -33,6 +33,17 @@ function mapClient(r) {
         createdAt: toIso(r.created_at),
         updatedAt: toIso(r.updated_at),
     };
+    if (r.total_revenue_base !== undefined) {
+        const totalRevenueBase = round2(r.total_revenue_base);
+        const totalPayouts = round2(r.total_payouts);
+        const netProfit = round2(totalRevenueBase - totalPayouts);
+        mapped.totalRevenueBase = totalRevenueBase;
+        mapped.totalPayouts = totalPayouts;
+        mapped.netProfit = netProfit;
+        mapped.marginPercent = totalRevenueBase > 0 ? round2((netProfit / totalRevenueBase) * 100) : 0;
+        mapped.activeProjectsCount = Number(r.active_projects_count || 0);
+    }
+    return mapped;
 }
 
 function mapProject(r) {
@@ -177,7 +188,29 @@ async function createClient(input) {
 async function listClients(search = '') {
     const q = String(search || '').trim();
     const { rows } = await db.query(
-        `SELECT c.*, COUNT(p.id)::int AS projects_count
+        `SELECT c.*,
+                COUNT(DISTINCT p.id)::int AS projects_count,
+                COUNT(DISTINCT p.id) FILTER (WHERE p.status = 'ACTIVE')::int AS active_projects_count,
+                COALESCE(SUM(p.base_revenue_locked), 0) +
+                COALESCE((
+                    SELECT SUM(cr.extra_revenue_base)
+                    FROM change_requests cr
+                    JOIN projects p2 ON p2.id = cr.project_id
+                    WHERE p2.client_id = c.id AND cr.is_billable = TRUE
+                ), 0) AS total_revenue_base,
+                COALESCE((
+                    SELECT SUM(pa.fixed_pay_amount)
+                    FROM project_assignments pa
+                    JOIN projects p2 ON p2.id = pa.project_id
+                    WHERE p2.client_id = c.id
+                ), 0) +
+                COALESCE((
+                    SELECT SUM(cra.extra_pay_amount)
+                    FROM change_request_assignments cra
+                    JOIN change_requests cr ON cr.id = cra.change_request_id
+                    JOIN projects p2 ON p2.id = cr.project_id
+                    WHERE p2.client_id = c.id
+                ), 0) AS total_payouts
          FROM clients c
          LEFT JOIN projects p ON p.client_id = c.id
          WHERE ($1 = '' OR c.client_name ILIKE $2 OR c.company_name ILIKE $2 OR c.country ILIKE $2)
@@ -459,6 +492,19 @@ async function updateProject(id, updates) {
     const existing = await getProjectById(id);
     if (!existing) return null;
 
+    const lockedFinancialFields = [
+        ['currencyCode', existing.currencyCode, value => String(value).trim().toUpperCase()],
+        ['manualProjectCost', existing.manualProjectCost, round2],
+        ['manualExchangeRate', existing.manualExchangeRate, round4],
+    ];
+    for (const [field, lockedValue, normalize] of lockedFinancialFields) {
+        if (updates[field] !== undefined && normalize(updates[field]) !== lockedValue) {
+            const err = new Error(`${field} is locked after project setup; create a change request to adjust contract revenue`);
+            err.status = 409;
+            throw err;
+        }
+    }
+
     if (updates.status !== undefined && !PROJECT_STATUSES.includes(updates.status)) {
         const err = new Error('Invalid project status');
         err.status = 400;
@@ -468,32 +514,22 @@ async function updateProject(id, updates) {
     const title = updates.title !== undefined ? String(updates.title).trim() : existing.title;
     const projectCode = updates.projectCode !== undefined ? String(updates.projectCode).trim() : existing.projectCode;
     const clientId = updates.clientId !== undefined ? String(updates.clientId).trim() : existing.clientId;
-    const currencyCode = updates.currencyCode !== undefined ? String(updates.currencyCode).trim().toUpperCase() : existing.currencyCode;
+    const currencyCode = existing.currencyCode;
     const estimatedHours = updates.estimatedHours !== undefined ? round2(updates.estimatedHours) : existing.estimatedHours;
     const hourlyClientRate = updates.hourlyClientRate !== undefined ? round2(updates.hourlyClientRate) : existing.hourlyClientRate;
-    const manualProjectCost = updates.manualProjectCost !== undefined ? round2(updates.manualProjectCost) : existing.manualProjectCost;
-    const manualExchangeRate = updates.manualExchangeRate !== undefined ? round4(updates.manualExchangeRate) : existing.manualExchangeRate;
-    const baseRevenueLocked = round2(manualProjectCost * manualExchangeRate);
     const status = updates.status !== undefined ? updates.status : existing.status;
     const startDate = updates.startDate !== undefined ? updates.startDate : existing.startDate;
     const endDate = updates.endDate !== undefined ? (updates.endDate || null) : existing.endDate;
     const description = updates.description !== undefined ? (updates.description || null) : (existing.description || null);
 
-    if (manualExchangeRate <= 0) {
-        const err = new Error('manualExchangeRate must be greater than 0');
-        err.status = 400;
-        throw err;
-    }
-
     const { rows } = await db.query(
         `UPDATE projects
          SET project_code = $2, title = $3, client_id = $4, currency_code = $5,
-             estimated_hours = $6, hourly_client_rate = $7, manual_project_cost = $8,
-             manual_exchange_rate = $9, base_revenue_locked = $10, status = $11,
-             start_date = $12, end_date = $13, description = $14, updated_at = NOW()
+             estimated_hours = $6, hourly_client_rate = $7, status = $8,
+             start_date = $9, end_date = $10, description = $11, updated_at = NOW()
          WHERE id = $1
          RETURNING *`,
-        [id, projectCode, title, clientId, currencyCode, estimatedHours, hourlyClientRate, manualProjectCost, manualExchangeRate, baseRevenueLocked, status, startDate, endDate, description]
+        [id, projectCode, title, clientId, currencyCode, estimatedHours, hourlyClientRate, status, startDate, endDate, description]
     );
     return getProjectById(rows[0].id);
 }
@@ -678,7 +714,7 @@ async function createChangeRequest(projectId, input) {
          RETURNING *`,
         [id, projectId, title, input.description ? String(input.description).trim() : null, isBillable, clientExtraFee, extraRevenueBase, status]
     );
-    return { ...mapChangeRequest(rows[0]), assignees: [] };
+    return { ...mapChangeRequest(rows[0]), assignments: [] };
 }
 
 async function listChangeRequests(projectId) {
@@ -705,7 +741,7 @@ async function listChangeRequests(projectId) {
 
     return crRows.map(cr => ({
         ...mapChangeRequest(cr),
-        assignees: byCr.get(cr.id) || [],
+        assignments: byCr.get(cr.id) || [],
     }));
 }
 
@@ -1281,7 +1317,7 @@ async function deleteTimeLog(id, requestingUser) {
 
 async function generateSixMonthAuditReport(startDateStr, endDateStr) {
     const { rows: projRows } = await db.query(
-        `SELECT p.*, c.client_name
+        `SELECT p.*, c.client_name, c.company_name, c.country
          FROM projects p
          JOIN clients c ON c.id = p.client_id
          WHERE p.start_date <= $2 AND (p.end_date IS NULL OR p.end_date >= $1)`,
@@ -1297,10 +1333,15 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
                 clientsCount: 0,
                 employeesCount: 0,
                 totalRevenueBase: 0,
+                totalPayoutCost: 0,
                 totalDeliveryCost: 0,
                 netProfit: 0,
+                overallMarginPercent: 0,
                 marginPercent: 0,
+                totalHoursLogged: 0,
                 totalHours: 0,
+                totalChangeRequests: 0,
+                unbilledChangeRequests: 0,
             },
             clientReport: [],
             employeeReport: [],
@@ -1309,28 +1350,37 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
 
     const [assignRes, crRes, crAssignRes, logRes] = await Promise.all([
         db.query(
-            `SELECT pa.*, u.employee_code, u.name AS full_name
+            `SELECT pa.*, u.employee_code, u.name AS full_name, u.department, u.designation
              FROM project_assignments pa
              JOIN users u ON u.id = pa.employee_id
-             WHERE pa.project_id = ANY($1::text[])`,
-            [projectIds]
+             WHERE pa.project_id = ANY($1::text[])
+               AND pa.assigned_at >= $2::date
+               AND pa.assigned_at < ($3::date + INTERVAL '1 day')`,
+            [projectIds, startDateStr, endDateStr]
         ),
         db.query(
-            `SELECT * FROM change_requests WHERE project_id = ANY($1::text[])`,
-            [projectIds]
+            `SELECT * FROM change_requests
+             WHERE project_id = ANY($1::text[])
+               AND requested_at >= $2::date
+               AND requested_at < ($3::date + INTERVAL '1 day')`,
+            [projectIds, startDateStr, endDateStr]
         ),
         db.query(
-            `SELECT cra.*, cr.project_id, u.employee_code, u.name AS full_name
+            `SELECT cra.*, cr.project_id, u.employee_code, u.name AS full_name, u.department, u.designation
              FROM change_request_assignments cra
              JOIN change_requests cr ON cr.id = cra.change_request_id
              JOIN users u ON u.id = cra.employee_id
-             WHERE cr.project_id = ANY($1::text[])`,
-            [projectIds]
+             WHERE cr.project_id = ANY($1::text[])
+               AND cra.assigned_at >= $2::date
+               AND cra.assigned_at < ($3::date + INTERVAL '1 day')`,
+            [projectIds, startDateStr, endDateStr]
         ),
         db.query(
-            `SELECT * FROM time_logs
-             WHERE project_id = ANY($1::text[])
-               AND logged_date >= $2 AND logged_date <= $3`,
+            `SELECT tl.*, u.employee_code, u.name AS full_name, u.department, u.designation
+             FROM time_logs tl
+             JOIN users u ON u.id = tl.employee_id
+             WHERE tl.project_id = ANY($1::text[])
+               AND tl.logged_date >= $2 AND tl.logged_date <= $3`,
             [projectIds, startDateStr, endDateStr]
         ),
     ]);
@@ -1338,12 +1388,14 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
     const clientAuditMap = new Map();
     const employeeAuditMap = new Map();
 
-    const ensureEmployee = (employeeId, employeeCode, fullName) => {
+    const ensureEmployee = (employeeId, employeeCode, fullName, department = '', designation = '') => {
         if (!employeeAuditMap.has(employeeId)) {
             employeeAuditMap.set(employeeId, {
                 employeeId,
                 employeeCode,
                 fullName,
+                department: department || 'General',
+                designation: designation || '',
                 projectsWorked: new Set(),
                 basePayEarned: 0,
                 changeRequestPayEarned: 0,
@@ -1369,6 +1421,8 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
         const cEntry = clientAuditMap.get(proj.client_id) || {
             clientId: proj.client_id,
             clientName: proj.client_name,
+            companyName: proj.company_name || proj.client_name,
+            country: proj.country || 'India',
             projectsCount: 0,
             totalRevenueBase: 0,
             totalBasePayouts: 0,
@@ -1377,7 +1431,11 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
             unbilledChangeRequests: 0,
         };
         cEntry.projectsCount += 1;
-        cEntry.totalRevenueBase = round2(cEntry.totalRevenueBase + toNum(proj.base_revenue_locked) + crRevenue);
+        const projectStartDate = toDateStr(proj.start_date);
+        const baseRevenueInWindow = projectStartDate >= startDateStr && projectStartDate <= endDateStr
+            ? toNum(proj.base_revenue_locked)
+            : 0;
+        cEntry.totalRevenueBase = round2(cEntry.totalRevenueBase + baseRevenueInWindow + crRevenue);
         cEntry.totalBasePayouts = round2(cEntry.totalBasePayouts + basePayouts);
         cEntry.totalChangePayouts = round2(cEntry.totalChangePayouts + crPayouts);
         cEntry.totalChangeRequests += projCrs.length;
@@ -1385,22 +1443,40 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
         clientAuditMap.set(proj.client_id, cEntry);
 
         for (const assign of projAssigns) {
-            const eEntry = ensureEmployee(assign.employee_id, assign.employee_code, assign.full_name);
+            const eEntry = ensureEmployee(
+                assign.employee_id,
+                assign.employee_code,
+                assign.full_name,
+                assign.department,
+                assign.designation,
+            );
             eEntry.projectsWorked.add(proj.id);
             eEntry.basePayEarned = round2(eEntry.basePayEarned + toNum(assign.fixed_pay_amount));
             eEntry.allocatedBaseHours = round2(eEntry.allocatedBaseHours + toNum(assign.allocated_hours));
         }
 
         for (const crAssign of projCrAssigns) {
-            const eEntry = ensureEmployee(crAssign.employee_id, crAssign.employee_code, crAssign.full_name);
+            const eEntry = ensureEmployee(
+                crAssign.employee_id,
+                crAssign.employee_code,
+                crAssign.full_name,
+                crAssign.department,
+                crAssign.designation,
+            );
             eEntry.projectsWorked.add(proj.id);
             eEntry.changeRequestPayEarned = round2(eEntry.changeRequestPayEarned + toNum(crAssign.extra_pay_amount));
             eEntry.changeRequestsHandled += 1;
         }
 
         for (const log of projLogs) {
-            const eEntry = employeeAuditMap.get(log.employee_id);
-            if (!eEntry) continue;
+            const eEntry = ensureEmployee(
+                log.employee_id,
+                log.employee_code,
+                log.full_name,
+                log.department,
+                log.designation,
+            );
+            eEntry.projectsWorked.add(proj.id);
             const hrs = toNum(log.hours_logged);
             if (log.work_type === 'BASELINE') {
                 eEntry.actualBaseHours = round2(eEntry.actualBaseHours + hrs);
@@ -1416,6 +1492,10 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
             const netProfit = round2(c.totalRevenueBase - totalCost);
             return {
                 ...c,
+                projectsDelivered: c.projectsCount,
+                basePayouts: c.totalBasePayouts,
+                crPayouts: c.totalChangePayouts,
+                totalPayoutCost: totalCost,
                 totalCost,
                 netProfit,
                 profitMarginPercent: c.totalRevenueBase > 0 ? round2((netProfit / c.totalRevenueBase) * 100) : 0,
@@ -1434,6 +1514,9 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
                 employeeId: e.employeeId,
                 employeeCode: e.employeeCode,
                 fullName: e.fullName,
+                department: e.department,
+                designation: e.designation,
+                projectsHandled: e.projectsWorked.size,
                 projectsCount: e.projectsWorked.size,
                 basePayEarned: e.basePayEarned,
                 changeRequestPayEarned: e.changeRequestPayEarned,
@@ -1441,6 +1524,7 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
                 allocatedBaseHours: e.allocatedBaseHours,
                 actualBaseHours: e.actualBaseHours,
                 changeRequestHours: e.changeRequestHours,
+                totalHoursWorked: totalHours,
                 totalHours,
                 effectiveHourlyCost: totalHours > 0 ? round2(totalEarned / totalHours) : 0,
                 estimationAccuracyRatio: e.actualBaseHours > 0 ? round2(e.allocatedBaseHours / e.actualBaseHours) : null,
@@ -1453,6 +1537,9 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
     const totalDeliveryCost = round2(clientReport.reduce((s, c) => s + c.totalCost, 0));
     const netProfit = round2(totalRevenueBase - totalDeliveryCost);
     const totalHours = round2(employeeReport.reduce((s, e) => s + e.totalHours, 0));
+    const totalChangeRequests = clientReport.reduce((s, c) => s + c.totalChangeRequests, 0);
+    const unbilledChangeRequests = clientReport.reduce((s, c) => s + c.unbilledChangeRequests, 0);
+    const marginPercent = totalRevenueBase > 0 ? round2((netProfit / totalRevenueBase) * 100) : 0;
 
     return {
         auditWindow: { startDate: startDateStr, endDate: endDateStr },
@@ -1461,10 +1548,15 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
             clientsCount: clientReport.length,
             employeesCount: employeeReport.length,
             totalRevenueBase,
+            totalPayoutCost: totalDeliveryCost,
             totalDeliveryCost,
             netProfit,
-            marginPercent: totalRevenueBase > 0 ? round2((netProfit / totalRevenueBase) * 100) : 0,
+            overallMarginPercent: marginPercent,
+            marginPercent,
+            totalHoursLogged: totalHours,
             totalHours,
+            totalChangeRequests,
+            unbilledChangeRequests,
         },
         clientReport,
         employeeReport,

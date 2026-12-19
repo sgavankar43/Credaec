@@ -1,11 +1,11 @@
 export type Role = 'ADMIN' | 'EMPLOYEE';
 export type ClientStatus = 'ACTIVE' | 'INACTIVE';
-export type ProjectStatus = 'ACTIVE' | 'ON_HOLD' | 'COMPLETED';
+export type ProjectStatus = 'PLANNING' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
 export type PayoutStatus = 'PENDING' | 'APPROVED' | 'PAID';
 export type PayoutType = 'PROJECT_BASE_PAY' | 'LAST_MINUTE_CHANGE_PAY';
 export type PayModel = 'FLAT' | 'HOURLY';
 export type WorkType = 'BASELINE' | 'CHANGE_REQUEST';
-export type ChangeRequestStatus = 'OPEN' | 'IN_PROGRESS' | 'COMPLETED';
+export type ChangeRequestStatus = ProjectStatus;
 export type InvolvementType = 'CORE_ONLY' | 'CORE_AND_VARIABLE' | 'VARIABLE_ONLY';
 
 export interface User {
@@ -17,7 +17,7 @@ export interface User {
     avatarInitials: string;
     designation?: string;
     department?: string;
-    isActive?: boolean;
+    status: 'ACTIVE' | 'INACTIVE';
     createdAt?: string;
 }
 
@@ -98,6 +98,7 @@ export interface ChangeRequestAssignment {
     changeTitle?: string;
     employeeId: string;
     employeeCode?: string;
+    fullName: string;
     employeeName?: string;
     payModel: PayModel;
     hoursWorked: number;
@@ -188,6 +189,7 @@ export interface TimeLog {
     employeeCode?: string;
     employeeName?: string;
     changeRequestId: string | null;
+    changeRequestTitle?: string | null;
     changeTitle?: string | null;
     workType: WorkType;
     hoursLogged: number;
@@ -208,6 +210,7 @@ export interface ActiveTimer {
     clientName?: string;
     workType: WorkType;
     changeRequestId: string | null;
+    changeRequestTitle?: string | null;
     changeTitle?: string | null;
     firstStartedAt?: string | null;
     startTime: string | null;

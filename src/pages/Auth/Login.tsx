@@ -71,25 +71,25 @@ const LoginPage: React.FC = () => {
                 <div className="relative z-10 p-10 space-y-6 max-w-xl">
                     <div className="space-y-3 border-t border-rail-rule pt-6">
                         <h1 className="text-3xl font-semibold text-rail-ink leading-tight max-w-[18ch]">
-                            Track every hour and deliver every project.
+                            Deliver projects cleanly and protect every margin.
                         </h1>
                         <p className="text-base text-rail-muted leading-relaxed max-w-[46ch]">
-                            Time tracking, weekly approvals, project budget control, client invoicing, and payroll costing for architecture and engineering teams.
+                            Client-centric project setup with locked FX rates, fixed team pay, change-request isolation, live timers, and 6-month profitability audits.
                         </p>
                     </div>
 
                     <div className="grid grid-cols-3 gap-6 pt-5 border-t border-rail-rule text-rail-ink">
                         <div>
-                            <div className="text-sm font-medium">Time &amp; Timesheets</div>
-                            <div className="text-xs text-rail-muted mt-1">Live timer and weekly entry grid</div>
+                            <div className="text-sm font-medium">Locked FX Setup</div>
+                            <div className="text-xs text-rail-muted mt-1">Client contracts &amp; fixed base pay</div>
                         </div>
                         <div>
-                            <div className="text-sm font-medium">Project Costing</div>
-                            <div className="text-xs text-rail-muted mt-1">Hours against estimated budgets</div>
+                            <div className="text-sm font-medium">Change Requests</div>
+                            <div className="text-xs text-muted-ink text-rail-muted mt-1">Billable &amp; differential CR staffing</div>
                         </div>
                         <div>
-                            <div className="text-sm font-medium">Billing &amp; Payroll</div>
-                            <div className="text-xs text-rail-muted mt-1">Approved hours to invoices</div>
+                            <div className="text-sm font-medium">6-Month Audits</div>
+                            <div className="text-xs text-rail-muted mt-1">Client margins &amp; payout ledger</div>
                         </div>
                     </div>
 

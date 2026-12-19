@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Search, Filter, RotateCcw } from 'lucide-react';
 import { EMPTY_AUDIT_FILTERS, type AuditModule, type AuditAction, type AuditFilters, type AuditDateRange } from '../../../services/auditService';
 
-const MODULES: AuditModule[] = ['TIMESHEET', 'PROJECTS', 'BILLING', 'PAYROLL', 'SETTINGS', 'SECURITY', 'USERS', 'SYSTEM'];
-const ACTIONS: AuditAction[] = ['CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'REJECT', 'SUBMIT', 'LOCK', 'UNLOCK', 'LOGIN', 'FAILED_LOGIN', 'EXPORT'];
+const MODULES: AuditModule[] = ['CLIENTS', 'PROJECTS', 'PAYOUTS', 'TIME_LOGS', 'USERS', 'SETTINGS', 'SECURITY', 'SYSTEM'];
+const ACTIONS: AuditAction[] = ['CREATE', 'UPDATE', 'DELETE', 'LOGIN', 'LOGIN_FAILED', 'EXPORT'];
 
 interface AuditFilterPanelProps {
     filters: AuditFilters;

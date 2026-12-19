@@ -33,6 +33,19 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+      .catch(async () => {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+
+        // The SPA document is a fallback for navigations only. Returning HTML
+        // for a failed JS/CSS/image request makes the browser reject the asset
+        // and leaves the app with a blank screen.
+        if (request.mode === 'navigate') {
+          const shell = await caches.match('/index.html');
+          if (shell) return shell;
+        }
+
+        return Response.error();
+      })
   );
 });

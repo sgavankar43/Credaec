@@ -4,13 +4,14 @@ import { X, ExternalLink, ShieldCheck, Monitor, MapPin } from 'lucide-react';
 import type { AuditLog } from '../../../services/auditService';
 
 const RECORD_ROUTES: Record<string, string> = {
-    TIMESHEET: '/admin/timesheets',
+    CLIENTS: '/admin/clients',
     PROJECTS: '/admin/projects',
-    PAYROLL: '/admin/employee-records',
+    PAYOUTS: '/admin/audits',
+    TIME_LOGS: '/admin/projects',
     SETTINGS: '/admin/settings',
     SECURITY: '/admin/settings',
     USERS: '/admin/team',
-    SYSTEM: '/admin/settings'
+    SYSTEM: '/admin/settings',
 };
 
 interface AuditLogDrawerProps {

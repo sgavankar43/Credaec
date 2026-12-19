@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { auditService, EMPTY_AUDIT_FILTERS, type AuditLog, type AuditStats, type AuditFilters } from '../../../services/auditService';
 import { downloadCsv } from '../../../lib/csv';
@@ -18,11 +18,7 @@ const AuditLogsSettings: React.FC = () => {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
 
-    useEffect(() => {
-        loadData();
-    }, []);
-
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         setIsRefreshing(true);
         try {
             const data = await auditService.getLogs();
@@ -33,7 +29,11 @@ const AuditLogsSettings: React.FC = () => {
         } finally {
             setIsRefreshing(false);
         }
-    };
+    }, [error]);
+
+    useEffect(() => {
+        void loadData();
+    }, [loadData]);
 
     const filteredLogs = useMemo(() => {
         return logs.filter(log => {

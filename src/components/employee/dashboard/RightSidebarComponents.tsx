@@ -79,6 +79,15 @@ export const NotificationsCard: React.FC = () => {
             .catch(() => {});
     }, [user]);
 
+    const handleMarkRead = async (id: string) => {
+        try {
+            await notificationService.markRead(id);
+            setNotifications(prev => prev.map(item => (item.id === id ? { ...item, isRead: true } : item)));
+        } catch {
+            // ignore non-critical mark-read errors
+        }
+    };
+
     return (
         <div className="erp-panel overflow-hidden">
             <div className="px-5 py-4 border-b border-rule flex items-center gap-2">
@@ -88,10 +97,23 @@ export const NotificationsCard: React.FC = () => {
             <div className="divide-y divide-rule">
                 {notifications.length > 0 ? (
                     notifications.map(n => (
-                        <div key={n.id} className={cn('px-5 py-3.5', !n.isRead ? 'bg-accent-soft/35' : '')}>
-                            <p className="text-xs text-ink font-medium">{n.title}</p>
+                        <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => !n.isRead && handleMarkRead(n.id)}
+                            className={cn(
+                                'w-full text-left px-5 py-3.5 transition-colors hover:bg-paper-2/60',
+                                !n.isRead ? 'bg-accent-soft/35' : '',
+                            )}
+                        >
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs text-ink font-medium">{n.title}</p>
+                                {!n.isRead && (
+                                    <span className="h-2 w-2 rounded-full bg-signal shrink-0" aria-label="Unread" />
+                                )}
+                            </div>
                             <p className="text-xs text-muted-ink mt-0.5">{n.message}</p>
-                        </div>
+                        </button>
                     ))
                 ) : (
                     <div className="p-5 text-xs text-muted-ink">No notifications.</div>

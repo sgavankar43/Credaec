@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { formatCurrency } from '../../lib/currency';
 import { pmsService } from '../../services/pmsService';
 import { authService } from '../../services/authService';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 const StatsGrid: React.FC = () => {
     const [loading, setLoading] = useState(true);
@@ -42,7 +43,7 @@ const StatsGrid: React.FC = () => {
                 .filter(l => l.workType === 'CHANGE_REQUEST')
                 .reduce((acc, l) => acc + Number(l.hoursLogged || 0), 0);
 
-            const activeEmployees = users.filter(u => u.isActive !== false).length;
+            const activeEmployees = users.filter(u => u.status === 'ACTIVE').length;
 
             setStats({
                 totalRevenue,
@@ -64,11 +65,7 @@ const StatsGrid: React.FC = () => {
         }
     }, []);
 
-    useEffect(() => {
-        calculateStats();
-        const interval = setInterval(calculateStats, 10000);
-        return () => clearInterval(interval);
-    }, [calculateStats]);
+    useRefreshOnFocus(calculateStats, 60000);
 
     if (loading) {
         return <div className="erp-panel p-6 text-sm text-muted-ink">Loading organization financial ledger…</div>;

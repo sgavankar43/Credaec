@@ -131,8 +131,8 @@ export const ProjectList: React.FC = () => {
                             type="text"
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
-                            placeholder="Search project code, title, or client..."
-                            className="erp-input pl-9"
+                            placeholder="Search project code, title, or client…"
+                            className="erp-input w-full pl-9"
                         />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -156,9 +156,11 @@ export const ProjectList: React.FC = () => {
                             aria-label="Filter by status"
                         >
                             <option value="ALL">All Statuses</option>
+                            <option value="PLANNING">PLANNING</option>
                             <option value="ACTIVE">ACTIVE</option>
                             <option value="ON_HOLD">ON_HOLD</option>
                             <option value="COMPLETED">COMPLETED</option>
+                            <option value="CANCELLED">CANCELLED</option>
                         </select>
                     </div>
                 </div>
@@ -178,15 +180,13 @@ export const ProjectList: React.FC = () => {
                         <table className="erp-table">
                             <thead>
                                 <tr>
-                                    <th>Project & Client</th>
+                                    <th>Project &amp; Client</th>
                                     <th>Status</th>
                                     <th>Staffing / CRs</th>
-                                    <th>Manual FX Contract</th>
-                                    <th className="text-right">Total Revenue</th>
-                                    <th className="text-right">Team Payouts</th>
+                                    <th className="text-right">Revenue (Locked FX)</th>
+                                    <th className="text-right">Payouts</th>
                                     <th className="text-right">Net Profit</th>
-                                    <th className="text-right">Hours</th>
-                                    <th className="text-right">Actions</th>
+                                    <th className="text-right">Hours &amp; Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -202,11 +202,11 @@ export const ProjectList: React.FC = () => {
                                             className="cursor-pointer hover:bg-paper-2/60 transition-colors"
                                         >
                                             <td>
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-xs font-mono text-accent font-medium">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="text-xs font-mono text-accent font-medium whitespace-nowrap">
                                                         {p.projectCode}
                                                     </span>
-                                                    <span className="text-xs text-muted-ink">
+                                                    <span className="text-xs text-muted-ink truncate">
                                                         {p.clientName}
                                                     </span>
                                                 </div>
@@ -225,7 +225,7 @@ export const ProjectList: React.FC = () => {
                                                     {p.status}
                                                 </span>
                                             </td>
-                                            <td className="text-xs text-ink-2">
+                                            <td className="text-xs text-ink-2 whitespace-nowrap">
                                                 <div className="inline-flex items-center gap-1 mr-2">
                                                     <Users className="w-3.5 h-3.5 text-muted-ink" />
                                                     <span>{p.coreTeamCount || 0} core</span>
@@ -235,33 +235,31 @@ export const ProjectList: React.FC = () => {
                                                     <span>{p.crCount || 0} CR</span>
                                                 </div>
                                             </td>
-                                            <td className="font-mono text-xs text-ink-2">
-                                                <div>{formatCurrency(p.manualProjectCost, p.currencyCode, 0)}</div>
-                                                <div className="text-muted-ink">
-                                                    FX {p.manualExchangeRate} ({p.currencyCode}/INR)
+                                            <td className="text-right font-mono tabular-nums whitespace-nowrap">
+                                                <div className="font-medium text-ink">{formatCurrency(rev, 'INR', 0)}</div>
+                                                <div className="text-[11px] text-muted-ink">
+                                                    {formatCurrency(p.manualProjectCost, p.currencyCode, 0)} @{' '}
+                                                    {p.manualExchangeRate}
                                                 </div>
                                             </td>
-                                            <td className="text-right font-mono tabular-nums font-medium text-ink">
-                                                {formatCurrency(rev, 'INR', 0)}
-                                            </td>
-                                            <td className="text-right font-mono tabular-nums text-ink-2">
+                                            <td className="text-right font-mono tabular-nums text-ink-2 whitespace-nowrap">
                                                 {formatCurrency(payouts, 'INR', 0)}
                                             </td>
-                                            <td className="text-right font-mono tabular-nums">
+                                            <td className="text-right font-mono tabular-nums whitespace-nowrap">
                                                 <div className={`font-semibold ${profit >= 0 ? 'text-success' : 'text-error'}`}>
                                                     {formatCurrency(profit, 'INR', 0)}
                                                 </div>
                                                 <div className="text-[11px] text-muted-ink">{margin.toFixed(1)}%</div>
                                             </td>
-                                            <td className="text-right font-mono tabular-nums text-xs text-ink">
-                                                <div>{(p.hoursLogged || 0).toFixed(1)}h logged</div>
-                                                <div className="text-muted-ink">Est {p.estimatedHours}h</div>
-                                            </td>
-                                            <td className="text-right">
+                                            <td className="text-right whitespace-nowrap">
                                                 <div
-                                                    className="inline-flex items-center justify-end gap-1"
+                                                    className="inline-flex items-center justify-end gap-2"
                                                     onClick={e => e.stopPropagation()}
                                                 >
+                                                    <div className="font-mono tabular-nums text-xs text-ink text-right">
+                                                        <div>{(p.hoursLogged || 0).toFixed(1)}h</div>
+                                                        <div className="text-muted-ink">/{p.estimatedHours}h</div>
+                                                    </div>
                                                     <button
                                                         type="button"
                                                         onClick={() => navigate(`/admin/projects/${p.id}/edit`)}
@@ -293,8 +291,8 @@ export const ProjectList: React.FC = () => {
                 isOpen={Boolean(deleteTarget)}
                 title="Delete Project"
                 message={`Delete "${deleteTarget?.projectCode}: ${deleteTarget?.title}" and its assignments/logs?`}
-                confirmText="Delete Project"
-                variant="danger"
+                confirmLabel="Delete Project"
+                confirmVariant="danger"
                 onConfirm={handleConfirmDelete}
                 onCancel={() => setDeleteTarget(null)}
             />

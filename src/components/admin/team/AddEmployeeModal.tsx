@@ -34,7 +34,7 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSucces
     const [department, setDepartment] = useState('General');
     const [password, setPassword] = useState('Credence@2026');
     const [role, setRole] = useState<Role>('EMPLOYEE');
-    const [isActive, setIsActive] = useState(true);
+    const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
     const [resetPassword, setResetPassword] = useState(false);
     const [newPassword, setNewPassword] = useState('Credence@2026');
     const [saving, setSaving] = useState(false);
@@ -49,7 +49,7 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSucces
             setDesignation(editingUser.designation || '');
             setDepartment(editingUser.department || 'General');
             setRole(editingUser.role);
-            setIsActive(editingUser.isActive !== false);
+            setStatus(editingUser.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE');
         } else {
             setEmployeeCode('');
             setFirstName('');
@@ -59,7 +59,7 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSucces
             setDepartment('General');
             setPassword('Credence@2026');
             setRole('EMPLOYEE');
-            setIsActive(true);
+            setStatus('ACTIVE');
         }
         setResetPassword(false);
         setNewPassword('Credence@2026');
@@ -85,7 +85,7 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSucces
                     designation: designation.trim(),
                     department,
                     role,
-                    isActive,
+                    status,
                 });
 
                 if (resetPassword) {
@@ -242,8 +242,8 @@ const EmployeeModal: React.FC<EmployeeModalProps> = ({ isOpen, onClose, onSucces
                             <div>
                                 <label className="block text-xs font-medium text-ink-2 mb-1">Account Status</label>
                                 <select
-                                    value={isActive ? 'ACTIVE' : 'INACTIVE'}
-                                    onChange={e => setIsActive(e.target.value === 'ACTIVE')}
+                                    value={status}
+                                    onChange={e => setStatus(e.target.value as 'ACTIVE' | 'INACTIVE')}
                                     className="erp-select"
                                 >
                                     <option value="ACTIVE">ACTIVE</option>

@@ -10,7 +10,7 @@ const isAdmin = req => req.user.role === 'ADMIN';
 
 // GET /api/projects — Admins see all projects + financials; Employees see ONLY assigned projects & personal compensation
 router.get('/', async (req, res) => {
-    if (isAdmin(req)) {
+    if (isAdmin(req) && req.query.scope !== 'employee') {
         const projects = await pmsService.listProjects();
         return res.json(projects);
     }
@@ -97,7 +97,7 @@ router.delete('/:projectId/assignments/:assignmentId', requireAdmin, async (req,
 
 // GET /api/projects/:id — Single project details (Admin: full; Employee: assigned workspace only)
 router.get('/:id', async (req, res) => {
-    if (isAdmin(req)) {
+    if (isAdmin(req) && req.query.scope !== 'employee') {
         const project = await pmsService.getProjectById(req.params.id);
         if (!project) return res.status(404).json({ error: 'Project not found' });
         return res.json(project);

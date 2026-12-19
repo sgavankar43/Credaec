@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ProjectsHeader from '../../components/employee/projects/ProjectsHeader';
 import FilterBar, { type ProjectStatusFilter } from '../../components/employee/projects/FilterBar';
@@ -17,13 +17,19 @@ const MyProjectsPage: React.FC = () => {
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
     const [projects, setProjects] = useState<EmployeeProjectSummary[]>([]);
 
-    useEffect(() => {
+    const loadProjects = useCallback(async () => {
         if (!user) return;
-        pmsService
-            .listEmployeeProjects()
-            .then(data => setProjects(Array.isArray(data) ? data : []))
-            .catch(() => setProjects([]));
+        try {
+            const data = await pmsService.listEmployeeProjects();
+            setProjects(Array.isArray(data) ? data : []);
+        } catch {
+            setProjects([]);
+        }
     }, [user]);
+
+    useEffect(() => {
+        void loadProjects();
+    }, [loadProjects]);
 
     const filteredProjects = projects.filter(project => {
         const q = searchQuery.toLowerCase();
@@ -55,7 +61,7 @@ const MyProjectsPage: React.FC = () => {
             />
 
             {filteredProjects.length === 0 ? (
-                <EmptyState />
+                <EmptyState onRefresh={loadProjects} />
             ) : viewMode === 'list' ? (
                 <div className="erp-panel overflow-x-auto">
                     <table className="erp-table">

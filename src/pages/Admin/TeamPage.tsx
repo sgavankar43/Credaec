@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
+    Briefcase,
     Edit2,
+    Eye,
     Plus,
     Search,
     ShieldCheck,
@@ -8,10 +11,12 @@ import {
     Upload,
     UserCheck,
     UserX,
+    X,
 } from 'lucide-react';
-import { authService, type UserProfile } from '../../services/authService';
+import { authService, type UserProfile, type UserWorkSummary } from '../../services/authService';
 import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
+import { formatCurrency } from '../../lib/currency';
 import EmployeeModal from '../../components/admin/team/AddEmployeeModal';
 import BulkUploadModal from '../../components/admin/team/BulkUploadModal';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -30,6 +35,10 @@ const TeamPage: React.FC = () => {
     const [isBulkOpen, setIsBulkOpen] = useState(false);
     const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
+
+    const [summaryOpen, setSummaryOpen] = useState(false);
+    const [summaryLoading, setSummaryLoading] = useState(false);
+    const [summaryData, setSummaryData] = useState<UserWorkSummary | null>(null);
 
     const loadUsers = useCallback(async () => {
         setLoading(true);
@@ -51,7 +60,7 @@ const TeamPage: React.FC = () => {
         const q = searchQuery.trim().toLowerCase();
         return users.filter(u => {
             if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
-            const active = u.isActive !== false;
+            const active = u.status === 'ACTIVE';
             if (statusFilter === 'ACTIVE' && !active) return false;
             if (statusFilter === 'INACTIVE' && active) return false;
             if (!q) return true;
@@ -67,17 +76,17 @@ const TeamPage: React.FC = () => {
 
     const metrics = useMemo(() => {
         const total = users.length;
-        const activeCount = users.filter(u => u.isActive !== false).length;
+        const activeCount = users.filter(u => u.status === 'ACTIVE').length;
         const adminCount = users.filter(u => u.role === 'ADMIN').length;
         const employeeCount = users.filter(u => u.role === 'EMPLOYEE').length;
         return { total, activeCount, adminCount, employeeCount };
     }, [users]);
 
     const handleToggleStatus = async (u: UserProfile) => {
-        const next = !(u.isActive !== false);
+        const nextStatus: 'ACTIVE' | 'INACTIVE' = u.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
         try {
-            await authService.updateUser(u.id, { isActive: next });
-            success(`${u.name} marked ${next ? 'ACTIVE' : 'INACTIVE'}`);
+            await authService.updateUser(u.id, { status: nextStatus });
+            success(`${u.name} marked ${nextStatus}`);
             await loadUsers();
         } catch (err) {
             showError(err instanceof Error ? err.message : 'Failed to update status');
@@ -96,6 +105,32 @@ const TeamPage: React.FC = () => {
             setDeleteTarget(null);
         }
     };
+
+    const handleViewRecord = async (u: UserProfile) => {
+        setSummaryOpen(true);
+        setSummaryLoading(true);
+        setSummaryData(null);
+        try {
+            const res = await authService.getUserWorkSummary(u.id);
+            setSummaryData(res);
+        } catch (err) {
+            showError(err instanceof Error ? err.message : 'Failed to load employee work record');
+            setSummaryOpen(false);
+        } finally {
+            setSummaryLoading(false);
+        }
+    };
+
+    const summaryTotals = useMemo(() => {
+        if (!summaryData) return { hours: 0, basePay: 0, crPay: 0, totalPay: 0 };
+        const hours = summaryData.projects.reduce(
+            (s, p) => s + Number(p.baseHoursLogged || 0) + Number(p.crHoursLogged || 0),
+            0,
+        );
+        const basePay = summaryData.projects.reduce((s, p) => s + Number(p.projectBasePay || 0), 0);
+        const crPay = summaryData.projects.reduce((s, p) => s + Number(p.lastMinuteChangePay || 0), 0);
+        return { hours, basePay, crPay, totalPay: basePay + crPay };
+    }, [summaryData]);
 
     return (
         <div className="erp-page">
@@ -157,8 +192,8 @@ const TeamPage: React.FC = () => {
                             type="text"
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
-                            placeholder="Search name, employee code, email, or department..."
-                            className="erp-input pl-9"
+                            placeholder="Search name, employee code, email, or department…"
+                            className="erp-input w-full pl-9"
                         />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -204,7 +239,7 @@ const TeamPage: React.FC = () => {
                             </thead>
                             <tbody>
                                 {filtered.map(u => {
-                                    const active = u.isActive !== false;
+                                    const active = u.status === 'ACTIVE';
                                     const isSelf = u.id === currentUser?.id;
                                     return (
                                         <tr key={u.id}>
@@ -214,7 +249,13 @@ const TeamPage: React.FC = () => {
                                                         {u.avatarInitials}
                                                     </div>
                                                     <div>
-                                                        <div className="font-semibold text-ink">{u.name}</div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleViewRecord(u)}
+                                                            className="font-semibold text-ink hover:text-accent text-left"
+                                                        >
+                                                            {u.name}
+                                                        </button>
                                                         <div className="text-xs font-mono text-muted-ink">
                                                             {u.employeeCode || '-'}
                                                         </div>
@@ -247,6 +288,14 @@ const TeamPage: React.FC = () => {
                                             </td>
                                             <td className="text-right">
                                                 <div className="inline-flex items-center justify-end gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleViewRecord(u)}
+                                                        className="p-1.5 rounded text-muted-ink hover:text-accent hover:bg-paper-2"
+                                                        title="View projects and payouts"
+                                                    >
+                                                        <Eye className="w-4 h-4" />
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => {
@@ -293,6 +342,135 @@ const TeamPage: React.FC = () => {
                 )}
             </div>
 
+            {summaryOpen && (
+                <div className="erp-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="emp-work-title">
+                    <div className="erp-modal max-w-4xl w-full">
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
+                            <div>
+                                <h2 id="emp-work-title" className="text-base font-semibold text-ink">
+                                    {summaryData
+                                        ? `${summaryData.user.name} (${summaryData.user.employeeCode})`
+                                        : 'Employee Project & Payout Record'}
+                                </h2>
+                                <p className="text-xs text-muted-ink">
+                                    Projects assigned, logged hours, and base + change-request compensation
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSummaryOpen(false)}
+                                className="p-1.5 text-muted-ink hover:text-ink"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="p-6 space-y-5">
+                            {summaryLoading || !summaryData ? (
+                                <div className="py-10 text-center text-sm text-muted-ink">
+                                    Loading employee project record…
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="erp-ledger">
+                                        <div className="erp-ledger-cell">
+                                            <span className="erp-ledger-label">Projects Assigned</span>
+                                            <div className="erp-ledger-value text-ink">{summaryData.projects.length}</div>
+                                        </div>
+                                        <div className="erp-ledger-cell">
+                                            <span className="erp-ledger-label">Total Hours Logged</span>
+                                            <div className="erp-ledger-value text-ink">
+                                                {summaryTotals.hours.toFixed(1)}h
+                                            </div>
+                                        </div>
+                                        <div className="erp-ledger-cell">
+                                            <span className="erp-ledger-label">Base + CR Pay</span>
+                                            <div className="erp-ledger-value text-success">
+                                                {formatCurrency(summaryTotals.totalPay, 'INR', 0)}
+                                            </div>
+                                            <span className="text-xs text-muted-ink">
+                                                {formatCurrency(summaryTotals.basePay, 'INR', 0)} base +{' '}
+                                                {formatCurrency(summaryTotals.crPay, 'INR', 0)} CR
+                                            </span>
+                                        </div>
+                                        <div className="erp-ledger-cell">
+                                            <span className="erp-ledger-label">Payout Ledger Entries</span>
+                                            <div className="erp-ledger-value text-ink">{summaryData.ledger.length}</div>
+                                        </div>
+                                    </div>
+
+                                    <div className="erp-panel overflow-hidden">
+                                        <div className="px-4 py-2.5 border-b border-rule bg-paper-2/50 flex items-center gap-2">
+                                            <Briefcase className="w-4 h-4 text-accent" />
+                                            <h3 className="text-xs font-semibold text-ink">Project Breakdown</h3>
+                                        </div>
+                                        {summaryData.projects.length === 0 ? (
+                                            <div className="p-6 text-center text-xs text-muted-ink">
+                                                No projects assigned to this member yet.
+                                            </div>
+                                        ) : (
+                                            <div className="overflow-x-auto">
+                                                <table className="erp-table text-xs">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Project</th>
+                                                            <th>Involvement</th>
+                                                            <th className="text-right">Base Hrs</th>
+                                                            <th className="text-right">CR Hrs</th>
+                                                            <th className="text-right">Base Pay</th>
+                                                            <th className="text-right">CR Pay</th>
+                                                            <th className="text-right">Total</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {summaryData.projects.map(p => (
+                                                            <tr key={p.id}>
+                                                                <td>
+                                                                    <Link
+                                                                        to={`/admin/projects/${p.id}`}
+                                                                        onClick={() => setSummaryOpen(false)}
+                                                                        className="font-semibold text-accent hover:underline"
+                                                                    >
+                                                                        {p.projectCode}: {p.title}
+                                                                    </Link>
+                                                                    <div className="text-[11px] text-muted-ink">
+                                                                        {p.clientName}
+                                                                    </div>
+                                                                </td>
+                                                                <td>
+                                                                    <span className="erp-chip erp-chip-neutral">
+                                                                        {p.assignedRole}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="text-right font-mono">
+                                                                    {Number(p.baseHoursLogged || 0).toFixed(1)}h
+                                                                </td>
+                                                                <td className="text-right font-mono">
+                                                                    {Number(p.crHoursLogged || 0).toFixed(1)}h
+                                                                </td>
+                                                                <td className="text-right font-mono">
+                                                                    {formatCurrency(p.projectBasePay, 'INR', 0)}
+                                                                </td>
+                                                                <td className="text-right font-mono">
+                                                                    {formatCurrency(p.lastMinuteChangePay, 'INR', 0)}
+                                                                </td>
+                                                                <td className="text-right font-mono font-semibold text-ink">
+                                                                    {formatCurrency(p.totalCompensation, 'INR', 0)}
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             <EmployeeModal
                 isOpen={isAddOpen}
                 editingUser={editingUser}
@@ -314,8 +492,8 @@ const TeamPage: React.FC = () => {
                 isOpen={Boolean(deleteTarget)}
                 title="Delete User Account"
                 message={`Delete "${deleteTarget?.name}" (${deleteTarget?.email})? Historical time logs and payouts may block deletion for active project members.`}
-                confirmText="Delete Account"
-                variant="danger"
+                confirmLabel="Delete Account"
+                confirmVariant="danger"
                 onConfirm={handleConfirmDelete}
                 onCancel={() => setDeleteTarget(null)}
             />

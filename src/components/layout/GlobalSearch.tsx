@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Briefcase, FileText, Search, User as UserIcon } from 'lucide-react';
+import { ArrowRight, Briefcase, Building2, FileText, Search, User as UserIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../../services/apiClient';
+import { pmsService } from '../../services/pmsService';
 import type { DirectoryUser } from '../../services/authService';
+import type { Client } from '../../types/schema';
 import { useAuth } from '../../hooks/useAuth';
 import { useLanguage } from '../../hooks/useLanguage';
 
 interface SearchResult {
     id: string;
-    type: 'PAGE' | 'PROJECT' | 'EMPLOYEE';
+    type: 'PAGE' | 'CLIENT' | 'PROJECT' | 'EMPLOYEE';
     title: string;
     subtitle?: string;
     path: string;
@@ -24,6 +26,7 @@ interface SearchProjectItem {
 
 const typeLabel: Record<SearchResult['type'], string> = {
     PAGE: 'Page',
+    CLIENT: 'Client',
     PROJECT: 'Project',
     EMPLOYEE: 'Employee',
 };
@@ -39,19 +42,25 @@ const GlobalSearch: React.FC = () => {
     const [selectedIndex, setSelectedIndex] = useState(0);
     const containerRef = useRef<HTMLDivElement>(null);
     const [projects, setProjects] = useState<SearchProjectItem[]>([]);
+    const [clients, setClients] = useState<Client[]>([]);
     const [users, setUsers] = useState<DirectoryUser[]>([]);
 
     useEffect(() => {
-        Promise.all([
-            apiClient.get<SearchProjectItem[]>('/projects'),
-            apiClient.get<DirectoryUser[]>('/users/directory'),
-        ])
-            .then(([p, u]) => {
+        if (!user) return;
+        const projReq = isAdmin
+            ? apiClient.get<SearchProjectItem[]>('/projects')
+            : apiClient.get<SearchProjectItem[]>('/projects?scope=employee');
+        const clientReq = isAdmin ? pmsService.listClients() : Promise.resolve([]);
+        const dirReq = isAdmin ? apiClient.get<DirectoryUser[]>('/users/directory') : Promise.resolve([]);
+
+        Promise.all([projReq, clientReq, dirReq])
+            .then(([p, c, u]) => {
                 setProjects(Array.isArray(p) ? p : []);
+                setClients(Array.isArray(c) ? c : []);
                 setUsers(Array.isArray(u) ? u : []);
             })
             .catch(() => {});
-    }, []);
+    }, [user, isAdmin]);
 
     const staticPages = useMemo<SearchResult[]>(() => {
         if (!isAdmin) {
@@ -63,7 +72,7 @@ const GlobalSearch: React.FC = () => {
         }
         return [
             { id: 'page_dashboard', type: 'PAGE', title: t('Dashboard', 'Dashboard'), path: '/admin/dashboard', icon: <FileText className="h-4 w-4" /> },
-            { id: 'page_clients', type: 'PAGE', title: t('Clients', 'Clients'), path: '/admin/clients', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_clients', type: 'PAGE', title: t('Clients', 'Clients'), path: '/admin/clients', icon: <Building2 className="h-4 w-4" /> },
             { id: 'page_projects', type: 'PAGE', title: t('Projects', 'Projects'), path: '/admin/projects', icon: <Briefcase className="h-4 w-4" /> },
             { id: 'page_team', type: 'PAGE', title: t('Team & Onboarding', 'Team & Onboarding'), path: '/admin/team', icon: <UserIcon className="h-4 w-4" /> },
             { id: 'page_audits', type: 'PAGE', title: t('6-Month Audits', '6-Month Audits'), path: '/admin/audits', icon: <FileText className="h-4 w-4" /> },
@@ -91,6 +100,25 @@ const GlobalSearch: React.FC = () => {
         const newResults: SearchResult[] = [];
 
         newResults.push(...staticPages.filter(page => page.title.toLowerCase().includes(q)));
+
+        if (isAdmin) {
+            const matchedClients = clients
+                .filter(
+                    c =>
+                        c.clientName.toLowerCase().includes(q) ||
+                        (c.companyName || '').toLowerCase().includes(q) ||
+                        (c.country || '').toLowerCase().includes(q),
+                )
+                .map(c => ({
+                    id: c.id,
+                    type: 'CLIENT' as const,
+                    title: c.clientName,
+                    subtitle: `${c.country} (${c.defaultCurrency})`,
+                    path: `/admin/clients/${c.id}`,
+                    icon: <Building2 className="h-4 w-4" />,
+                }));
+            newResults.push(...matchedClients);
+        }
 
         const matchedProjects = projects
             .filter(
@@ -130,7 +158,7 @@ const GlobalSearch: React.FC = () => {
 
         setResults(newResults.slice(0, 8));
         setSelectedIndex(0);
-    }, [query, staticPages, projects, users, isAdmin]);
+    }, [query, staticPages, clients, projects, users, isAdmin]);
 
     const handleSelect = (result: SearchResult) => {
         navigate(result.path);
@@ -166,13 +194,13 @@ const GlobalSearch: React.FC = () => {
                     }}
                     onFocus={() => setIsOpen(true)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Search projects, clients, team..."
+                    placeholder="Search projects, clients, team…"
                     className="w-full h-9 pl-9 pr-3 text-sm bg-paper-2 border border-rule rounded-input text-ink placeholder:text-muted-ink focus:outline-none focus:border-accent"
                 />
             </div>
 
             {isOpen && query.trim() && (
-                <div className="absolute left-0 right-0 mt-1.5 bg-paper border border-rule rounded-card shadow-lg z-50 overflow-hidden">
+                <div className="absolute left-0 right-0 mt-1.5 bg-paper border border-rule rounded-card shadow-popover z-50 overflow-hidden">
                     {results.length === 0 ? (
                         <div className="px-4 py-3 text-xs text-muted-ink">No matching results found.</div>
                     ) : (

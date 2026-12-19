@@ -2,7 +2,7 @@ import React from 'react';
 import { LayoutGrid, List as ListIcon } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 
-export type ProjectStatusFilter = 'ALL' | 'ACTIVE' | 'PLANNED' | 'ON_HOLD' | 'COMPLETED';
+export type ProjectStatusFilter = 'ALL' | 'ACTIVE' | 'PLANNING' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
 
 interface FilterBarProps {
     currentFilter: ProjectStatusFilter;
@@ -20,9 +20,10 @@ const FilterBar: React.FC<FilterBarProps> = ({
     const filters: { label: string, value: ProjectStatusFilter }[] = [
         { label: 'All', value: 'ALL' },
         { label: 'Active', value: 'ACTIVE' },
-        { label: 'Planned', value: 'PLANNED' },
+        { label: 'Planning', value: 'PLANNING' },
         { label: 'On Hold', value: 'ON_HOLD' },
         { label: 'Completed', value: 'COMPLETED' },
+        { label: 'Cancelled', value: 'CANCELLED' },
     ];
 
     return (

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
     ArrowLeft,
@@ -13,11 +13,13 @@ import {
 } from 'lucide-react';
 import type {
     ChangeRequest,
+    ChangeRequestAssignment,
     ChangeRequestStatus,
     PayModel,
     PayoutStatus,
     ProjectTeamPayoutsResponse,
     TimeLog,
+    UnifiedContributor,
     WorkType,
 } from '../../types/schema';
 import type { DirectoryUser } from '../../services/authService';
@@ -28,7 +30,7 @@ import { formatCurrency } from '../../lib/currency';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 const PAYOUT_STATUSES: PayoutStatus[] = ['PENDING', 'APPROVED', 'PAID'];
-const CR_STATUSES: ChangeRequestStatus[] = ['OPEN', 'IN_PROGRESS', 'COMPLETED'];
+const CR_STATUSES: ChangeRequestStatus[] = ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
 
 function involvementBadge(involvement: string) {
     if (involvement === 'CORE_AND_VARIABLE') {
@@ -51,21 +53,27 @@ export const ProjectDetail: React.FC = () => {
     const [employees, setEmployees] = useState<DirectoryUser[]>([]);
     const [loading, setLoading] = useState(true);
     const [workTypeFilter, setWorkTypeFilter] = useState<'ALL' | WorkType>('ALL');
+    const [employeeFilter, setEmployeeFilter] = useState('ALL');
 
-    // Modals
+    // Add / Edit Core Assignment Modal
     const [coreModalOpen, setCoreModalOpen] = useState(false);
+    const [editingCore, setEditingCore] = useState<UnifiedContributor | null>(null);
     const [coreEmpId, setCoreEmpId] = useState('');
     const [coreRole, setCoreRole] = useState('BIM_ENGINEER');
     const [coreHours, setCoreHours] = useState('120');
     const [corePay, setCorePay] = useState('45000');
 
+    // Add / Edit Change Request Modal
     const [crModalOpen, setCrModalOpen] = useState(false);
+    const [editingCr, setEditingCr] = useState<ChangeRequest | null>(null);
     const [crTitle, setCrTitle] = useState('');
     const [crDescription, setCrDescription] = useState('');
     const [crBillable, setCrBillable] = useState(true);
     const [crFee, setCrFee] = useState('0');
 
+    // Add / Edit CR Specialist Assignment Modal
     const [crStaffModalTarget, setCrStaffModalTarget] = useState<ChangeRequest | null>(null);
+    const [editingCrAssign, setEditingCrAssign] = useState<ChangeRequestAssignment | null>(null);
     const [crEmpId, setCrEmpId] = useState('');
     const [crPayModel, setCrPayModel] = useState<PayModel>('FLAT');
     const [crHours, setCrHours] = useState('0');
@@ -87,21 +95,26 @@ export const ProjectDetail: React.FC = () => {
             setWorkspace(teamData);
             setChangeRequests(Array.isArray(crList) ? crList : []);
             setTimeLogs(Array.isArray(logs) ? logs : []);
-            const empOnly = Array.isArray(dir) ? dir.filter(u => u.role === 'EMPLOYEE') : [];
-            setEmployees(empOnly);
-            if (!crEmpId && empOnly.length > 0) setCrEmpId(empOnly[0].id);
+            setEmployees(Array.isArray(dir) ? dir.filter(u => u.role === 'EMPLOYEE') : []);
         } catch (err) {
             showToast(err instanceof Error ? err.message : 'Failed to load project workspace', 'error');
         } finally {
             setLoading(false);
         }
-    }, [id, showToast, crEmpId]);
+    }, [id, showToast]);
 
     useEffect(() => {
-        loadAll();
+        void loadAll();
     }, [loadAll]);
 
+    useEffect(() => {
+        if (!crEmpId && employees.length > 0) {
+            setCrEmpId(employees[0].id);
+        }
+    }, [employees, crEmpId]);
+
     const openCoreModal = () => {
+        setEditingCore(null);
         const alreadyCore = new Set(
             (workspace?.contributors || []).filter(c => c.assignmentId).map(c => c.employeeId),
         );
@@ -113,22 +126,41 @@ export const ProjectDetail: React.FC = () => {
         setCoreModalOpen(true);
     };
 
-    const handleAddCoreMember = async (e: React.FormEvent) => {
+    const openEditCoreModal = (c: UnifiedContributor) => {
+        setEditingCore(c);
+        setCoreEmpId(c.employeeId);
+        setCoreRole(c.assignedRole || 'TEAM_MEMBER');
+        setCoreHours(String(c.allocatedHours ?? 0));
+        setCorePay(String(c.projectBasePay ?? 0));
+        setCoreModalOpen(true);
+    };
+
+    const handleSaveCoreMember = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!id || !coreEmpId) return;
+        if (!id || (!editingCore && !coreEmpId)) return;
         setSubmitting(true);
         try {
-            await pmsService.addProjectAssignment(id, {
-                employeeId: coreEmpId,
-                assignedRole: coreRole.trim() || 'TEAM_MEMBER',
-                allocatedHours: Number(coreHours) || 0,
-                fixedPayAmount: Number(corePay) || 0,
-            });
-            showToast('Core member assigned and logged in Payout Ledger', 'success');
+            if (editingCore?.assignmentId) {
+                await pmsService.updateProjectAssignment(id, editingCore.assignmentId, {
+                    assignedRole: coreRole.trim() || 'TEAM_MEMBER',
+                    allocatedHours: Number(coreHours) || 0,
+                    fixedPayAmount: Number(corePay) || 0,
+                });
+                showToast('Core member assignment & ledger updated', 'success');
+            } else {
+                await pmsService.addProjectAssignment(id, {
+                    employeeId: coreEmpId,
+                    assignedRole: coreRole.trim() || 'TEAM_MEMBER',
+                    allocatedHours: Number(coreHours) || 0,
+                    fixedPayAmount: Number(corePay) || 0,
+                });
+                showToast('Core member assigned and logged in Payout Ledger', 'success');
+            }
             setCoreModalOpen(false);
+            setEditingCore(null);
             await loadAll();
         } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Failed to assign core member', 'error');
+            showToast(err instanceof Error ? err.message : 'Failed to save core member', 'error');
         } finally {
             setSubmitting(false);
         }
@@ -158,26 +190,51 @@ export const ProjectDetail: React.FC = () => {
         }
     };
 
-    const handleCreateCr = async (e: React.FormEvent) => {
+    const openCreateCrModal = () => {
+        setEditingCr(null);
+        setCrTitle('');
+        setCrDescription('');
+        setCrBillable(true);
+        setCrFee('0');
+        setCrModalOpen(true);
+    };
+
+    const openEditCrModal = (cr: ChangeRequest) => {
+        setEditingCr(cr);
+        setCrTitle(cr.title);
+        setCrDescription(cr.description || '');
+        setCrBillable(Boolean(cr.isBillable));
+        setCrFee(String(cr.clientExtraFee || 0));
+        setCrModalOpen(true);
+    };
+
+    const handleSaveCr = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!id || !crTitle.trim()) return;
         setSubmitting(true);
         try {
-            await pmsService.createChangeRequest(id, {
+            const payload = {
                 title: crTitle.trim(),
                 description: crDescription.trim(),
                 isBillable: crBillable,
                 clientExtraFee: crBillable ? Number(crFee) || 0 : 0,
-            });
-            showToast('Change request recorded', 'success');
+            };
+            if (editingCr) {
+                await pmsService.updateChangeRequest(editingCr.id, payload);
+                showToast('Change request updated', 'success');
+            } else {
+                await pmsService.createChangeRequest(id, payload);
+                showToast('Change request recorded', 'success');
+            }
             setCrModalOpen(false);
+            setEditingCr(null);
             setCrTitle('');
             setCrDescription('');
             setCrBillable(true);
             setCrFee('0');
             await loadAll();
         } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Failed to create change request', 'error');
+            showToast(err instanceof Error ? err.message : 'Failed to save change request', 'error');
         } finally {
             setSubmitting(false);
         }
@@ -193,22 +250,52 @@ export const ProjectDetail: React.FC = () => {
         }
     };
 
-    const handleAssignCrEmployee = async (e: React.FormEvent) => {
+    const openAddCrStaff = (cr: ChangeRequest) => {
+        setEditingCrAssign(null);
+        setCrStaffModalTarget(cr);
+        const existingIds = new Set((cr.assignments || []).map(a => a.employeeId));
+        const candidate = employees.find(e => !existingIds.has(e.id)) || employees[0];
+        setCrEmpId(candidate?.id || '');
+        setCrPayModel('FLAT');
+        setCrHours('0');
+        setCrRateOrFlat('15000');
+    };
+
+    const openEditCrStaff = (cr: ChangeRequest, a: ChangeRequestAssignment) => {
+        setCrStaffModalTarget(cr);
+        setEditingCrAssign(a);
+        setCrEmpId(a.employeeId);
+        setCrPayModel(a.payModel);
+        setCrHours(String(a.hoursWorked ?? 0));
+        setCrRateOrFlat(String(a.rateOrFlatFee ?? 0));
+    };
+
+    const handleSaveCrEmployee = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!crStaffModalTarget || !crEmpId) return;
+        if (!crStaffModalTarget || (!editingCrAssign && !crEmpId)) return;
         setSubmitting(true);
         try {
-            await pmsService.assignEmployeeToChangeRequest(crStaffModalTarget.id, {
-                employeeId: crEmpId,
-                payModel: crPayModel,
-                hoursWorked: Number(crHours) || 0,
-                rateOrFlatFee: Number(crRateOrFlat) || 0,
-            });
-            showToast('Differential payout assignment added and employee notified', 'success');
+            if (editingCrAssign) {
+                await pmsService.updateChangeRequestAssignment(crStaffModalTarget.id, editingCrAssign.id, {
+                    payModel: crPayModel,
+                    hoursWorked: Number(crHours) || 0,
+                    rateOrFlatFee: Number(crRateOrFlat) || 0,
+                });
+                showToast('Change request differential pay updated', 'success');
+            } else {
+                await pmsService.assignEmployeeToChangeRequest(crStaffModalTarget.id, {
+                    employeeId: crEmpId,
+                    payModel: crPayModel,
+                    hoursWorked: Number(crHours) || 0,
+                    rateOrFlatFee: Number(crRateOrFlat) || 0,
+                });
+                showToast('Differential payout assignment added and employee notified', 'success');
+            }
             setCrStaffModalTarget(null);
+            setEditingCrAssign(null);
             await loadAll();
         } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Failed to assign employee to CR', 'error');
+            showToast(err instanceof Error ? err.message : 'Failed to save CR staffing', 'error');
         } finally {
             setSubmitting(false);
         }
@@ -233,6 +320,16 @@ export const ProjectDetail: React.FC = () => {
             showToast(err instanceof Error ? err.message : 'Failed to delete time log', 'error');
         }
     };
+
+    const logEmployeeOptions = useMemo(() => {
+        const map = new Map<string, string>();
+        timeLogs.forEach(l => {
+            if (l.employeeId && !map.has(l.employeeId)) {
+                map.set(l.employeeId, l.employeeName || l.employeeCode || l.employeeId);
+            }
+        });
+        return Array.from(map.entries()).map(([empId, name]) => ({ id: empId, name }));
+    }, [timeLogs]);
 
     if (loading) {
         return (
@@ -260,8 +357,11 @@ export const ProjectDetail: React.FC = () => {
     }
 
     const { financialSummary: fin, contributors } = workspace;
-    const filteredLogs =
-        workTypeFilter === 'ALL' ? timeLogs : timeLogs.filter(l => l.workType === workTypeFilter);
+    const filteredLogs = timeLogs.filter(l => {
+        if (workTypeFilter !== 'ALL' && l.workType !== workTypeFilter) return false;
+        if (employeeFilter !== 'ALL' && l.employeeId !== employeeFilter) return false;
+        return true;
+    });
 
     return (
         <div className="erp-page">
@@ -308,7 +408,7 @@ export const ProjectDetail: React.FC = () => {
                         <UserPlus className="w-4 h-4" />
                         Assign Core Member
                     </button>
-                    <button type="button" onClick={() => setCrModalOpen(true)} className="erp-btn erp-btn-primary">
+                    <button type="button" onClick={openCreateCrModal} className="erp-btn erp-btn-primary">
                         <GitPullRequest className="w-4 h-4" />
                         Add Change Request
                     </button>
@@ -340,7 +440,7 @@ export const ProjectDetail: React.FC = () => {
                     <span className="text-xs text-muted-ink">{contributors.length} total contributors</span>
                 </div>
                 <div className="erp-ledger-cell">
-                    <span className="erp-ledger-label">Net Profit & Margin</span>
+                    <span className="erp-ledger-label">Net Profit &amp; Margin</span>
                     <div className={`erp-ledger-value ${fin.netProfit >= 0 ? 'text-success' : 'text-error'}`}>
                         {formatCurrency(fin.netProfit, 'INR', 0)}
                     </div>
@@ -354,7 +454,7 @@ export const ProjectDetail: React.FC = () => {
                     <div className="flex items-center gap-2">
                         <Users className="w-4 h-4 text-accent" />
                         <div>
-                            <h2 className="text-sm font-semibold text-ink">Unified Contributor Roster & Payouts</h2>
+                            <h2 className="text-sm font-semibold text-ink">Unified Contributor Roster &amp; Payouts</h2>
                             <p className="text-xs text-muted-ink">
                                 Merges core baseline team with last-minute change request specialists.
                             </p>
@@ -376,14 +476,13 @@ export const ProjectDetail: React.FC = () => {
                             <thead>
                                 <tr>
                                     <th>Employee</th>
-                                    <th>Involvement & Role</th>
-                                    <th className="text-right">Base Hrs (Est)</th>
-                                    <th className="text-right">CR Hrs</th>
+                                    <th>Role</th>
+                                    <th className="text-right">Hours (Base / CR)</th>
                                     <th className="text-right">Base Pay</th>
                                     <th>Base Status</th>
-                                    <th className="text-right">Change Pay</th>
+                                    <th className="text-right">CR Pay &amp; Items</th>
                                     <th className="text-right">Total Paid</th>
-                                    <th className="text-right">Action</th>
+                                    <th className="text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -392,21 +491,21 @@ export const ProjectDetail: React.FC = () => {
                                         <td>
                                             <div className="font-semibold text-ink">{c.fullName}</div>
                                             <div className="text-xs font-mono text-muted-ink">
-                                                {c.employeeCode} {c.designation ? `| ${c.designation}` : ''}
+                                                {c.employeeCode}
                                             </div>
                                         </td>
                                         <td>
                                             <div className="mb-1">{involvementBadge(c.involvement)}</div>
                                             <div className="text-xs text-ink-2">{c.assignedRole}</div>
                                         </td>
-                                        <td className="text-right font-mono tabular-nums text-xs text-ink">
-                                            {c.baseHours.toFixed(1)}h{' '}
-                                            <span className="text-muted-ink">/ {c.allocatedHours}h</span>
+                                        <td className="text-right font-mono tabular-nums text-xs text-ink whitespace-nowrap">
+                                            <div>
+                                                {c.baseHours.toFixed(1)}h{' '}
+                                                <span className="text-muted-ink">/ {c.allocatedHours}h</span>
+                                            </div>
+                                            <div className="text-muted-ink">CR: {c.changeRequestHours.toFixed(1)}h</div>
                                         </td>
-                                        <td className="text-right font-mono tabular-nums text-xs text-ink">
-                                            {c.changeRequestHours.toFixed(1)}h
-                                        </td>
-                                        <td className="text-right font-mono tabular-nums font-medium text-ink">
+                                        <td className="text-right font-mono tabular-nums font-medium text-ink whitespace-nowrap">
                                             {formatCurrency(c.projectBasePay, 'INR', 0)}
                                         </td>
                                         <td>
@@ -437,8 +536,13 @@ export const ProjectDetail: React.FC = () => {
                                                 {formatCurrency(c.lastMinuteChangePay, 'INR', 0)}
                                             </div>
                                             {c.changeBreakdown.length > 0 && (
-                                                <div className="text-[11px] text-muted-ink">
-                                                    {c.changeBreakdown.length} CR item(s)
+                                                <div className="mt-1 space-y-0.5 text-[11px] text-muted-ink">
+                                                    {c.changeBreakdown.map(item => (
+                                                        <div key={item.assignmentId}>
+                                                            {item.changeTitle} ({item.payModel}:{' '}
+                                                            {formatCurrency(item.extraPayAmount, 'INR', 0)})
+                                                        </div>
+                                                    ))}
                                                 </div>
                                             )}
                                         </td>
@@ -447,19 +551,29 @@ export const ProjectDetail: React.FC = () => {
                                         </td>
                                         <td className="text-right">
                                             {c.assignmentId && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setRemoveCoreTarget({
-                                                            assignmentId: c.assignmentId!,
-                                                            name: c.fullName,
-                                                        })
-                                                    }
-                                                    className="p-1.5 rounded text-muted-ink hover:text-error hover:bg-paper-2"
-                                                    title="Remove core assignment"
-                                                >
-                                                    <Trash2 className="w-4 h-4" />
-                                                </button>
+                                                <div className="inline-flex items-center justify-end gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditCoreModal(c)}
+                                                        className="p-1.5 rounded text-muted-ink hover:text-accent hover:bg-paper-2"
+                                                        title="Edit core fixed pay & allocation"
+                                                    >
+                                                        <Edit2 className="w-4 h-4" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setRemoveCoreTarget({
+                                                                assignmentId: c.assignmentId!,
+                                                                name: c.fullName,
+                                                            })
+                                                        }
+                                                        className="p-1.5 rounded text-muted-ink hover:text-error hover:bg-paper-2"
+                                                        title="Remove core assignment"
+                                                    >
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </div>
                                             )}
                                         </td>
                                     </tr>
@@ -477,14 +591,14 @@ export const ProjectDetail: React.FC = () => {
                         <GitPullRequest className="w-4 h-4 text-accent" />
                         <div>
                             <h2 className="text-sm font-semibold text-ink">
-                                Last-Minute Change Requests & Differential Pay
+                                Last-Minute Change Requests &amp; Differential Pay
                             </h2>
                             <p className="text-xs text-muted-ink">
                                 Isolate client scope additions and compensate only the specialists executing each change.
                             </p>
                         </div>
                     </div>
-                    <button type="button" onClick={() => setCrModalOpen(true)} className="erp-btn erp-btn-primary text-xs">
+                    <button type="button" onClick={openCreateCrModal} className="erp-btn erp-btn-primary text-xs">
                         <Plus className="w-3.5 h-3.5" />
                         Log Change Request
                     </button>
@@ -496,128 +610,146 @@ export const ProjectDetail: React.FC = () => {
                     </div>
                 ) : (
                     <div className="divide-y divide-rule">
-                        {changeRequests.map(cr => (
-                            <div key={cr.id} className="p-5 space-y-4">
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <div className="space-y-1">
+                        {changeRequests.map(cr => {
+                            const crAssigns = Array.isArray(cr.assignments) ? cr.assignments : [];
+                            return (
+                                <div key={cr.id} className="p-5 space-y-4">
+                                    <div className="flex flex-wrap items-start justify-between gap-3">
+                                        <div className="space-y-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <h3 className="text-sm font-semibold text-ink">{cr.title}</h3>
+                                                <span
+                                                    className={`erp-chip ${
+                                                        cr.isBillable ? 'erp-chip-success' : 'erp-chip-warning'
+                                                    }`}
+                                                >
+                                                    {cr.isBillable ? 'Billable CR' : 'Unbilled Goodwill'}
+                                                </span>
+                                            </div>
+                                            {cr.description && <p className="text-xs text-muted-ink">{cr.description}</p>}
+                                            <div className="text-xs font-mono text-ink-2">
+                                                Client Extra Fee:{' '}
+                                                {cr.isBillable
+                                                    ? `${formatCurrency(cr.clientExtraFee, fin.currencyCode, 0)} -> ${formatCurrency(cr.extraRevenueBase, 'INR', 0)} locked`
+                                                    : 'INR 0 (internal absorption)'}
+                                            </div>
+                                        </div>
+
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <h3 className="text-sm font-semibold text-ink">{cr.title}</h3>
-                                            <span
-                                                className={`erp-chip ${
-                                                    cr.isBillable ? 'erp-chip-success' : 'erp-chip-warning'
-                                                }`}
+                                            <button
+                                                type="button"
+                                                onClick={() => openEditCrModal(cr)}
+                                                className="erp-btn erp-btn-secondary text-xs px-2.5"
+                                                title="Edit change request"
                                             >
-                                                {cr.isBillable ? 'Billable CR' : 'Unbilled Goodwill'}
-                                            </span>
-                                        </div>
-                                        {cr.description && <p className="text-xs text-muted-ink">{cr.description}</p>}
-                                        <div className="text-xs font-mono text-ink-2">
-                                            Client Extra Fee:{' '}
-                                            {cr.isBillable
-                                                ? `${formatCurrency(cr.clientExtraFee, fin.currencyCode, 0)} -> ${formatCurrency(cr.extraRevenueBase, 'INR', 0)} locked`
-                                                : 'INR 0 (internal absorption)'}
-                                        </div>
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                        <select
-                                            value={cr.status}
-                                            onChange={e =>
-                                                handleCrStatusChange(cr.id, e.target.value as ChangeRequestStatus)
-                                            }
-                                            className="erp-select text-xs py-1 px-2 w-auto"
-                                        >
-                                            {CR_STATUSES.map(st => (
-                                                <option key={st} value={st}>
-                                                    {st}
-                                                </option>
-                                            ))}
-                                        </select>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setCrStaffModalTarget(cr);
-                                                setCrPayModel('FLAT');
-                                                setCrHours('0');
-                                                setCrRateOrFlat('15000');
-                                            }}
-                                            className="erp-btn erp-btn-secondary text-xs"
-                                        >
-                                            <UserPlus className="w-3.5 h-3.5" />
-                                            Assign Specialist
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {cr.assignments.length > 0 ? (
-                                    <div className="overflow-x-auto border border-rule rounded">
-                                        <table className="erp-table">
-                                            <thead>
-                                                <tr>
-                                                    <th>Assigned Employee</th>
-                                                    <th>Pay Model</th>
-                                                    <th className="text-right">Hours</th>
-                                                    <th className="text-right">Rate / Flat Fee</th>
-                                                    <th className="text-right">Extra Pay (INR)</th>
-                                                    <th>Payout Status</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {cr.assignments.map(a => (
-                                                    <tr key={a.id}>
-                                                        <td>
-                                                            <div className="font-medium text-ink">
-                                                                {a.employeeName}
-                                                            </div>
-                                                            <div className="text-[11px] font-mono text-muted-ink">
-                                                                {a.employeeCode}
-                                                            </div>
-                                                        </td>
-                                                        <td>
-                                                            <span className="erp-chip erp-chip-neutral">
-                                                                {a.payModel}
-                                                            </span>
-                                                        </td>
-                                                        <td className="text-right font-mono tabular-nums text-xs">
-                                                            {a.hoursWorked.toFixed(1)}h
-                                                        </td>
-                                                        <td className="text-right font-mono tabular-nums text-xs">
-                                                            {formatCurrency(a.rateOrFlatFee, 'INR', 0)}
-                                                        </td>
-                                                        <td className="text-right font-mono tabular-nums font-semibold text-ink">
-                                                            {formatCurrency(a.extraPayAmount, 'INR', 0)}
-                                                        </td>
-                                                        <td>
-                                                            <select
-                                                                value={a.payoutStatus}
-                                                                onChange={e =>
-                                                                    handleCrPayoutStatus(
-                                                                        cr.id,
-                                                                        a.id,
-                                                                        e.target.value as PayoutStatus,
-                                                                    )
-                                                                }
-                                                                className="erp-select text-xs py-1 px-2 w-auto"
-                                                            >
-                                                                {PAYOUT_STATUSES.map(st => (
-                                                                    <option key={st} value={st}>
-                                                                        {st}
-                                                                    </option>
-                                                                ))}
-                                                            </select>
-                                                        </td>
-                                                    </tr>
+                                                <Edit2 className="w-3.5 h-3.5" />
+                                                Edit CR
+                                            </button>
+                                            <select
+                                                value={cr.status}
+                                                onChange={e =>
+                                                    handleCrStatusChange(cr.id, e.target.value as ChangeRequestStatus)
+                                                }
+                                                className="erp-select text-xs py-1 px-2 w-auto"
+                                            >
+                                                {CR_STATUSES.map(st => (
+                                                    <option key={st} value={st}>
+                                                        {st}
+                                                    </option>
                                                 ))}
-                                            </tbody>
-                                        </table>
+                                            </select>
+                                            <button
+                                                type="button"
+                                                onClick={() => openAddCrStaff(cr)}
+                                                className="erp-btn erp-btn-secondary text-xs"
+                                            >
+                                                <UserPlus className="w-3.5 h-3.5" />
+                                                Assign Specialist
+                                            </button>
+                                        </div>
                                     </div>
-                                ) : (
-                                    <div className="text-xs text-muted-ink bg-paper-2/50 p-3 rounded border border-dashed border-rule">
-                                        No specialists assigned to this change request yet.
-                                    </div>
-                                )}
-                            </div>
-                        ))}
+
+                                    {crAssigns.length > 0 ? (
+                                        <div className="overflow-x-auto border border-rule rounded">
+                                            <table className="erp-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Assigned Employee</th>
+                                                        <th>Pay Model</th>
+                                                        <th className="text-right">Hours</th>
+                                                        <th className="text-right">Rate / Flat Fee</th>
+                                                        <th className="text-right">Extra Pay (INR)</th>
+                                                        <th>Payout Status</th>
+                                                        <th className="text-right">Edit</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {crAssigns.map(a => (
+                                                        <tr key={a.id}>
+                                                            <td>
+                                                                <div className="font-medium text-ink">
+                                                                    {a.fullName || a.employeeName || a.employeeId}
+                                                                </div>
+                                                                <div className="text-[11px] font-mono text-muted-ink">
+                                                                    {a.employeeCode}
+                                                                </div>
+                                                            </td>
+                                                            <td>
+                                                                <span className="erp-chip erp-chip-neutral">
+                                                                    {a.payModel}
+                                                                </span>
+                                                            </td>
+                                                            <td className="text-right font-mono tabular-nums text-xs">
+                                                                {Number(a.hoursWorked || 0).toFixed(1)}h
+                                                            </td>
+                                                            <td className="text-right font-mono tabular-nums text-xs">
+                                                                {formatCurrency(a.rateOrFlatFee, 'INR', 0)}
+                                                            </td>
+                                                            <td className="text-right font-mono tabular-nums font-semibold text-ink">
+                                                                {formatCurrency(a.extraPayAmount, 'INR', 0)}
+                                                            </td>
+                                                            <td>
+                                                                <select
+                                                                    value={a.payoutStatus}
+                                                                    onChange={e =>
+                                                                        handleCrPayoutStatus(
+                                                                            cr.id,
+                                                                            a.id,
+                                                                            e.target.value as PayoutStatus,
+                                                                        )
+                                                                    }
+                                                                    className="erp-select text-xs py-1 px-2 w-auto"
+                                                                >
+                                                                    {PAYOUT_STATUSES.map(st => (
+                                                                        <option key={st} value={st}>
+                                                                            {st}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            </td>
+                                                            <td className="text-right">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openEditCrStaff(cr, a)}
+                                                                    className="p-1.5 rounded text-muted-ink hover:text-accent hover:bg-paper-2"
+                                                                    title="Edit CR differential pay"
+                                                                >
+                                                                    <Edit2 className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    ) : (
+                                        <div className="text-xs text-muted-ink bg-paper-2/50 p-3 rounded border border-dashed border-rule">
+                                            No specialists assigned to this change request yet.
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
             </div>
@@ -629,7 +761,20 @@ export const ProjectDetail: React.FC = () => {
                         <Clock className="w-4 h-4 text-accent" />
                         <h2 className="text-sm font-semibold text-ink">Project Time Logs (Baseline vs CR)</h2>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            value={employeeFilter}
+                            onChange={e => setEmployeeFilter(e.target.value)}
+                            className="erp-select text-xs w-auto min-w-[160px]"
+                            aria-label="Filter logs by employee"
+                        >
+                            <option value="ALL">All Employees</option>
+                            {logEmployeeOptions.map(emp => (
+                                <option key={emp.id} value={emp.id}>
+                                    {emp.name}
+                                </option>
+                            ))}
+                        </select>
                         {(['ALL', 'BASELINE', 'CHANGE_REQUEST'] as const).map(wt => (
                             <button
                                 key={wt}
@@ -680,15 +825,15 @@ export const ProjectDetail: React.FC = () => {
                                             >
                                                 {log.workType}
                                             </span>
-                                            {log.changeTitle && (
+                                            {(log.changeRequestTitle || log.changeTitle) && (
                                                 <div className="text-[11px] text-muted-ink mt-0.5">
-                                                    {log.changeTitle}
+                                                    {log.changeRequestTitle || log.changeTitle}
                                                 </div>
                                             )}
                                         </td>
                                         <td className="text-xs text-ink-2 max-w-md">{log.notes || '-'}</td>
                                         <td className="text-right font-mono tabular-nums font-semibold text-ink">
-                                            {log.hoursLogged.toFixed(2)}h
+                                            {Number(log.hoursLogged || 0).toFixed(2)}h
                                         </td>
                                         <td className="text-right">
                                             <button
@@ -708,37 +853,44 @@ export const ProjectDetail: React.FC = () => {
                 )}
             </div>
 
-            {/* Modal: Assign Core Member */}
+            {/* Modal: Add or Edit Core Member */}
             {coreModalOpen && (
                 <div className="erp-modal-backdrop" role="dialog" aria-modal="true">
                     <div className="erp-modal max-w-md w-full">
                         <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
-                            <h3 className="text-base font-semibold text-ink">Assign Core Team Member</h3>
+                            <h3 className="text-base font-semibold text-ink">
+                                {editingCore ? `Edit Core Allocation: ${editingCore.fullName}` : 'Assign Core Team Member'}
+                            </h3>
                             <button
                                 type="button"
-                                onClick={() => setCoreModalOpen(false)}
+                                onClick={() => {
+                                    setCoreModalOpen(false);
+                                    setEditingCore(null);
+                                }}
                                 className="p-1 text-muted-ink hover:text-ink"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
-                        <form onSubmit={handleAddCoreMember} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-medium text-ink-2 mb-1">Employee</label>
-                                <select
-                                    required
-                                    value={coreEmpId}
-                                    onChange={e => setCoreEmpId(e.target.value)}
-                                    className="erp-select"
-                                >
-                                    {employees.map(emp => (
-                                        <option key={emp.id} value={emp.id}>
-                                            {emp.employeeCode ? `[${emp.employeeCode}] ` : ''}
-                                            {emp.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
+                        <form onSubmit={handleSaveCoreMember} className="p-6 space-y-4">
+                            {!editingCore && (
+                                <div>
+                                    <label className="block text-xs font-medium text-ink-2 mb-1">Employee</label>
+                                    <select
+                                        required
+                                        value={coreEmpId}
+                                        onChange={e => setCoreEmpId(e.target.value)}
+                                        className="erp-select w-full"
+                                    >
+                                        {employees.map(emp => (
+                                            <option key={emp.id} value={emp.id}>
+                                                {emp.employeeCode ? `[${emp.employeeCode}] ` : ''}
+                                                {emp.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                             <div>
                                 <label className="block text-xs font-medium text-ink-2 mb-1">Assigned Role</label>
                                 <input
@@ -747,7 +899,7 @@ export const ProjectDetail: React.FC = () => {
                                     value={coreRole}
                                     onChange={e => setCoreRole(e.target.value)}
                                     placeholder="e.g. BIM_LEAD"
-                                    className="erp-input"
+                                    className="erp-input w-full"
                                 />
                             </div>
                             <div className="grid grid-cols-2 gap-4">
@@ -760,7 +912,7 @@ export const ProjectDetail: React.FC = () => {
                                         required
                                         value={coreHours}
                                         onChange={e => setCoreHours(e.target.value)}
-                                        className="erp-input font-mono"
+                                        className="erp-input w-full font-mono"
                                     />
                                 </div>
                                 <div>
@@ -774,20 +926,23 @@ export const ProjectDetail: React.FC = () => {
                                         required
                                         value={corePay}
                                         onChange={e => setCorePay(e.target.value)}
-                                        className="erp-input font-mono"
+                                        className="erp-input w-full font-mono"
                                     />
                                 </div>
                             </div>
                             <div className="flex justify-end gap-3 pt-3 border-t border-rule">
                                 <button
                                     type="button"
-                                    onClick={() => setCoreModalOpen(false)}
+                                    onClick={() => {
+                                        setCoreModalOpen(false);
+                                        setEditingCore(null);
+                                    }}
                                     className="erp-btn erp-btn-secondary"
                                 >
                                     Cancel
                                 </button>
                                 <button type="submit" disabled={submitting} className="erp-btn erp-btn-primary">
-                                    {submitting ? 'Assigning...' : 'Save & Notify Employee'}
+                                    {submitting ? 'Saving…' : editingCore ? 'Update Allocation' : 'Save & Notify Employee'}
                                 </button>
                             </div>
                         </form>
@@ -795,21 +950,26 @@ export const ProjectDetail: React.FC = () => {
                 </div>
             )}
 
-            {/* Modal: Create Change Request */}
+            {/* Modal: Create or Edit Change Request */}
             {crModalOpen && (
                 <div className="erp-modal-backdrop" role="dialog" aria-modal="true">
                     <div className="erp-modal max-w-md w-full">
                         <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
-                            <h3 className="text-base font-semibold text-ink">New Last-Minute Change Request</h3>
+                            <h3 className="text-base font-semibold text-ink">
+                                {editingCr ? 'Edit Last-Minute Change Request' : 'New Last-Minute Change Request'}
+                            </h3>
                             <button
                                 type="button"
-                                onClick={() => setCrModalOpen(false)}
+                                onClick={() => {
+                                    setCrModalOpen(false);
+                                    setEditingCr(null);
+                                }}
                                 className="p-1 text-muted-ink hover:text-ink"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
-                        <form onSubmit={handleCreateCr} className="p-6 space-y-4">
+                        <form onSubmit={handleSaveCr} className="p-6 space-y-4">
                             <div>
                                 <label className="block text-xs font-medium text-ink-2 mb-1">
                                     Change Request Title <span className="text-error">*</span>
@@ -820,7 +980,7 @@ export const ProjectDetail: React.FC = () => {
                                     value={crTitle}
                                     onChange={e => setCrTitle(e.target.value)}
                                     placeholder="e.g. Basement MEP Clash Rerouting"
-                                    className="erp-input"
+                                    className="erp-input w-full"
                                 />
                             </div>
                             <div>
@@ -829,7 +989,7 @@ export const ProjectDetail: React.FC = () => {
                                     rows={2}
                                     value={crDescription}
                                     onChange={e => setCrDescription(e.target.value)}
-                                    className="erp-input"
+                                    className="erp-input w-full py-2"
                                 />
                             </div>
                             <label className="flex items-center gap-2 text-xs font-medium text-ink">
@@ -851,7 +1011,7 @@ export const ProjectDetail: React.FC = () => {
                                         min="0"
                                         value={crFee}
                                         onChange={e => setCrFee(e.target.value)}
-                                        className="erp-input font-mono"
+                                        className="erp-input w-full font-mono"
                                     />
                                     <p className="text-[11px] text-muted-ink mt-1">
                                         Converted at locked FX {fin.manualExchangeRate}:{' '}
@@ -862,13 +1022,16 @@ export const ProjectDetail: React.FC = () => {
                             <div className="flex justify-end gap-3 pt-3 border-t border-rule">
                                 <button
                                     type="button"
-                                    onClick={() => setCrModalOpen(false)}
+                                    onClick={() => {
+                                        setCrModalOpen(false);
+                                        setEditingCr(null);
+                                    }}
                                     className="erp-btn erp-btn-secondary"
                                 >
                                     Cancel
                                 </button>
                                 <button type="submit" disabled={submitting} className="erp-btn erp-btn-primary">
-                                    {submitting ? 'Saving...' : 'Create Change Request'}
+                                    {submitting ? 'Saving…' : editingCr ? 'Save Changes' : 'Create Change Request'}
                                 </button>
                             </div>
                         </form>
@@ -876,45 +1039,52 @@ export const ProjectDetail: React.FC = () => {
                 </div>
             )}
 
-            {/* Modal: Assign Specialist to CR */}
+            {/* Modal: Add or Edit Specialist on CR */}
             {crStaffModalTarget && (
                 <div className="erp-modal-backdrop" role="dialog" aria-modal="true">
                     <div className="erp-modal max-w-md w-full">
                         <div className="flex items-center justify-between px-6 py-4 border-b border-rule">
                             <h3 className="text-base font-semibold text-ink">
-                                Assign Specialist: {crStaffModalTarget.title}
+                                {editingCrAssign
+                                    ? `Edit Differential Pay: ${editingCrAssign.fullName || editingCrAssign.employeeName || editingCrAssign.employeeId}`
+                                    : `Assign Specialist: ${crStaffModalTarget.title}`}
                             </h3>
                             <button
                                 type="button"
-                                onClick={() => setCrStaffModalTarget(null)}
+                                onClick={() => {
+                                    setCrStaffModalTarget(null);
+                                    setEditingCrAssign(null);
+                                }}
                                 className="p-1 text-muted-ink hover:text-ink"
                             >
                                 <X className="w-4 h-4" />
                             </button>
                         </div>
-                        <form onSubmit={handleAssignCrEmployee} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-medium text-ink-2 mb-1">Employee</label>
-                                <select
-                                    required
-                                    value={crEmpId}
-                                    onChange={e => setCrEmpId(e.target.value)}
-                                    className="erp-select"
-                                >
-                                    {employees.map(emp => (
-                                        <option key={emp.id} value={emp.id}>
-                                            {emp.employeeCode ? `[${emp.employeeCode}] ` : ''}
-                                            {emp.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
+                        <form onSubmit={handleSaveCrEmployee} className="p-6 space-y-4">
+                            {!editingCrAssign && (
+                                <div>
+                                    <label className="block text-xs font-medium text-ink-2 mb-1">Employee</label>
+                                    <select
+                                        required
+                                        value={crEmpId}
+                                        onChange={e => setCrEmpId(e.target.value)}
+                                        className="erp-select w-full"
+                                    >
+                                        {employees.map(emp => (
+                                            <option key={emp.id} value={emp.id}>
+                                                {emp.employeeCode ? `[${emp.employeeCode}] ` : ''}
+                                                {emp.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                             <div>
                                 <label className="block text-xs font-medium text-ink-2 mb-1">Differential Pay Model</label>
                                 <select
                                     value={crPayModel}
                                     onChange={e => setCrPayModel(e.target.value as PayModel)}
-                                    className="erp-select"
+                                    className="erp-select w-full"
                                 >
                                     <option value="FLAT">FLAT (One-time extra fee in INR)</option>
                                     <option value="HOURLY">HOURLY (Hours x Rate in INR)</option>
@@ -931,7 +1101,7 @@ export const ProjectDetail: React.FC = () => {
                                         min="0"
                                         value={crHours}
                                         onChange={e => setCrHours(e.target.value)}
-                                        className="erp-input font-mono"
+                                        className="erp-input w-full font-mono"
                                     />
                                 </div>
                                 <div>
@@ -945,7 +1115,7 @@ export const ProjectDetail: React.FC = () => {
                                         required
                                         value={crRateOrFlat}
                                         onChange={e => setCrRateOrFlat(e.target.value)}
-                                        className="erp-input font-mono"
+                                        className="erp-input w-full font-mono"
                                     />
                                 </div>
                             </div>
@@ -964,13 +1134,16 @@ export const ProjectDetail: React.FC = () => {
                             <div className="flex justify-end gap-3 pt-3 border-t border-rule">
                                 <button
                                     type="button"
-                                    onClick={() => setCrStaffModalTarget(null)}
+                                    onClick={() => {
+                                        setCrStaffModalTarget(null);
+                                        setEditingCrAssign(null);
+                                    }}
                                     className="erp-btn erp-btn-secondary"
                                 >
                                     Cancel
                                 </button>
                                 <button type="submit" disabled={submitting} className="erp-btn erp-btn-primary">
-                                    {submitting ? 'Assigning...' : 'Save Differential Pay'}
+                                    {submitting ? 'Saving…' : 'Save Differential Pay'}
                                 </button>
                             </div>
                         </form>
@@ -982,8 +1155,8 @@ export const ProjectDetail: React.FC = () => {
                 isOpen={Boolean(removeCoreTarget)}
                 title="Remove Core Member"
                 message={`Remove ${removeCoreTarget?.name} from core project baseline? Existing time logs remain intact.`}
-                confirmText="Remove Assignment"
-                variant="danger"
+                confirmLabel="Remove Assignment"
+                confirmVariant="danger"
                 onConfirm={handleRemoveCore}
                 onCancel={() => setRemoveCoreTarget(null)}
             />

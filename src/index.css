@@ -193,16 +193,22 @@
   /* Dense ERP Inputs: constant 1px --color-muted border (>= 3:1 edge contrast), inset focus ring, matching 36px height */
   .erp-input,
   .erp-select {
+    width: 100%;
     min-height: 36px;
-    padding: 0 var(--space-sm);
+    padding: var(--space-xs) var(--space-sm);
     border: 1px solid var(--color-muted);
     border-radius: var(--radius-input);
     background-color: var(--color-paper);
     color: var(--color-ink);
     font-size: var(--text-sm);
+    line-height: 1.35;
     outline: 2px solid transparent;
     outline-offset: -3px;
     transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out);
+  }
+
+  .erp-select {
+    height: 36px;
   }
 
   .erp-input:hover:not(:disabled),
@@ -237,9 +243,9 @@
   }
 
   .erp-table thead th {
-    padding: var(--space-sm) var(--space-md);
-    font-size: var(--text-sm);
-    font-weight: 500;
+    padding: var(--space-xs) var(--space-sm);
+    font-size: var(--text-xs);
+    font-weight: 600;
     color: var(--color-muted);
     background-color: var(--color-paper-2);
     border-bottom: 1px solid var(--color-rule);
@@ -247,7 +253,7 @@
   }
 
   .erp-table tbody td {
-    padding: var(--space-sm) var(--space-md);
+    padding: var(--space-sm) var(--space-sm);
     font-size: var(--text-sm);
     color: var(--color-ink-2);
     border-bottom: 1px solid var(--color-rule);
@@ -277,6 +283,55 @@
     display: grid;
     place-items: center;
     padding: var(--space-md);
+    overflow-y: auto;
+  }
+
+  .erp-modal {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    border: 1px solid var(--color-rule);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-popover);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+
+  .erp-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    padding: var(--space-3xs) var(--space-xs);
+    border-radius: var(--radius-input);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .erp-chip-neutral {
+    background-color: var(--color-paper-2);
+    color: var(--color-ink-2);
+    border: 1px solid var(--color-rule);
+  }
+
+  .erp-chip-accent {
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent);
+  }
+
+  .erp-chip-success {
+    background-color: var(--color-success-soft);
+    color: var(--color-success);
+  }
+
+  .erp-chip-warning {
+    background-color: var(--color-warning-soft);
+    color: var(--color-signal-ink);
+  }
+
+  .erp-chip-error {
+    background-color: var(--color-error-soft);
+    color: var(--color-error);
   }
 }
 

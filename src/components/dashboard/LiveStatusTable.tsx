@@ -1,23 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { timerService, type ActiveTimer } from '../../services/timerService';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 
 const LiveStatusTable: React.FC = () => {
     const [activeTimers, setActiveTimers] = useState<ActiveTimer[]>([]);
 
-    useEffect(() => {
-        let cancelled = false;
+    const fetchTimers = useCallback(async () => {
+        try {
+            const timers = await timerService.getAllActiveTimers();
+            setActiveTimers(Array.isArray(timers) ? timers : []);
+        } catch {
+            // Keep the latest known timers visible while the API is unavailable.
+        }
+    }, []);
 
-        const fetchTimers = async () => {
-            try {
-                const timers = await timerService.getAllActiveTimers();
-                if (!cancelled) setActiveTimers(Array.isArray(timers) ? timers : []);
-            } catch {
-                if (!cancelled) setActiveTimers([]);
-            }
-        };
+    useRefreshOnFocus(fetchTimers, 15000);
 
-        fetchTimers();
-        const pollInterval = setInterval(fetchTimers, 4000);
+    React.useEffect(() => {
         const tickInterval = setInterval(() => {
             setActiveTimers(prev =>
                 prev.map(t =>
@@ -27,8 +26,6 @@ const LiveStatusTable: React.FC = () => {
         }, 1000);
 
         return () => {
-            cancelled = true;
-            clearInterval(pollInterval);
             clearInterval(tickInterval);
         };
     }, []);
@@ -81,8 +78,10 @@ const LiveStatusTable: React.FC = () => {
                                             >
                                                 {timer.workType}
                                             </span>
-                                            {timer.changeTitle && (
-                                                <span className="text-xs text-muted-ink">{timer.changeTitle}</span>
+                                            {(timer.changeRequestTitle || timer.changeTitle) && (
+                                                <span className="text-xs text-muted-ink">
+                                                    {timer.changeRequestTitle || timer.changeTitle}
+                                                </span>
                                             )}
                                         </div>
                                     </td>

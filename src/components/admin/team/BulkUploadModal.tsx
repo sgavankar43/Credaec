@@ -163,8 +163,19 @@ const BulkUploadModal: React.FC<BulkUploadModalProps> = ({ isOpen, existingUsers
         setSubmitting(true);
         try {
             const res = await authService.bulkCreateUsers(validRows.map(r => r.input));
-            setResult(res);
-            success(`Imported ${res.summary.createdCount} employees (${res.summary.skippedCount} skipped)`);
+            const createdCount = res.summary?.createdCount ?? res.createdCount ?? res.created.length;
+            const skippedCount = res.summary?.skippedCount ?? res.skippedCount ?? res.errors.length;
+            setResult({
+                ...res,
+                emailsSent: res.emailsSent ?? createdCount,
+                summary: res.summary ?? {
+                    totalRows: validRows.length,
+                    createdCount,
+                    skippedCount,
+                    errorCount: skippedCount,
+                },
+            });
+            success(`Imported ${createdCount} employees (${skippedCount} skipped)`);
             onSuccess();
         } catch (err) {
             showError(err instanceof Error ? err.message : 'Bulk import failed');

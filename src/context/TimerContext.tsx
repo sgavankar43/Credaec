@@ -82,7 +82,7 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             clientName: timer.clientName || '',
             workType: timer.workType || 'BASELINE',
             changeRequestId: timer.changeRequestId || null,
-            changeTitle: timer.changeTitle || null,
+            changeTitle: timer.changeRequestTitle ?? timer.changeTitle ?? null,
             startTime: timer.startTime || null,
             accumulatedSeconds: timer.accumulatedSeconds || 0,
         };

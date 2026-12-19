@@ -77,7 +77,7 @@ export const pmsService = {
     },
 
     async listEmployeeProjects(): Promise<EmployeeProjectSummary[]> {
-        return apiClient.get<EmployeeProjectSummary[]>('/projects');
+        return apiClient.get<EmployeeProjectSummary[]>('/projects?scope=employee');
     },
 
     async getProject(projectId: string): Promise<Project> {
@@ -85,7 +85,9 @@ export const pmsService = {
     },
 
     async getEmployeeProjectWorkspace(projectId: string): Promise<EmployeeProjectWorkspace> {
-        return apiClient.get<EmployeeProjectWorkspace>(`/projects/${encodeURIComponent(projectId)}`);
+        return apiClient.get<EmployeeProjectWorkspace>(
+            `/projects/${encodeURIComponent(projectId)}?scope=employee`,
+        );
     },
 
     async createProject(payload: {

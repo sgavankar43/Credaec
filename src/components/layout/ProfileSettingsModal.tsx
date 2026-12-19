@@ -24,13 +24,14 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ isOpen, onC
 
     useEffect(() => {
         if (!isOpen) return;
+        setActiveTab(initialTab);
         apiClient.get<{ emailPrefs?: { taskAssign?: boolean; taskUpdate?: boolean; approval?: boolean } }>('/auth/me')
             .then(me => {
                 const prefs = me.emailPrefs;
                 if (prefs) setEmailNotifs(!!(prefs.taskAssign || prefs.taskUpdate || prefs.approval));
             })
             .catch(() => {});
-    }, [isOpen]);
+    }, [isOpen, initialTab]);
 
     const handleSave = async () => {
         setSaving(true);

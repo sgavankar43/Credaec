@@ -1,4 +1,5 @@
 const API_BASE = '/api';
+const REQUEST_TIMEOUT_MS = 20000;
 
 let accessToken: string | null = localStorage.getItem('credence_token');
 let refreshToken: string | null = localStorage.getItem('credence_refresh_token');
@@ -22,6 +23,7 @@ function performRefresh(): Promise<boolean> {
     if (!refreshToken) return Promise.resolve(false);
     return fetch(`${API_BASE}/auth/refresh-token`, {
         method: 'POST',
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
     })
@@ -68,6 +70,7 @@ async function apiFetch<T>(path: string, options: ApiOptions = {}): Promise<T> {
     // read the rotated refresh token after a refresh, not the spent one.
     const send = () => fetch(`${API_BASE}${path}`, {
         ...rest,
+        signal: rest.signal || AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers,
         body: body === undefined ? undefined : JSON.stringify(typeof body === 'function' ? (body as () => unknown)() : body),
     });

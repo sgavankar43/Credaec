@@ -35,16 +35,18 @@ const EmployeeProjectDetail: React.FC = () => {
     const [manualNotes, setManualNotes] = useState('');
     const [savingLog, setSavingLog] = useState(false);
 
-    const loadWorkspace = useCallback(async () => {
+    const loadWorkspace = useCallback(async (initializeDefaults = false) => {
         if (!id) return;
         try {
             const data = await pmsService.getEmployeeProjectWorkspace(id);
             setWorkspace(data);
-            if (!data.coreAssignment && data.crAssignments.length > 0) {
-                setWorkType('CHANGE_REQUEST');
-                setChangeRequestId(data.crAssignments[0].changeRequestId);
-            } else if (data.crAssignments.length > 0 && !changeRequestId) {
-                setChangeRequestId(data.crAssignments[0].changeRequestId);
+            if (initializeDefaults) {
+                if (!data.coreAssignment && data.crAssignments.length > 0) {
+                    setWorkType('CHANGE_REQUEST');
+                    setChangeRequestId(data.crAssignments[0].changeRequestId);
+                } else if (data.crAssignments.length > 0) {
+                    setChangeRequestId(data.crAssignments[0].changeRequestId);
+                }
             }
         } catch {
             error('You do not have access to this project workspace.');
@@ -52,10 +54,10 @@ const EmployeeProjectDetail: React.FC = () => {
         } finally {
             setLoading(false);
         }
-    }, [id, error, navigate, changeRequestId]);
+    }, [id, error, navigate]);
 
     useEffect(() => {
-        loadWorkspace();
+        void loadWorkspace(true);
     }, [loadWorkspace]);
 
     if (loading) {
@@ -216,11 +218,11 @@ const EmployeeProjectDetail: React.FC = () => {
                             <select
                                 value={workType}
                                 onChange={e => setWorkType(e.target.value as WorkType)}
-                                className="erp-select"
+                                className="erp-select w-full"
                             >
-                                {coreAssignment && <option value="BASELINE">BASELINE (Core Deliverable)</option>}
+                                {coreAssignment && <option value="BASELINE">Baseline Scope</option>}
                                 {crAssignments.length > 0 && (
-                                    <option value="CHANGE_REQUEST">CHANGE_REQUEST (Last-Minute Scope)</option>
+                                    <option value="CHANGE_REQUEST">Change Request</option>
                                 )}
                             </select>
                         </div>
@@ -231,7 +233,7 @@ const EmployeeProjectDetail: React.FC = () => {
                                 <select
                                     value={changeRequestId}
                                     onChange={e => setChangeRequestId(e.target.value)}
-                                    className="erp-select"
+                                    className="erp-select w-full"
                                 >
                                     {crAssignments.map(cr => (
                                         <option key={cr.changeRequestId} value={cr.changeRequestId}>
@@ -249,8 +251,8 @@ const EmployeeProjectDetail: React.FC = () => {
                             type="text"
                             value={timerNotes}
                             onChange={e => setTimerNotes(e.target.value)}
-                            placeholder="Drawing sheet, clash model zone, or revision tag..."
-                            className="erp-input"
+                            placeholder="Drawing sheet, clash model zone, or revision tag…"
+                            className="erp-input w-full"
                         />
                     </div>
 
@@ -314,7 +316,7 @@ const EmployeeProjectDetail: React.FC = () => {
                                     value={manualHours}
                                     onChange={e => setManualHours(e.target.value)}
                                     placeholder="e.g. 2.5"
-                                    className="erp-input font-mono"
+                                    className="erp-input w-full font-mono"
                                 />
                             </div>
                             <div>
@@ -324,7 +326,7 @@ const EmployeeProjectDetail: React.FC = () => {
                                     required
                                     value={manualDate}
                                     onChange={e => setManualDate(e.target.value)}
-                                    className="erp-input"
+                                    className="erp-input w-full"
                                 />
                             </div>
                         </div>
@@ -334,13 +336,13 @@ const EmployeeProjectDetail: React.FC = () => {
                                 type="text"
                                 value={manualNotes}
                                 onChange={e => setManualNotes(e.target.value)}
-                                placeholder="Summary of deliverable work..."
-                                className="erp-input"
+                                placeholder="Summary of deliverable work…"
+                                className="erp-input w-full"
                             />
                         </div>
                         <button type="submit" disabled={savingLog} className="erp-btn erp-btn-secondary">
                             <Plus className="w-4 h-4" />
-                            {savingLog ? 'Logging...' : `Log Hours to ${workType}`}
+                            {savingLog ? 'Logging…' : `Log Hours to ${workType}`}
                         </button>
                     </form>
                 </div>
@@ -420,9 +422,9 @@ const EmployeeProjectDetail: React.FC = () => {
                                             >
                                                 {log.workType}
                                             </span>
-                                            {log.changeTitle && (
+                                            {(log.changeRequestTitle || log.changeTitle) && (
                                                 <div className="text-[11px] text-muted-ink mt-0.5">
-                                                    {log.changeTitle}
+                                                    {log.changeRequestTitle || log.changeTitle}
                                                 </div>
                                             )}
                                         </td>

@@ -48,9 +48,8 @@ const RecentEntries: React.FC = () => {
                         <thead>
                             <tr>
                                 <th>Date</th>
-                                <th>Project</th>
+                                <th>Project &amp; Notes</th>
                                 <th>Work Stream</th>
-                                <th>Notes</th>
                                 <th className="text-right">Hours</th>
                             </tr>
                         </thead>
@@ -61,10 +60,13 @@ const RecentEntries: React.FC = () => {
                                     onClick={() => navigate(`/employee/projects/${log.projectId}`)}
                                     className="cursor-pointer hover:bg-paper-2/60 transition-colors"
                                 >
-                                    <td className="font-mono text-xs text-ink-2">{log.loggedDate}</td>
+                                    <td className="font-mono text-xs text-ink-2 whitespace-nowrap">{log.loggedDate}</td>
                                     <td>
                                         <div className="text-xs font-mono text-accent">{log.projectCode}</div>
                                         <div className="font-medium text-ink">{log.projectTitle}</div>
+                                        {log.notes && (
+                                            <div className="text-xs text-muted-ink truncate max-w-xs">{log.notes}</div>
+                                        )}
                                     </td>
                                     <td>
                                         <span
@@ -76,12 +78,13 @@ const RecentEntries: React.FC = () => {
                                         >
                                             {log.workType}
                                         </span>
-                                        {log.changeTitle && (
-                                            <div className="text-[11px] text-muted-ink mt-0.5">{log.changeTitle}</div>
+                                        {(log.changeRequestTitle || log.changeTitle) && (
+                                            <div className="text-[11px] text-muted-ink mt-0.5">
+                                                {log.changeRequestTitle || log.changeTitle}
+                                            </div>
                                         )}
                                     </td>
-                                    <td className="text-xs text-ink-2 max-w-xs truncate">{log.notes || '-'}</td>
-                                    <td className="text-right font-mono tabular-nums font-semibold text-ink">
+                                    <td className="text-right font-mono tabular-nums font-semibold text-ink whitespace-nowrap">
                                         {log.hoursLogged.toFixed(2)}h
                                     </td>
                                 </tr>

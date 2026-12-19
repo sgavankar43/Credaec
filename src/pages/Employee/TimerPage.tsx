@@ -30,41 +30,54 @@ const TimerPage: React.FC = () => {
 
     useEffect(() => {
         if (!user) return;
+        let cancelled = false;
         pmsService
             .listEmployeeProjects()
             .then(list => {
-                setProjects(Array.isArray(list) ? list : []);
-                if (!selectedProject && !timer.projectId && list.length > 0) {
-                    const navState = location.state as { projectId?: string } | null;
-                    setSelectedProject(navState?.projectId || list[0].id);
-                }
+                if (cancelled) return;
+                const rows = Array.isArray(list) ? list : [];
+                setProjects(rows);
+                const navState = location.state as { projectId?: string } | null;
+                setSelectedProject(prev => prev || timer.projectId || navState?.projectId || rows[0]?.id || '');
             })
-            .catch(() => setProjects([]));
-    }, [user, selectedProject, timer.projectId, location.state]);
+            .catch(() => {
+                if (!cancelled) setProjects([]);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [user, timer.projectId, location.state]);
 
     useEffect(() => {
         if (!selectedProject) {
             setWorkspace(null);
             return;
         }
+        let cancelled = false;
         pmsService
             .getEmployeeProjectWorkspace(selectedProject)
             .then(ws => {
+                if (cancelled) return;
                 setWorkspace(ws);
                 if (!ws.coreAssignment && ws.crAssignments.length > 0) {
                     setWorkType('CHANGE_REQUEST');
                     setSelectedCrId(ws.crAssignments[0].changeRequestId);
                 } else {
-                    if (workType === 'CHANGE_REQUEST' && ws.crAssignments.length === 0) {
-                        setWorkType('BASELINE');
-                    }
-                    if (ws.crAssignments.length > 0 && !selectedCrId) {
-                        setSelectedCrId(ws.crAssignments[0].changeRequestId);
+                    setWorkType(prev => (prev === 'CHANGE_REQUEST' && ws.crAssignments.length === 0 ? 'BASELINE' : prev));
+                    if (ws.crAssignments.length > 0) {
+                        setSelectedCrId(prev => prev || ws.crAssignments[0].changeRequestId);
+                    } else {
+                        setSelectedCrId('');
                     }
                 }
             })
-            .catch(() => setWorkspace(null));
-    }, [selectedProject, workType, selectedCrId]);
+            .catch(() => {
+                if (!cancelled) setWorkspace(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedProject]);
 
     const fetchTodayLogs = useCallback(() => {
         if (!user) return;
@@ -155,7 +168,7 @@ const TimerPage: React.FC = () => {
                 id: l.id,
                 projectTitle: `${l.projectCode ? `${l.projectCode}: ` : ''}${l.projectTitle || l.projectId}`,
                 workType: l.workType,
-                changeTitle: l.changeTitle,
+                changeTitle: l.changeRequestTitle ?? l.changeTitle,
                 durationSeconds: Math.round(Number(l.hoursLogged || 0) * 3600),
             })),
         [todayLogs],
@@ -181,7 +194,9 @@ const TimerPage: React.FC = () => {
                 projectTitle: `${l.projectCode ? `${l.projectCode}: ` : ''}${l.projectTitle || l.projectId}`,
                 workType: l.workType,
                 changeRequestId: l.changeRequestId,
-                label: l.workType === 'CHANGE_REQUEST' ? l.changeTitle || 'Change Request' : 'Baseline Scope',
+                label: l.workType === 'CHANGE_REQUEST'
+                    ? (l.changeRequestTitle || l.changeTitle || 'Change Request')
+                    : 'Baseline Scope',
             });
             if (list.length >= 4) break;
         }
