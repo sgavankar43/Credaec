@@ -39,15 +39,22 @@ router.get('/:projectId/change-requests', requireAdmin, async (req, res) => {
 
 // POST /api/projects/:projectId/change-requests — Create last-minute client change
 router.post('/:projectId/change-requests', requireAdmin, async (req, res) => {
-    const created = await pmsService.createChangeRequest(req.params.projectId, req.body || {});
-    await writeAudit({
-        req,
-        module: 'PROJECTS',
-        action: 'CREATE',
-        target: { type: 'CHANGE_REQUEST', id: created.id, name: created.title },
-        summary: `Added ${created.isBillable ? 'billable' : 'unbilled'} change request "${created.title}" on project ${req.params.projectId}`,
-    });
-    res.status(201).json(created);
+    try {
+        const created = await pmsService.createChangeRequest(req.params.projectId, req.body || {});
+        await writeAudit({
+            req,
+            module: 'PROJECTS',
+            action: 'CREATE',
+            target: { type: 'CHANGE_REQUEST', id: created.id, name: created.title },
+            summary: `Added ${created.isBillable ? 'billable' : 'unbilled'} change request "${created.title}" on project ${req.params.projectId}`,
+        });
+        res.status(201).json(created);
+    } catch (err) {
+        if (err.code === '22P02' || err.code === '23514') {
+            return res.status(400).json({ error: 'Invalid change request field value' });
+        }
+        throw err;
+    }
 });
 
 // POST /api/projects/:projectId/assignments — Assign core member with fixed Project Base Pay + PayoutLedger
@@ -66,24 +73,34 @@ router.post('/:projectId/assignments', requireAdmin, async (req, res) => {
         if (err.code === '23505') {
             return res.status(409).json({ error: 'Employee is already assigned as a core member of this project' });
         }
+        if (err.code === '22P02' || err.code === '23514') {
+            return res.status(400).json({ error: 'Invalid assignment field value' });
+        }
         throw err;
     }
 });
 
 // PATCH /api/projects/:projectId/assignments/:assignmentId — Update fixed pay / hours / payout status
 router.patch('/:projectId/assignments/:assignmentId', requireAdmin, async (req, res) => {
-    const updated = await pmsService.updateProjectAssignment(req.params.projectId, req.params.assignmentId, req.body || {});
-    if (!updated) {
-        return res.status(404).json({ error: 'Assignment not found' });
+    try {
+        const updated = await pmsService.updateProjectAssignment(req.params.projectId, req.params.assignmentId, req.body || {});
+        if (!updated) {
+            return res.status(404).json({ error: 'Assignment not found' });
+        }
+        await writeAudit({
+            req,
+            module: 'PAYOUTS',
+            action: 'UPDATE',
+            target: { type: 'PROJECT_ASSIGNMENT', id: updated.id, name: updated.fullName },
+            summary: `Updated assignment for ${updated.fullName} (Base Pay: ${updated.fixedPayAmount}, Status: ${updated.payoutStatus})`,
+        });
+        res.json(updated);
+    } catch (err) {
+        if (err.code === '22P02' || err.code === '23514') {
+            return res.status(400).json({ error: 'Invalid assignment field value' });
+        }
+        throw err;
     }
-    await writeAudit({
-        req,
-        module: 'PAYOUTS',
-        action: 'UPDATE',
-        target: { type: 'PROJECT_ASSIGNMENT', id: updated.id, name: updated.fullName },
-        summary: `Updated assignment for ${updated.fullName} (Base Pay: ${updated.fixedPayAmount}, Status: ${updated.payoutStatus})`,
-    });
-    res.json(updated);
 });
 
 // DELETE /api/projects/:projectId/assignments/:assignmentId
@@ -123,7 +140,13 @@ router.post('/', requireAdmin, async (req, res) => {
         res.status(201).json(created);
     } catch (err) {
         if (err.code === '23505') {
-            return res.status(409).json({ error: 'Project code already exists' });
+            const msg = String(err.constraint || '').includes('project_assignments')
+                ? 'Duplicate employee in initial project assignments'
+                : 'Project code already exists';
+            return res.status(409).json({ error: msg });
+        }
+        if (err.code === '22P02' || err.code === '22007' || err.code === '23514') {
+            return res.status(400).json({ error: 'Invalid project field value or date format' });
         }
         throw err;
     }
@@ -145,6 +168,9 @@ router.put('/:id', requireAdmin, async (req, res) => {
     } catch (err) {
         if (err.code === '23505') {
             return res.status(409).json({ error: 'Project code already exists' });
+        }
+        if (err.code === '22P02' || err.code === '22007' || err.code === '23503' || err.code === '23514') {
+            return res.status(400).json({ error: 'Invalid project field value or date format' });
         }
         throw err;
     }

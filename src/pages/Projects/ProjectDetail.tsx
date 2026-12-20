@@ -30,6 +30,7 @@ import { formatCurrency } from '../../lib/currency';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 const PAYOUT_STATUSES: PayoutStatus[] = ['PENDING', 'APPROVED', 'PAID'];
+const PAYOUT_STATUS_RANK: Record<PayoutStatus, number> = { PENDING: 0, APPROVED: 1, PAID: 2 };
 const CR_STATUSES: ChangeRequestStatus[] = ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
 
 function involvementBadge(involvement: string) {
@@ -512,6 +513,7 @@ export const ProjectDetail: React.FC = () => {
                                             {c.assignmentId ? (
                                                 <select
                                                     value={c.basePayoutStatus || 'PENDING'}
+                                                    disabled={c.basePayoutStatus === 'PAID'}
                                                     onChange={e =>
                                                         handleUpdateCoreStatus(
                                                             c.assignmentId!,
@@ -522,7 +524,14 @@ export const ProjectDetail: React.FC = () => {
                                                     aria-label={`Base payout status for ${c.fullName}`}
                                                 >
                                                     {PAYOUT_STATUSES.map(st => (
-                                                        <option key={st} value={st}>
+                                                        <option
+                                                            key={st}
+                                                            value={st}
+                                                            disabled={
+                                                                PAYOUT_STATUS_RANK[st] <
+                                                                PAYOUT_STATUS_RANK[c.basePayoutStatus || 'PENDING']
+                                                            }
+                                                        >
                                                             {st}
                                                         </option>
                                                     ))}
@@ -562,14 +571,19 @@ export const ProjectDetail: React.FC = () => {
                                                     </button>
                                                     <button
                                                         type="button"
+                                                        disabled={c.basePayoutStatus === 'PAID'}
                                                         onClick={() =>
                                                             setRemoveCoreTarget({
                                                                 assignmentId: c.assignmentId!,
                                                                 name: c.fullName,
                                                             })
                                                         }
-                                                        className="p-1.5 rounded text-muted-ink hover:text-error hover:bg-paper-2"
-                                                        title="Remove core assignment"
+                                                        className="p-1.5 rounded text-muted-ink hover:text-error hover:bg-paper-2 disabled:opacity-40 disabled:cursor-not-allowed"
+                                                        title={
+                                                            c.basePayoutStatus === 'PAID'
+                                                                ? 'Cannot remove a paid assignment'
+                                                                : 'Remove core assignment'
+                                                        }
                                                     >
                                                         <Trash2 className="w-4 h-4" />
                                                     </button>
@@ -632,6 +646,9 @@ export const ProjectDetail: React.FC = () => {
                                                 {cr.isBillable
                                                     ? `${formatCurrency(cr.clientExtraFee, fin.currencyCode, 0)} -> ${formatCurrency(cr.extraRevenueBase, 'INR', 0)} locked`
                                                     : 'INR 0 (internal absorption)'}
+                                                {' · '}
+                                                {cr.assigneeCount ?? crAssigns.length} specialist(s) · Variable Pay:{' '}
+                                                {formatCurrency(cr.totalVariablePayout ?? 0, 'INR', 0)}
                                             </div>
                                         </div>
 
@@ -711,6 +728,7 @@ export const ProjectDetail: React.FC = () => {
                                                             <td>
                                                                 <select
                                                                     value={a.payoutStatus}
+                                                                    disabled={a.payoutStatus === 'PAID'}
                                                                     onChange={e =>
                                                                         handleCrPayoutStatus(
                                                                             cr.id,
@@ -721,7 +739,14 @@ export const ProjectDetail: React.FC = () => {
                                                                     className="erp-select text-xs py-1 px-2 w-auto"
                                                                 >
                                                                     {PAYOUT_STATUSES.map(st => (
-                                                                        <option key={st} value={st}>
+                                                                        <option
+                                                                            key={st}
+                                                                            value={st}
+                                                                            disabled={
+                                                                                PAYOUT_STATUS_RANK[st] <
+                                                                                PAYOUT_STATUS_RANK[a.payoutStatus]
+                                                                            }
+                                                                        >
                                                                             {st}
                                                                         </option>
                                                                     ))}
@@ -924,6 +949,7 @@ export const ProjectDetail: React.FC = () => {
                                         step="1"
                                         min="0"
                                         required
+                                        disabled={editingCore?.basePayoutStatus === 'PAID'}
                                         value={corePay}
                                         onChange={e => setCorePay(e.target.value)}
                                         className="erp-input w-full font-mono"
@@ -1014,7 +1040,7 @@ export const ProjectDetail: React.FC = () => {
                                         className="erp-input w-full font-mono"
                                     />
                                     <p className="text-[11px] text-muted-ink mt-1">
-                                        Converted at locked FX {fin.manualExchangeRate}:{' '}
+                                        Est. preview at locked FX {fin.manualExchangeRate} (final INR computed by server):{' '}
                                         {formatCurrency((Number(crFee) || 0) * fin.manualExchangeRate, 'INR', 0)}
                                     </p>
                                 </div>
@@ -1120,7 +1146,7 @@ export const ProjectDetail: React.FC = () => {
                                 </div>
                             </div>
                             <div className="text-xs font-mono bg-paper-2 p-3 rounded border border-rule">
-                                Computed Extra Payout:{' '}
+                                Est. Payout Preview (computed by server):{' '}
                                 <strong>
                                     {formatCurrency(
                                         crPayModel === 'HOURLY'

@@ -62,9 +62,9 @@ export const ProjectList: React.FC = () => {
     }, [projects, searchQuery, statusFilter, clientFilter]);
 
     const totals = useMemo(() => {
-        const revenue = filtered.reduce((s, p) => s + Number(p.totalRevenueBase ?? p.baseRevenueLocked ?? 0), 0);
-        const payouts = filtered.reduce((s, p) => s + Number(p.totalPayouts || 0), 0);
-        const profit = revenue - payouts;
+        const revenue = filtered.reduce((s, p) => s + Number(p.totalRevenueBase ?? 0), 0);
+        const payouts = filtered.reduce((s, p) => s + Number(p.totalPayouts ?? 0), 0);
+        const profit = filtered.reduce((s, p) => s + Number(p.netProfit ?? 0), 0);
         const margin = revenue > 0 ? (profit / revenue) * 100 : 0;
         const totalCRs = filtered.reduce((s, p) => s + Number(p.crCount || 0), 0);
         return { revenue, payouts, profit, margin, totalCRs };
@@ -191,10 +191,10 @@ export const ProjectList: React.FC = () => {
                             </thead>
                             <tbody>
                                 {filtered.map(p => {
-                                    const rev = Number(p.totalRevenueBase ?? p.baseRevenueLocked ?? 0);
-                                    const payouts = Number(p.totalPayouts || 0);
-                                    const profit = Number(p.netProfit ?? rev - payouts);
-                                    const margin = Number(p.marginPercent || 0);
+                                    const rev = Number(p.totalRevenueBase ?? 0);
+                                    const payouts = Number(p.totalPayouts ?? 0);
+                                    const profit = Number(p.netProfit ?? 0);
+                                    const margin = Number(p.marginPercent ?? 0);
                                     return (
                                         <tr
                                             key={p.id}

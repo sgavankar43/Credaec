@@ -227,11 +227,43 @@ async function main() {
             ledger1.status === 200 && ledger1.data.length === 1 && ledger1.data[0].payoutType === 'PROJECT_BASE_PAY' && ledger1.data[0].amountBase === 150000,
             ledger1.data);
 
+        const paDup = await api('POST', `/projects/${projectId}/assignments`, {
+            token: adminToken,
+            body: { employeeId: 'QAEMP/01', assignedRole: 'DUPLICATE', allocatedHours: 10, fixedPayAmount: 500 },
+        });
+        check('duplicate core assignment returns 409', paDup.status === 409, paDup.data);
+
+        const paApprove = await api('PATCH', `/projects/${projectId}/assignments/${paRes.data.id}`, {
+            token: adminToken,
+            body: { payoutStatus: 'APPROVED' },
+        });
+        const ledgerApproved = await api('GET', `/audits/payout-ledger?projectId=${projectId}`, { token: adminToken });
+        check('payout status APPROVED sets approvedAt and leaves paidAt null',
+            paApprove.status === 200 && paApprove.data.payoutStatus === 'APPROVED' &&
+            !!ledgerApproved.data[0]?.approvedAt && ledgerApproved.data[0]?.paidAt === null,
+            ledgerApproved.data[0]);
+
+        const paRegress = await api('PATCH', `/projects/${projectId}/assignments/${paRes.data.id}`, {
+            token: adminToken,
+            body: { payoutStatus: 'PENDING' },
+        });
+        check('APPROVED -> PENDING status regression rejected with 409', paRegress.status === 409, paRegress.data);
+
         const paPatch = await api('PATCH', `/projects/${projectId}/assignments/${paRes.data.id}`, {
             token: adminToken,
             body: { payoutStatus: 'PAID' },
         });
-        check('payout status transitions to PAID', paPatch.status === 200 && paPatch.data.payoutStatus === 'PAID');
+        const ledgerPaid = await api('GET', `/audits/payout-ledger?projectId=${projectId}`, { token: adminToken });
+        check('payout status transitions to PAID and preserves approvedAt',
+            paPatch.status === 200 && paPatch.data.payoutStatus === 'PAID' &&
+            ledgerPaid.data[0]?.approvedAt === ledgerApproved.data[0]?.approvedAt && !!ledgerPaid.data[0]?.paidAt,
+            ledgerPaid.data[0]);
+
+        const paPaidMut = await api('PATCH', `/projects/${projectId}/assignments/${paRes.data.id}`, {
+            token: adminToken,
+            body: { fixedPayAmount: 199999 },
+        });
+        check('PAID fixedPayAmount mutation rejected with 409', paPaidMut.status === 409, paPaidMut.data);
 
         section('Phase 3: Last-Minute Client Changes & Selective Staffing');
         const crBillable = await api('POST', `/projects/${projectId}/change-requests`, {
@@ -261,6 +293,29 @@ async function main() {
         });
         check('CR HOURLY assignment computes extraPayAmount = 15 * 1000 = 15000', crAssign2.status === 201 && crAssign2.data.extraPayAmount === 15000);
 
+        const crDup = await api('POST', `/change-requests/${crBillable.data.id}/assignments`, {
+            token: adminToken,
+            body: { employeeId: 'QAEMP/01', payModel: 'FLAT', rateOrFlatFee: 1000 },
+        });
+        check('duplicate CR assignment returns 409', crDup.status === 409, crDup.data);
+
+        const crList = await api('GET', `/projects/${projectId}/change-requests`, { token: adminToken });
+        const crBillRow = crList.data?.find(c => c.id === crBillable.data.id);
+        const crGoodRow = crList.data?.find(c => c.id === crGoodwill.data.id);
+        check('GET /projects/:id/change-requests returns assigneeCount and totalVariablePayout',
+            crList.status === 200 &&
+            crBillRow?.assigneeCount === 2 && crBillRow?.totalVariablePayout === 40000 && crBillRow?.assignments?.length === 2 &&
+            crGoodRow?.assigneeCount === 0 && crGoodRow?.totalVariablePayout === 0 && crGoodRow?.clientExtraFee === 0,
+            crList.data);
+
+        const crLedger = await api('GET', `/audits/payout-ledger?projectId=${projectId}`, { token: adminToken });
+        const crLedgerRows = crLedger.data.filter(l => l.payoutType === 'LAST_MINUTE_CHANGE_PAY');
+        check('LAST_MINUTE_CHANGE_PAY ledger entries reference project and change request',
+            crLedgerRows.length === 2 &&
+            crLedgerRows.every(l => l.projectId === projectId && l.changeRequestId === crBillable.data.id && l.status === 'PENDING') &&
+            crLedgerRows.reduce((s, l) => s + l.amountBase, 0) === 40000,
+            crLedgerRows);
+
         section('Phase 4: Unified Contributor Payouts, Isolation, Time Logs & Live Timer');
         for (const d of ['2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13']) {
             const tl = await api('POST', '/time-logs', {
@@ -283,6 +338,20 @@ async function main() {
         check('unassigned employee blocked from logging time',
             (await api('POST', '/time-logs', { token: emp3Token, body: { projectId, workType: 'BASELINE', hoursLogged: 5 } })).status === 403);
 
+        // Time log validation guards
+        check('invalid workType rejected with 400',
+            (await api('POST', '/time-logs', { token: emp1Token, body: { projectId, workType: 'OTHER', hoursLogged: 1, loggedDate: '2026-11-15' } })).status === 400);
+        check('CHANGE_REQUEST without changeRequestId rejected with 400',
+            (await api('POST', '/time-logs', { token: emp1Token, body: { projectId, workType: 'CHANGE_REQUEST', hoursLogged: 1, loggedDate: '2026-11-15' } })).status === 400);
+        check('BASELINE with changeRequestId rejected with 400',
+            (await api('POST', '/time-logs', { token: emp1Token, body: { projectId, workType: 'BASELINE', changeRequestId: crBillable.data.id, hoursLogged: 1, loggedDate: '2026-11-15' } })).status === 400);
+        check('invalid loggedDate rejected with 400',
+            (await api('POST', '/time-logs', { token: emp1Token, body: { projectId, workType: 'BASELINE', hoursLogged: 1, loggedDate: '2026-02-30' } })).status === 400);
+        check('unknown projectId rejected with 404 for admin time log',
+            (await api('POST', '/time-logs', { token: adminToken, body: { projectId: 'missing-proj', employeeId: 'QAEMP/01', workType: 'BASELINE', hoursLogged: 1 } })).status === 404);
+        check('non-existent changeRequestId rejected with 400',
+            (await api('POST', '/time-logs', { token: emp1Token, body: { projectId, workType: 'CHANGE_REQUEST', changeRequestId: 'missing-cr', hoursLogged: 1, loggedDate: '2026-11-15' } })).status === 400);
+
         // Live timer start/pause/resume reflected on admin board -> stop creates TimeLog
         const tStart = await api('POST', '/timers/start', { token: emp1Token, body: { projectId, workType: 'BASELINE', notes: 'Live session' } });
         check('employee can start BASELINE live timer', tStart.status === 200 && tStart.data?.status === 'RUNNING', tStart);
@@ -298,15 +367,20 @@ async function main() {
         const c1 = merged.data.contributors.find(c => c.employeeId === 'QAEMP/01');
         const c2 = merged.data.contributors.find(c => c.employeeId === 'QAEMP/02');
         check('CORE_AND_VARIABLE merged accurately for QAEMP/01',
-            c1 && c1.involvement === 'CORE_AND_VARIABLE' && c1.projectBasePay === 150000 && c1.lastMinuteChangePay === 25000 && c1.totalPaid === 175000,
+            c1 && c1.involvement === 'CORE_AND_VARIABLE' && c1.projectBasePay === 150000 && c1.lastMinuteChangePay === 25000 && c1.totalPaid === 175000 &&
+            c1.changeRequestHours === 10 && Array.isArray(c1.changeBreakdown) && c1.changeBreakdown.length === 1,
             c1);
-        check('VARIABLE_ONLY merged accurately for QAEMP/02',
-            c2 && c2.involvement === 'VARIABLE_ONLY' && c2.projectBasePay === 0 && c2.lastMinuteChangePay === 15000 && c2.totalPaid === 15000,
+        check('VARIABLE_ONLY merged accurately for QAEMP/02 with designation',
+            c2 && c2.involvement === 'VARIABLE_ONLY' && c2.projectBasePay === 0 && c2.lastMinuteChangePay === 15000 && c2.totalPaid === 15000 &&
+            c2.baseHours === 0 && c2.changeRequestHours === 15 && c2.designation === 'CAD Specialist' && c2.changeBreakdown?.length === 1,
             c2);
         check('Project FinancialSummary computes totalRevenue=1722000, totalPayout=190000, netProfit=1532000',
+            merged.data.financialSummary.currencyCode === 'USD' &&
+            merged.data.financialSummary.manualExchangeRate === 84 &&
             merged.data.financialSummary.totalProjectRevenue === 1722000 &&
             merged.data.financialSummary.totalTeamPayout === 190000 &&
-            merged.data.financialSummary.netProfit === 1532000,
+            merged.data.financialSummary.netProfit === 1532000 &&
+            merged.data.financialSummary.marginPercent === 88.97,
             merged.data.financialSummary);
 
         // Client projects summary endpoint
@@ -316,15 +390,91 @@ async function main() {
             clientProjects.data.summary);
 
         section('Phase 5: 6-Month Audit & Profitability Engine');
+        check('invalid audit startDate format rejected with 400',
+            (await api('GET', '/audits/six-month?startDate=invalid&endDate=2026-12-31', { token: adminToken })).status === 400);
+        check('invalid audit calendar date rejected with 400',
+            (await api('GET', '/audits/six-month?startDate=2026-02-30&endDate=2026-12-31', { token: adminToken })).status === 400);
+        check('inverted audit date bounds rejected with 400',
+            (await api('GET', '/audits/six-month?startDate=2026-12-31&endDate=2026-07-01', { token: adminToken })).status === 400);
+
+        const emptyAudit = await api('GET', '/audits/six-month?startDate=2025-01-01&endDate=2025-06-30', { token: adminToken });
+        check('empty audit window guards division by zero cleanly',
+            emptyAudit.status === 200 && emptyAudit.data.clientReport.length === 0 &&
+            emptyAudit.data.employeeReport.length === 0 && emptyAudit.data.summary.overallMarginPercent === 0,
+            emptyAudit.data);
+
+        // Zero-revenue client/project with unbilled CR and zero hours (division-by-zero guards)
+        const zeroClient = await api('POST', '/clients', {
+            token: adminToken,
+            body: { clientName: 'Zero Revenue Client', country: 'India', defaultCurrency: 'INR' },
+        });
+        const zeroProj = await api('POST', '/projects', {
+            token: adminToken,
+            body: {
+                clientId: zeroClient.data.id,
+                projectCode: 'ZERO-QA-01',
+                title: 'Zero Revenue Goodwill Pilot',
+                currencyCode: 'INR',
+                manualProjectCost: 0,
+                manualExchangeRate: 1,
+                startDate: '2026-10-15',
+            },
+        });
+        const zeroCr = await api('POST', `/projects/${zeroProj.data.id}/change-requests`, {
+            token: adminToken,
+            body: { title: 'Unbilled Goodwill CR', isBillable: false, clientExtraFee: 999 },
+        });
+        await api('POST', `/change-requests/${zeroCr.data.id}/assignments`, {
+            token: adminToken,
+            body: { employeeId: 'QAEMP/03', payModel: 'FLAT', rateOrFlatFee: 0 },
+        });
+
         const audit = await api('GET', '/audits/six-month?startDate=2026-07-01&endDate=2026-12-31', { token: adminToken });
         const acmeAudit = audit.data.clientReport.find(c => c.clientId === clientId);
+        const zeroAudit = audit.data.clientReport.find(c => c.clientId === zeroClient.data.id);
         const emp1Audit = audit.data.employeeReport.find(e => e.employeeId === 'QAEMP/01');
-        check('6-month client audit calculates unbilled CR ratio = 50%',
-            acmeAudit && acmeAudit.totalChangeRequests === 2 && acmeAudit.unbilledChangeRequests === 1 && acmeAudit.unbilledChangeRatioPercent === 50,
+        const emp2Audit = audit.data.employeeReport.find(e => e.employeeId === 'QAEMP/02');
+        const emp3Audit = audit.data.employeeReport.find(e => e.employeeId === 'QAEMP/03');
+
+        const expectedEmp1BaseHrs = Number((80 + (stopped.data?.hoursLogged || 0)).toFixed(2));
+        const expectedEmp1TotalHrs = Number((expectedEmp1BaseHrs + 10).toFixed(2));
+        const expectedEmp1EffRate = Number((175000 / expectedEmp1TotalHrs).toFixed(2));
+        const expectedEmp1AccRatio = Number((100 / expectedEmp1BaseHrs).toFixed(2));
+
+        check('6-month client audit calculates unbilled CR ratio = 50% and exact profit margin parity',
+            acmeAudit && acmeAudit.totalChangeRequests === 2 && acmeAudit.unbilledChangeRequests === 1 &&
+            acmeAudit.unbilledChangeRatioPercent === 50 && acmeAudit.totalCost === 190000 &&
+            acmeAudit.netProfit === 1532000 && acmeAudit.profitMarginPercent === 88.97,
             acmeAudit);
-        check('6-month employee audit computes accuracy ratio & effective hourly cost',
-            emp1Audit && emp1Audit.totalEarned === 175000 && emp1Audit.changeRequestsHandled === 1 && emp1Audit.estimationAccuracyRatio > 1,
+        check('zero-revenue unbilled CR client guards profitMarginPercent=0 and unbilledChangeRatioPercent=100',
+            zeroAudit && zeroAudit.totalRevenueBase === 0 && zeroAudit.profitMarginPercent === 0 &&
+            zeroAudit.totalChangeRequests === 1 && zeroAudit.unbilledChangeRequests === 1 &&
+            zeroAudit.unbilledChangeRatioPercent === 100 && zeroCr.data.extraRevenueBase === 0,
+            zeroAudit);
+        check('clientReport sorted by netProfit descending',
+            audit.data.clientReport.length === 2 && audit.data.clientReport[0].netProfit >= audit.data.clientReport[1].netProfit,
+            audit.data.clientReport);
+        check('6-month employee audit computes accuracy ratio & effective hourly cost with exact rounding parity',
+            emp1Audit && emp1Audit.basePayEarned === 150000 && emp1Audit.changeRequestPayEarned === 25000 &&
+            emp1Audit.totalEarned === 175000 && emp1Audit.actualBaseHours === expectedEmp1BaseHrs &&
+            emp1Audit.changeRequestHours === 10 && emp1Audit.totalHours === expectedEmp1TotalHrs &&
+            emp1Audit.effectiveHourlyCost === expectedEmp1EffRate && emp1Audit.estimationAccuracyRatio === expectedEmp1AccRatio &&
+            emp1Audit.changeRequestsHandled === 1,
             emp1Audit);
+        check('VARIABLE_ONLY specialist returns estimationAccuracyRatio=null and exact hourly cost',
+            emp2Audit && emp2Audit.totalEarned === 15000 && emp2Audit.actualBaseHours === 0 &&
+            emp2Audit.changeRequestHours === 15 && emp2Audit.totalHours === 15 &&
+            emp2Audit.effectiveHourlyCost === 1000 && emp2Audit.estimationAccuracyRatio === null,
+            emp2Audit);
+        check('zero-hours employee guards effectiveHourlyCost=0 and estimationAccuracyRatio=null',
+            emp3Audit && emp3Audit.totalHours === 0 && emp3Audit.effectiveHourlyCost === 0 &&
+            emp3Audit.estimationAccuracyRatio === null && emp3Audit.changeRequestsHandled === 1,
+            emp3Audit);
+        check('employeeReport sorted by totalEarned descending',
+            audit.data.employeeReport.length === 3 &&
+            audit.data.employeeReport[0].totalEarned >= audit.data.employeeReport[1].totalEarned &&
+            audit.data.employeeReport[1].totalEarned >= audit.data.employeeReport[2].totalEarned,
+            audit.data.employeeReport);
 
         const partialAudit = await api('GET', '/audits/six-month?startDate=2026-07-01&endDate=2026-11-30', { token: adminToken });
         const partialClient = partialAudit.data.clientReport.find(c => c.clientId === clientId);

@@ -62,18 +62,13 @@ export const pmsService = {
         return apiClient.put<Client>(`/clients/${encodeURIComponent(clientId)}`, payload);
     },
 
-    async deleteClient(clientId: string): Promise<{ message: string }> {
+    async deleteClient(clientId: string): Promise<{ success: boolean }> {
         return apiClient.delete(`/clients/${encodeURIComponent(clientId)}`);
     },
 
     // ── Projects ──
-    async listAdminProjects(params?: { clientId?: string; status?: string; q?: string }): Promise<Project[]> {
-        const search = new URLSearchParams();
-        if (params?.clientId) search.set('clientId', params.clientId);
-        if (params?.status) search.set('status', params.status);
-        if (params?.q) search.set('q', params.q);
-        const qs = search.toString();
-        return apiClient.get<Project[]>(`/projects${qs ? `?${qs}` : ''}`);
+    async listAdminProjects(): Promise<Project[]> {
+        return apiClient.get<Project[]>('/projects');
     },
 
     async listEmployeeProjects(): Promise<EmployeeProjectSummary[]> {
@@ -95,7 +90,7 @@ export const pmsService = {
         projectCode: string;
         title: string;
         status?: ProjectStatus;
-        startDate?: string;
+        startDate: string;
         endDate?: string;
         currencyCode: string;
         estimatedHours: number;
@@ -122,18 +117,15 @@ export const pmsService = {
             status: ProjectStatus;
             startDate: string;
             endDate: string;
-            currencyCode: string;
             estimatedHours: number;
             hourlyClientRate: number;
-            manualProjectCost: number;
-            manualExchangeRate: number;
             description: string;
         }>,
     ): Promise<Project> {
         return apiClient.put<Project>(`/projects/${encodeURIComponent(projectId)}`, payload);
     },
 
-    async deleteProject(projectId: string): Promise<{ message: string }> {
+    async deleteProject(projectId: string): Promise<{ success: boolean }> {
         return apiClient.delete(`/projects/${encodeURIComponent(projectId)}`);
     },
 
@@ -166,7 +158,7 @@ export const pmsService = {
         );
     },
 
-    async removeProjectAssignment(projectId: string, assignmentId: string): Promise<{ message: string }> {
+    async removeProjectAssignment(projectId: string, assignmentId: string): Promise<{ success: boolean }> {
         return apiClient.delete(
             `/projects/${encodeURIComponent(projectId)}/assignments/${encodeURIComponent(assignmentId)}`,
         );
@@ -270,7 +262,7 @@ export const pmsService = {
         return apiClient.post<TimeLog>('/time-logs', payload);
     },
 
-    async deleteTimeLog(id: string): Promise<{ message: string }> {
+    async deleteTimeLog(id: string): Promise<{ success: boolean }> {
         return apiClient.delete(`/time-logs/${encodeURIComponent(id)}`);
     },
 

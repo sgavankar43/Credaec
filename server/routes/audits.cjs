@@ -6,8 +6,6 @@ const router = express.Router();
 router.use(authenticate);
 router.use(requireAdmin);
 
-const isDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
-
 function defaultSixMonthWindow() {
     const now = new Date();
     const year = now.getUTCFullYear();
@@ -21,8 +19,15 @@ function defaultSixMonthWindow() {
 // GET /api/audits/six-month?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
 router.get('/six-month', async (req, res) => {
     const defaults = defaultSixMonthWindow();
-    const startDate = isDate(req.query.startDate) ? req.query.startDate : defaults.startDate;
-    const endDate = isDate(req.query.endDate) ? req.query.endDate : defaults.endDate;
+    if (req.query.startDate !== undefined && !pmsService.isValidDateStr(req.query.startDate)) {
+        return res.status(400).json({ error: 'startDate must be a valid YYYY-MM-DD date' });
+    }
+    if (req.query.endDate !== undefined && !pmsService.isValidDateStr(req.query.endDate)) {
+        return res.status(400).json({ error: 'endDate must be a valid YYYY-MM-DD date' });
+    }
+
+    const startDate = req.query.startDate !== undefined ? req.query.startDate : defaults.startDate;
+    const endDate = req.query.endDate !== undefined ? req.query.endDate : defaults.endDate;
 
     if (endDate < startDate) {
         return res.status(400).json({ error: 'endDate cannot be before startDate' });

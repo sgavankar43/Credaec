@@ -66,11 +66,11 @@ CREATE TABLE IF NOT EXISTS projects (
     title TEXT NOT NULL,
     client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
     currency_code TEXT NOT NULL DEFAULT 'USD',
-    estimated_hours NUMERIC(10, 2) NOT NULL DEFAULT 0,
-    hourly_client_rate NUMERIC(12, 2) NOT NULL DEFAULT 0,
-    manual_project_cost NUMERIC(14, 2) NOT NULL DEFAULT 0,
-    manual_exchange_rate NUMERIC(12, 4) NOT NULL DEFAULT 1,
-    base_revenue_locked NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    estimated_hours NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (estimated_hours >= 0),
+    hourly_client_rate NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (hourly_client_rate >= 0),
+    manual_project_cost NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (manual_project_cost >= 0),
+    manual_exchange_rate NUMERIC(12, 4) NOT NULL DEFAULT 1 CHECK (manual_exchange_rate > 0),
+    base_revenue_locked NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (base_revenue_locked >= 0 AND base_revenue_locked = ROUND(manual_project_cost * manual_exchange_rate, 2)),
     status TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED')),
     start_date DATE NOT NULL,
     end_date DATE,
@@ -88,8 +88,8 @@ CREATE TABLE IF NOT EXISTS project_assignments (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     employee_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     assigned_role TEXT NOT NULL,
-    allocated_hours NUMERIC(10, 2) NOT NULL DEFAULT 0,
-    fixed_pay_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    allocated_hours NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (allocated_hours >= 0),
+    fixed_pay_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (fixed_pay_amount >= 0),
     payout_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payout_status IN ('PENDING', 'APPROVED', 'PAID')),
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (project_id, employee_id)
@@ -103,8 +103,9 @@ CREATE TABLE IF NOT EXISTS change_requests (
     title TEXT NOT NULL,
     description TEXT,
     is_billable BOOLEAN NOT NULL DEFAULT TRUE,
-    client_extra_fee NUMERIC(14, 2) NOT NULL DEFAULT 0,
-    extra_revenue_base NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    client_extra_fee NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (client_extra_fee >= 0),
+    extra_revenue_base NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (extra_revenue_base >= 0),
+    CHECK (is_billable = TRUE OR (client_extra_fee = 0 AND extra_revenue_base = 0)),
     status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED')),
     requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     completed_at TIMESTAMPTZ
@@ -117,9 +118,10 @@ CREATE TABLE IF NOT EXISTS change_request_assignments (
     change_request_id TEXT NOT NULL REFERENCES change_requests(id) ON DELETE CASCADE,
     employee_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     pay_model TEXT NOT NULL DEFAULT 'FLAT' CHECK (pay_model IN ('FLAT', 'HOURLY')),
-    hours_worked NUMERIC(10, 2) NOT NULL DEFAULT 0,
-    rate_or_flat_fee NUMERIC(14, 2) NOT NULL DEFAULT 0,
-    extra_pay_amount NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    hours_worked NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (hours_worked >= 0),
+    rate_or_flat_fee NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (rate_or_flat_fee >= 0),
+    extra_pay_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (extra_pay_amount >= 0),
+    CHECK (extra_pay_amount = CASE WHEN pay_model = 'HOURLY' THEN ROUND(hours_worked * rate_or_flat_fee, 2) ELSE ROUND(rate_or_flat_fee, 2) END),
     payout_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payout_status IN ('PENDING', 'APPROVED', 'PAID')),
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (change_request_id, employee_id)
@@ -167,7 +169,7 @@ CREATE TABLE IF NOT EXISTS payout_ledger (
     assignment_id TEXT,
     cr_assignment_id TEXT,
     payout_type TEXT NOT NULL CHECK (payout_type IN ('PROJECT_BASE_PAY', 'LAST_MINUTE_CHANGE_PAY')),
-    amount_base NUMERIC(14, 2) NOT NULL,
+    amount_base NUMERIC(14, 2) NOT NULL CHECK (amount_base >= 0),
     status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'PAID')),
     approved_at TIMESTAMPTZ,
     paid_at TIMESTAMPTZ,
@@ -175,6 +177,8 @@ CREATE TABLE IF NOT EXISTS payout_ledger (
 );
 CREATE INDEX IF NOT EXISTS idx_payout_ledger_employee_paid ON payout_ledger (employee_id, paid_at);
 CREATE INDEX IF NOT EXISTS idx_payout_ledger_project ON payout_ledger (project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payout_ledger_base_assignment ON payout_ledger (assignment_id) WHERE payout_type = 'PROJECT_BASE_PAY' AND assignment_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_payout_ledger_cr_assignment ON payout_ledger (cr_assignment_id) WHERE payout_type = 'LAST_MINUTE_CHANGE_PAY' AND cr_assignment_id IS NOT NULL;
 
 -- 9. Audit Logs & App Settings
 CREATE TABLE IF NOT EXISTS audit_logs (

@@ -27,15 +27,22 @@ router.get('/', async (req, res) => {
 
 // POST /api/time-logs — Record employee hours tagged BASELINE or CHANGE_REQUEST
 router.post('/', async (req, res) => {
-    const log = await pmsService.createTimeLog(req.body || {}, req.user);
-    await writeAudit({
-        req,
-        module: 'TIME_LOGS',
-        action: 'CREATE',
-        target: { type: 'TIME_LOG', id: log.id, name: `${log.projectTitle} · ${log.workType}` },
-        summary: `Logged ${log.hoursLogged} h (${log.workType}) on ${log.projectTitle} for ${log.loggedDate}`,
-    });
-    res.status(201).json(log);
+    try {
+        const log = await pmsService.createTimeLog(req.body || {}, req.user);
+        await writeAudit({
+            req,
+            module: 'TIME_LOGS',
+            action: 'CREATE',
+            target: { type: 'TIME_LOG', id: log.id, name: `${log.projectTitle} · ${log.workType}` },
+            summary: `Logged ${log.hoursLogged} h (${log.workType}) on ${log.projectTitle} for ${log.loggedDate}`,
+        });
+        res.status(201).json(log);
+    } catch (err) {
+        if (err.code === '22P02' || err.code === '22007' || err.code === '22008' || err.code === '23503' || err.code === '23514') {
+            return res.status(400).json({ error: 'Invalid time log field value or date format' });
+        }
+        throw err;
+    }
 });
 
 // DELETE /api/time-logs/:id

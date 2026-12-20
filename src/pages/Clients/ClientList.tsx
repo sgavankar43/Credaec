@@ -88,9 +88,9 @@ export const ClientList: React.FC = () => {
 
     const portfolioStats = useMemo(() => {
         const activeCount = clients.filter(c => c.status === 'ACTIVE').length;
-        const totalRevenue = clients.reduce((s, c) => s + Number(c.totalRevenueBase || 0), 0);
-        const totalPayouts = clients.reduce((s, c) => s + Number(c.totalPayouts || 0), 0);
-        const netProfit = totalRevenue - totalPayouts;
+        const totalRevenue = clients.reduce((s, c) => s + Number(c.totalRevenueBase ?? 0), 0);
+        const totalPayouts = clients.reduce((s, c) => s + Number(c.totalPayouts ?? 0), 0);
+        const netProfit = clients.reduce((s, c) => s + Number(c.netProfit ?? 0), 0);
         return { activeCount, totalRevenue, totalPayouts, netProfit };
     }, [clients]);
 
@@ -254,10 +254,10 @@ export const ClientList: React.FC = () => {
                             </thead>
                             <tbody>
                                 {filtered.map(client => {
-                                    const rev = Number(client.totalRevenueBase || 0);
-                                    const payouts = Number(client.totalPayouts || 0);
-                                    const profit = Number(client.netProfit ?? rev - payouts);
-                                    const margin = Number(client.marginPercent || 0);
+                                    const rev = Number(client.totalRevenueBase ?? 0);
+                                    const payouts = Number(client.totalPayouts ?? 0);
+                                    const profit = Number(client.netProfit ?? 0);
+                                    const margin = Number(client.marginPercent ?? 0);
                                     return (
                                         <tr
                                             key={client.id}

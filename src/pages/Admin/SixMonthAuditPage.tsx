@@ -29,6 +29,11 @@ export const SixMonthAuditPage: React.FC = () => {
     const [loading, setLoading] = useState(true);
 
     const loadAudit = useCallback(async (s: string, e: string) => {
+        if (!s || !e || e < s) {
+            setReport(null);
+            showToast('Audit end date cannot be before start date', 'error');
+            return;
+        }
         setLoading(true);
         try {
             const [auditRes, ledgerRes] = await Promise.all([
@@ -38,6 +43,7 @@ export const SixMonthAuditPage: React.FC = () => {
             setReport(auditRes);
             setLedger(Array.isArray(ledgerRes) ? ledgerRes : []);
         } catch (err) {
+            setReport(null);
             showToast(err instanceof Error ? err.message : 'Failed to run 6-month audit', 'error');
         } finally {
             setLoading(false);
@@ -306,7 +312,13 @@ export const SixMonthAuditPage: React.FC = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {report.clientReport.map(r => (
+                                {report.clientReport.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={8} className="p-8 text-center text-sm text-muted-ink">
+                                            No client activity found for this audit window.
+                                        </td>
+                                    </tr>
+                                ) : report.clientReport.map(r => (
                                     <tr key={r.clientId}>
                                         <td>
                                             <div className="font-semibold text-ink">{r.clientName}</div>
@@ -363,7 +375,13 @@ export const SixMonthAuditPage: React.FC = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {report.employeeReport.map(emp => (
+                                {report.employeeReport.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={8} className="p-8 text-center text-sm text-muted-ink">
+                                            No employee activity found for this audit window.
+                                        </td>
+                                    </tr>
+                                ) : report.employeeReport.map(emp => (
                                     <tr key={emp.employeeId}>
                                         <td>
                                             <div className="font-semibold text-ink">{emp.fullName}</div>

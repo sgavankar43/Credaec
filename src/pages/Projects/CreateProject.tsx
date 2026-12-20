@@ -32,7 +32,7 @@ export const CreateProject: React.FC = () => {
     const [clientId, setClientId] = useState(searchParams.get('clientId') || '');
     const [projectCode, setProjectCode] = useState('');
     const [title, setTitle] = useState('');
-    const [status, setStatus] = useState<ProjectStatus>('ACTIVE');
+    const [status, setStatus] = useState<ProjectStatus>('PLANNING');
     const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10));
     const [endDate, setEndDate] = useState('');
     const [currencyCode, setCurrencyCode] = useState('INR');
@@ -40,6 +40,7 @@ export const CreateProject: React.FC = () => {
     const [hourlyClientRate, setHourlyClientRate] = useState('0');
     const [manualProjectCost, setManualProjectCost] = useState('');
     const [manualExchangeRate, setManualExchangeRate] = useState('1');
+    const [serverBaseRevenueLocked, setServerBaseRevenueLocked] = useState<number | null>(null);
     const [description, setDescription] = useState('');
 
     const [allocations, setAllocations] = useState<CoreAllocationDraft[]>([]);
@@ -84,6 +85,7 @@ export const CreateProject: React.FC = () => {
                     setHourlyClientRate(String(proj.hourlyClientRate));
                     setManualProjectCost(String(proj.manualProjectCost));
                     setManualExchangeRate(String(proj.manualExchangeRate));
+                    setServerBaseRevenueLocked(proj.baseRevenueLocked);
                     setDescription(proj.description || '');
                 }
             } catch (err) {
@@ -359,9 +361,19 @@ export const CreateProject: React.FC = () => {
                             </p>
                         </div>
                         <div className="text-right">
-                            <div className="text-xs font-medium text-muted-ink">Locked Base Revenue</div>
+                            <div className="text-xs font-medium text-muted-ink">
+                                {isEdit
+                                    ? 'Locked Base Revenue (server-computed)'
+                                    : 'Base Revenue Preview (computed & locked by server)'}
+                            </div>
                             <div className="text-lg font-bold font-mono text-accent">
-                                {formatCurrency(lockedRevenuePreview, 'INR', 2)}
+                                {formatCurrency(
+                                    isEdit && serverBaseRevenueLocked !== null
+                                        ? serverBaseRevenueLocked
+                                        : lockedRevenuePreview,
+                                    'INR',
+                                    2,
+                                )}
                             </div>
                         </div>
                     </div>
@@ -389,7 +401,7 @@ export const CreateProject: React.FC = () => {
                             <input
                                 type="number"
                                 step="0.01"
-                                min="1"
+                                min="0.01"
                                 required
                                 value={manualProjectCost}
                                 onChange={e => setManualProjectCost(e.target.value)}
@@ -541,7 +553,7 @@ export const CreateProject: React.FC = () => {
                                 <div className="flex flex-wrap items-center justify-between pt-2 text-xs text-ink-2">
                                     <span>Committed Core Payouts: {formatCurrency(committedPayPreview, 'INR', 0)}</span>
                                     <span className="font-semibold">
-                                        Projected Baseline Net Margin:{' '}
+                                        Draft Baseline Margin Preview (before server FX lock &amp; CRs):{' '}
                                         {formatCurrency(lockedRevenuePreview - committedPayPreview, 'INR', 0)}
                                     </span>
                                 </div>

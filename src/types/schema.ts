@@ -43,10 +43,16 @@ export interface ClientProjectsResponse {
     client: Client;
     summary: {
         projectsCount: number;
+        activeProjectsCount?: number;
+        baseRevenueLocked?: number;
+        crRevenueBase?: number;
         totalRevenueBase: number;
+        basePayouts?: number;
+        crPayouts?: number;
         totalPayouts: number;
         netProfit: number;
         marginPercent: number;
+        hoursLogged?: number;
     };
     projects: Project[];
 }
@@ -117,6 +123,8 @@ export interface ChangeRequest {
     extraRevenueBase: number;
     status: ChangeRequestStatus;
     requestedAt: string;
+    assigneeCount?: number;
+    totalVariablePayout?: number;
     assignments: ChangeRequestAssignment[];
 }
 

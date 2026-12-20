@@ -126,28 +126,38 @@ export const ClientDetail: React.FC = () => {
                 <div className="erp-ledger-cell">
                     <span className="erp-ledger-label">Projects Delivered / Active</span>
                     <div className="erp-ledger-value text-ink">{summary.projectsCount}</div>
-                    <span className="text-xs text-muted-ink">Contract currency: {client.defaultCurrency}</span>
+                    <span className="text-xs text-muted-ink">
+                        {summary.activeProjectsCount ?? 0} active · Currency: {client.defaultCurrency}
+                    </span>
                 </div>
                 <div className="erp-ledger-cell">
                     <span className="erp-ledger-label">Cumulative Revenue (INR)</span>
                     <div className="erp-ledger-value text-ink">
                         {formatCurrency(summary.totalRevenueBase, 'INR', 0)}
                     </div>
-                    <span className="text-xs text-muted-ink">Locked contract + billable CRs</span>
+                    <span className="text-xs text-muted-ink">
+                        Base {formatCurrency(summary.baseRevenueLocked ?? 0, 'INR', 0)} + CR{' '}
+                        {formatCurrency(summary.crRevenueBase ?? 0, 'INR', 0)}
+                    </span>
                 </div>
                 <div className="erp-ledger-cell">
                     <span className="erp-ledger-label">Cumulative Team Payouts</span>
                     <div className="erp-ledger-value text-ink">
                         {formatCurrency(summary.totalPayouts, 'INR', 0)}
                     </div>
-                    <span className="text-xs text-muted-ink">Base allocations + CR pay</span>
+                    <span className="text-xs text-muted-ink">
+                        Base {formatCurrency(summary.basePayouts ?? 0, 'INR', 0)} + CR{' '}
+                        {formatCurrency(summary.crPayouts ?? 0, 'INR', 0)}
+                    </span>
                 </div>
                 <div className="erp-ledger-cell">
-                    <span className="erp-ledger-label">Client Net Profit & Margin</span>
+                    <span className="erp-ledger-label">Client Net Profit &amp; Margin</span>
                     <div className={`erp-ledger-value ${summary.netProfit >= 0 ? 'text-success' : 'text-error'}`}>
                         {formatCurrency(summary.netProfit, 'INR', 0)}
                     </div>
-                    <span className="text-xs text-muted-ink">{summary.marginPercent.toFixed(1)}% gross margin</span>
+                    <span className="text-xs text-muted-ink">
+                        {summary.marginPercent.toFixed(1)}% gross margin · {(summary.hoursLogged ?? 0).toFixed(1)}h logged
+                    </span>
                 </div>
             </div>
 
