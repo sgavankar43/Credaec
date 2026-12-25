@@ -3,8 +3,11 @@ import { NavLink } from 'react-router-dom';
 import {
     BarChart3,
     Briefcase,
+    CheckSquare,
+    Clock,
     LayoutDashboard,
     Settings,
+    Tag,
     UserCheck,
     Users,
     X,
@@ -22,8 +25,11 @@ const Sidebar: React.FC<SidebarProps> = ({ mobileOpen = false, onClose }) => {
         { name: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
         { name: 'Clients', path: '/admin/clients', icon: Users },
         { name: 'Projects', path: '/admin/projects', icon: Briefcase },
+        { name: 'Timesheets', path: '/admin/timesheets', icon: Clock },
+        { name: 'Approvals', path: '/admin/approvals', icon: CheckSquare },
+        { name: 'Task Categories', path: '/admin/categories', icon: Tag },
         { name: 'Team & Onboarding', path: '/admin/team', icon: UserCheck },
-        { name: '6-Month Audits', path: '/admin/audits', icon: BarChart3 },
+        { name: 'Audit Report', path: '/admin/audits', icon: BarChart3 },
         { name: 'Settings', path: '/admin/settings', icon: Settings },
     ];
 

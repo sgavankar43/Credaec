@@ -13,6 +13,9 @@ import { ProjectList } from './pages/Projects/ProjectList';
 import { CreateProject } from './pages/Projects/CreateProject';
 import { ProjectDetail } from './pages/Projects/ProjectDetail';
 import TeamPage from './pages/Admin/TeamPage';
+import TimesheetsPage from './pages/Admin/TimesheetsPage';
+import ApprovalsPage from './pages/Admin/ApprovalsPage';
+import TaskCategoriesPage from './pages/Admin/TaskCategoriesPage';
 import { SixMonthAuditPage } from './pages/Admin/SixMonthAuditPage';
 import SettingsPage from './pages/Admin/Settings/SettingsPage';
 
@@ -55,6 +58,9 @@ function App() {
                                 <Route path="projects/new" element={<CreateProject />} />
                                 <Route path="projects/:id" element={<ProjectDetail />} />
                                 <Route path="projects/:id/edit" element={<CreateProject />} />
+                                <Route path="timesheets" element={<TimesheetsPage />} />
+                                <Route path="approvals" element={<ApprovalsPage />} />
+                                <Route path="categories" element={<TaskCategoriesPage />} />
                                 <Route path="team" element={<TeamPage />} />
                                 <Route path="audits" element={<SixMonthAuditPage />} />
                                 <Route path="settings" element={<SettingsPage />} />

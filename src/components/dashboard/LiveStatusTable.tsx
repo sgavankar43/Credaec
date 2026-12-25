@@ -66,7 +66,7 @@ const LiveStatusTable: React.FC = () => {
                                     <td>
                                         <div className="text-ink font-medium">
                                             {timer.projectCode ? `${timer.projectCode}: ` : ''}
-                                            {timer.projectTitle || timer.projectId}
+                                            {timer.projectTitle || 'Other'}
                                         </div>
                                         <div className="flex items-center gap-1.5 mt-0.5">
                                             <span
@@ -76,7 +76,15 @@ const LiveStatusTable: React.FC = () => {
                                                         : 'erp-chip-neutral'
                                                 }`}
                                             >
+                                                {timer.taskCategoryName ? `${timer.taskCategoryName} · ` : ''}
                                                 {timer.workType}
+                                            </span>
+                                            <span
+                                                className={`erp-chip ${
+                                                    timer.isBillable !== false ? 'erp-chip-success' : 'erp-chip-neutral'
+                                                }`}
+                                            >
+                                                {timer.isBillable !== false ? 'Billable' : 'Non-billable'}
                                             </span>
                                             {(timer.changeRequestTitle || timer.changeTitle) && (
                                                 <span className="text-xs text-muted-ink">

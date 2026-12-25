@@ -4,7 +4,11 @@ export type ProjectStatus = 'PLANNING' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'C
 export type PayoutStatus = 'PENDING' | 'APPROVED' | 'PAID';
 export type PayoutType = 'PROJECT_BASE_PAY' | 'LAST_MINUTE_CHANGE_PAY';
 export type PayModel = 'FLAT' | 'HOURLY';
-export type WorkType = 'BASELINE' | 'CHANGE_REQUEST';
+export type WorkType = 'BASELINE' | 'CHANGE_REQUEST' | 'OTHER';
+export type WorkCategory = 'BILLABLE' | 'NON_BILLABLE';
+export type TimeLogStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'LOCKED';
+export type VerificationMode = 'AUTO_VERIFIED' | 'REQUIRES_APPROVAL';
+export type ApprovalStatus = 'SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'OVERDUE';
 export type ChangeRequestStatus = ProjectStatus;
 export type InvolvementType = 'CORE_ONLY' | 'CORE_AND_VARIABLE' | 'VARIABLE_ONLY';
 
@@ -188,38 +192,136 @@ export interface ProjectTeamPayoutsResponse {
     contributors: UnifiedContributor[];
 }
 
+export interface TaskCategory {
+    id: string;
+    name: string;
+    workCategory: WorkCategory;
+    isBillable: boolean;
+    isNotesRequired: boolean;
+    defaultRate: number | null;
+    status: 'ACTIVE' | 'INACTIVE';
+    usageCount?: number;
+    createdAt?: string;
+    updatedAt?: string;
+}
+
 export interface TimeLog {
     id: string;
-    projectId: string;
+    projectId: string | null;
     projectCode?: string;
     projectTitle?: string;
+    clientId?: string | null;
+    clientName?: string | null;
     employeeId: string;
     employeeCode?: string;
     employeeName?: string;
     changeRequestId: string | null;
     changeRequestTitle?: string | null;
     changeTitle?: string | null;
+    taskCategoryId?: string | null;
+    taskCategoryName?: string | null;
     workType: WorkType;
+    workCategory: WorkCategory;
+    isBillable: boolean;
     hoursLogged: number;
     durationMs: number;
     loggedDate: string;
+    startTime?: string | null;
+    endTime?: string | null;
     notes: string;
     source: 'TIMER' | 'MANUAL';
+    verificationMode: VerificationMode;
+    status: TimeLogStatus;
+    submittedAt?: string | null;
+    approvedBy?: string | null;
+    approvedByName?: string | null;
+    approvedAt?: string | null;
+    rejectedReason?: string | null;
+    lockedAt?: string | null;
     createdAt?: string;
+    updatedAt?: string;
+}
+
+export interface ApprovalEntry {
+    id: string;
+    date: string;
+    projectId: string | null;
+    projectCode?: string;
+    projectName: string;
+    clientName?: string;
+    changeRequestId?: string | null;
+    changeRequestTitle?: string | null;
+    taskCategoryId?: string | null;
+    taskCategoryName?: string | null;
+    workType: WorkType;
+    workCategory: WorkCategory;
+    isBillable: boolean;
+    source: 'MANUAL';
+    verificationMode?: VerificationMode;
+    hoursLogged: number;
+    durationMs: number;
+    durationSeconds: number;
+    status: TimeLogStatus;
+    notes: string;
+    startTime?: string | null;
+    endTime?: string | null;
+    submittedAt?: string | null;
+    approvedBy?: string | null;
+    approvedByName?: string | null;
+    approvedAt?: string | null;
+    rejectedReason?: string | null;
+}
+
+export interface ApprovalRequest {
+    id: string;
+    employeeId: string;
+    employeeCode?: string;
+    employeeName: string;
+    department?: string;
+    designation?: string;
+    avatarInitials: string;
+    weekStartDate: string;
+    weekEndDate: string;
+    weekRange: string;
+    submittedOn: string;
+    submittedAt: string;
+    status: ApprovalStatus;
+    totalSeconds: number;
+    billableSeconds: number;
+    nonBillableSeconds: number;
+    totalHours: number;
+    billableHours: number;
+    nonBillableHours: number;
+    manualEntriesCount: number;
+    pendingManualCount: number;
+    projectCount: number;
+    projects: string[];
+    projectIds: string[];
+    approvedBy?: string;
+    approvedAt?: string;
+    lastUpdated: string;
+    costRate: number;
+    totalCost: number;
+    billableValue: number;
+    entries: ApprovalEntry[];
 }
 
 export interface ActiveTimer {
     id: string;
     userId: string;
     userName: string;
-    projectId: string;
+    projectId: string | null;
     projectCode?: string;
     projectTitle?: string;
     clientName?: string;
     workType: WorkType;
+    workCategory?: WorkCategory;
+    isBillable?: boolean;
     changeRequestId: string | null;
     changeRequestTitle?: string | null;
     changeTitle?: string | null;
+    taskCategoryId?: string | null;
+    taskCategoryName?: string | null;
     firstStartedAt?: string | null;
     startTime: string | null;
     accumulatedMs?: number;

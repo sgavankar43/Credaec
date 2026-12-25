@@ -26,13 +26,15 @@ const PERIOD_LABELS: Record<TrendPeriod, string> = {
 const HoursTrendChart: React.FC = () => {
     const [logs, setLogs] = useState<TimeLog[]>([]);
     const [period, setPeriod] = useState<TrendPeriod>('THIS_WEEK');
+    const [loadError, setLoadError] = useState(false);
 
     const load = useCallback(async () => {
         try {
             const data = await pmsService.listTimeLogs();
             setLogs(Array.isArray(data) ? data : []);
+            setLoadError(false);
         } catch {
-            // Keep the most recent chart data visible while a refresh is unavailable.
+            setLoadError(true);
         }
     }, []);
 
@@ -77,6 +79,8 @@ const HoursTrendChart: React.FC = () => {
         };
     });
 
+    const hasPeriodHours = data.some(d => d.baseline > 0 || d.changeReq > 0);
+
     return (
         <div className="erp-panel p-5 h-96 flex flex-col">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-rule">
@@ -96,7 +100,16 @@ const HoursTrendChart: React.FC = () => {
                 </select>
             </div>
 
-            <div className="flex-1 w-full min-h-0">
+            {loadError ? (
+                <div className="flex-1 flex items-center justify-center text-sm text-error">
+                    Unable to load hours trend data.
+                </div>
+            ) : !hasPeriodHours ? (
+                <div className="flex-1 flex items-center justify-center text-sm text-muted-ink">
+                    No time logs recorded for {PERIOD_LABELS[period].toLowerCase()}.
+                </div>
+            ) : (
+                <div className="flex-1 w-full min-h-0">
                 <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={data} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
                         <defs>
@@ -131,7 +144,8 @@ const HoursTrendChart: React.FC = () => {
                         />
                     </AreaChart>
                 </ResponsiveContainer>
-            </div>
+                </div>
+            )}
         </div>
     );
 };

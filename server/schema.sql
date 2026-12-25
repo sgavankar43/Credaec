@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS projects (
     status TEXT NOT NULL DEFAULT 'PLANNING' CHECK (status IN ('PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED')),
     start_date DATE NOT NULL,
     end_date DATE,
+    CHECK (end_date IS NULL OR end_date >= start_date),
     description TEXT,
     created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -128,30 +129,66 @@ CREATE TABLE IF NOT EXISTS change_request_assignments (
 );
 CREATE INDEX IF NOT EXISTS idx_cr_assignments_employee ON change_request_assignments (employee_id);
 
--- 6. Time Logs (Separates BASELINE work from CHANGE_REQUEST work)
+-- 5b. Task Categories (Master list of work types selectable in timer & manual entry)
+CREATE TABLE IF NOT EXISTS task_categories (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    work_category TEXT NOT NULL DEFAULT 'BILLABLE' CHECK (work_category IN ('BILLABLE', 'NON_BILLABLE')),
+    is_billable BOOLEAN NOT NULL DEFAULT TRUE,
+    CHECK ((work_category = 'BILLABLE' AND is_billable = TRUE) OR (work_category = 'NON_BILLABLE' AND is_billable = FALSE)),
+    is_notes_required BOOLEAN NOT NULL DEFAULT FALSE,
+    default_rate NUMERIC(12, 2) CHECK (default_rate IS NULL OR default_rate >= 0),
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 6. Time Logs (Separates BASELINE / CHANGE_REQUEST / OTHER work, and BILLABLE / NON_BILLABLE; project_id NULL = Other)
 CREATE TABLE IF NOT EXISTS time_logs (
     id TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
     employee_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     change_request_id TEXT REFERENCES change_requests(id) ON DELETE SET NULL,
-    work_type TEXT NOT NULL DEFAULT 'BASELINE' CHECK (work_type IN ('BASELINE', 'CHANGE_REQUEST')),
+    task_category_id TEXT REFERENCES task_categories(id) ON DELETE SET NULL,
+    work_type TEXT NOT NULL DEFAULT 'BASELINE' CHECK (work_type IN ('BASELINE', 'CHANGE_REQUEST', 'OTHER')),
+    work_category TEXT NOT NULL DEFAULT 'BILLABLE' CHECK (work_category IN ('BILLABLE', 'NON_BILLABLE')),
+    is_billable BOOLEAN NOT NULL DEFAULT TRUE,
+    CHECK ((work_category = 'BILLABLE' AND is_billable = TRUE) OR (work_category = 'NON_BILLABLE' AND is_billable = FALSE)),
     hours_logged NUMERIC(8, 2) NOT NULL,
     duration_ms BIGINT NOT NULL DEFAULT 0,
     logged_date DATE NOT NULL,
+    start_time TIMESTAMPTZ,
+    end_time TIMESTAMPTZ,
     notes TEXT,
     source TEXT NOT NULL DEFAULT 'MANUAL' CHECK (source IN ('MANUAL', 'TIMER')),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    verification_mode TEXT NOT NULL DEFAULT 'REQUIRES_APPROVAL' CHECK (verification_mode IN ('AUTO_VERIFIED', 'REQUIRES_APPROVAL')),
+    status TEXT NOT NULL DEFAULT 'APPROVED' CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'LOCKED')),
+    CHECK (
+        (source = 'TIMER' AND verification_mode = 'AUTO_VERIFIED' AND status IN ('APPROVED', 'LOCKED'))
+        OR (source = 'MANUAL' AND verification_mode = 'REQUIRES_APPROVAL')
+    ),
+    submitted_at TIMESTAMPTZ,
+    approved_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    approved_by_name TEXT,
+    approved_at TIMESTAMPTZ,
+    rejected_reason TEXT,
+    locked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_time_logs_project_employee ON time_logs (project_id, employee_id);
 CREATE INDEX IF NOT EXISTS idx_time_logs_logged_date ON time_logs (logged_date);
 
--- 7. Active Live Timers (Single open timer per employee)
+-- 7. Active Live Timers (Single open timer per employee; project_id NULL = Other)
 CREATE TABLE IF NOT EXISTS active_timers (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
     change_request_id TEXT REFERENCES change_requests(id) ON DELETE SET NULL,
-    work_type TEXT NOT NULL DEFAULT 'BASELINE' CHECK (work_type IN ('BASELINE', 'CHANGE_REQUEST')),
+    task_category_id TEXT REFERENCES task_categories(id) ON DELETE SET NULL,
+    work_type TEXT NOT NULL DEFAULT 'BASELINE' CHECK (work_type IN ('BASELINE', 'CHANGE_REQUEST', 'OTHER')),
+    work_category TEXT NOT NULL DEFAULT 'BILLABLE' CHECK (work_category IN ('BILLABLE', 'NON_BILLABLE')),
+    is_billable BOOLEAN NOT NULL DEFAULT TRUE,
     status TEXT NOT NULL CHECK (status IN ('RUNNING', 'PAUSED')),
     first_started_at TIMESTAMPTZ,
     start_time TIMESTAMPTZ,

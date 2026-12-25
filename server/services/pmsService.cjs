@@ -5,8 +5,28 @@ const { createNotification } = require('./notifications.cjs');
 
 const PROJECT_STATUSES = ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'];
 const PAY_MODELS = ['FLAT', 'HOURLY'];
-const WORK_TYPES = ['BASELINE', 'CHANGE_REQUEST'];
+const WORK_TYPES = ['BASELINE', 'CHANGE_REQUEST', 'OTHER'];
+const WORK_CATEGORIES = ['BILLABLE', 'NON_BILLABLE'];
+const TIME_LOG_STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'LOCKED'];
 const PAYOUT_STATUSES = ['PENDING', 'APPROVED', 'PAID'];
+
+function normalizeWorkCategory(input = {}, fallbackBillable = true) {
+    if (input.workCategory !== undefined && input.workCategory !== null && input.workCategory !== '') {
+        const cat = String(input.workCategory).trim().toUpperCase();
+        if (!WORK_CATEGORIES.includes(cat)) {
+            const err = new Error('workCategory must be BILLABLE or NON_BILLABLE');
+            err.status = 400;
+            throw err;
+        }
+        return { workCategory: cat, isBillable: cat === 'BILLABLE' };
+    }
+    if (input.isBillable !== undefined && input.isBillable !== null) {
+        const billable = Boolean(input.isBillable);
+        return { workCategory: billable ? 'BILLABLE' : 'NON_BILLABLE', isBillable: billable };
+    }
+    const billable = Boolean(fallbackBillable);
+    return { workCategory: billable ? 'BILLABLE' : 'NON_BILLABLE', isBillable: billable };
+}
 const PAYOUT_STATUS_RANK = { PENDING: 0, APPROVED: 1, PAID: 2 };
 
 function assertValidPayoutTransition(currentStatus, nextStatus) {
@@ -28,7 +48,12 @@ const toNum = v => Number(v || 0);
 const toIso = v => (v instanceof Date ? v.toISOString() : (v ?? null));
 const toDateStr = v => {
     if (!v) return null;
-    if (v instanceof Date) return v.toISOString().slice(0, 10);
+    if (v instanceof Date) {
+        const y = v.getFullYear();
+        const m = String(v.getMonth() + 1).padStart(2, '0');
+        const d = String(v.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
     return String(v).slice(0, 10);
 };
 const isValidDateStr = v => {
@@ -163,23 +188,42 @@ function mapCrAssignment(r) {
 }
 
 function mapTimeLog(r) {
+    const isBillable = r.is_billable !== undefined ? Boolean(r.is_billable) : r.work_category !== 'NON_BILLABLE';
+    const isOtherProject = !r.project_id;
     return {
         id: r.id,
-        projectId: r.project_id,
-        projectTitle: r.project_title,
-        projectCode: r.project_code,
+        projectId: r.project_id || null,
+        projectTitle: r.project_title || (isOtherProject ? 'Other' : r.project_id),
+        projectCode: r.project_code || '',
+        clientId: r.client_id || null,
+        clientName: r.client_name || null,
         employeeId: r.employee_id,
         employeeCode: r.employee_code,
         employeeName: r.employee_name,
         changeRequestId: r.change_request_id || null,
         changeRequestTitle: r.change_request_title || null,
+        taskCategoryId: r.task_category_id || null,
+        taskCategoryName: r.task_category_name || null,
         workType: r.work_type,
+        workCategory: r.work_category || (isBillable ? 'BILLABLE' : 'NON_BILLABLE'),
+        isBillable,
         hoursLogged: toNum(r.hours_logged),
         durationMs: Number(r.duration_ms || 0),
         loggedDate: toDateStr(r.logged_date),
+        startTime: toIso(r.start_time),
+        endTime: toIso(r.end_time),
         notes: r.notes || '',
         source: r.source,
+        verificationMode: r.verification_mode || (r.source === 'TIMER' ? 'AUTO_VERIFIED' : 'REQUIRES_APPROVAL'),
+        status: r.status || 'APPROVED',
+        submittedAt: toIso(r.submitted_at),
+        approvedBy: r.approved_by || null,
+        approvedByName: r.approved_by_name || null,
+        approvedAt: toIso(r.approved_at),
+        rejectedReason: r.rejected_reason || null,
+        lockedAt: toIso(r.locked_at),
         createdAt: toIso(r.created_at),
+        updatedAt: toIso(r.updated_at || r.created_at),
     };
 }
 
@@ -354,7 +398,7 @@ async function getClientProjectsWithMetrics(clientId) {
                           FROM change_request_assignments cra
                           JOIN change_requests cr ON cr.id = cra.change_request_id
                           WHERE cr.project_id = p.id), 0) AS cr_payouts,
-                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id), 0) AS hours_logged
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.status IN ('APPROVED', 'LOCKED')), 0) AS hours_logged
          FROM projects p
          JOIN clients c ON c.id = p.client_id
          WHERE p.client_id = $1
@@ -423,10 +467,32 @@ async function createProjectWithManualSetup(input, createdBy) {
     const clientId = String(input.clientId || '').trim();
     const projectCode = String(input.projectCode || '').trim() || `PRJ-${Date.now().toString().slice(-6)}`;
 
-    if (!title || !clientId || !input.startDate) {
+    const startDate = String(input.startDate || '').trim();
+    const endDate = input.endDate !== undefined && input.endDate !== null && String(input.endDate).trim() !== ''
+        ? String(input.endDate).trim()
+        : null;
+
+    if (!title || !clientId || !startDate) {
         const err = new Error('clientId, title, and startDate are required');
         err.status = 400;
         throw err;
+    }
+    if (!isValidDateStr(startDate)) {
+        const err = new Error('startDate must be a valid YYYY-MM-DD date');
+        err.status = 400;
+        throw err;
+    }
+    if (endDate !== null) {
+        if (!isValidDateStr(endDate)) {
+            const err = new Error('endDate must be a valid YYYY-MM-DD date');
+            err.status = 400;
+            throw err;
+        }
+        if (endDate < startDate) {
+            const err = new Error('endDate cannot be before startDate');
+            err.status = 400;
+            throw err;
+        }
     }
 
     if (input.status !== undefined && !PROJECT_STATUSES.includes(input.status)) {
@@ -472,8 +538,8 @@ async function createProjectWithManualSetup(input, createdBy) {
                 manualProjectCost,
                 manualExchangeRate,
                 status,
-                input.startDate,
-                input.endDate || null,
+                startDate,
+                endDate,
                 input.description ? String(input.description).trim() : null,
                 createdBy || null,
             ]
@@ -553,7 +619,7 @@ async function listProjects() {
                           FROM change_request_assignments cra
                           JOIN change_requests cr ON cr.id = cra.change_request_id
                           WHERE cr.project_id = p.id), 0) AS cr_payouts,
-                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id), 0) AS hours_logged
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.status IN ('APPROVED', 'LOCKED')), 0) AS hours_logged
          FROM projects p
          JOIN clients c ON c.id = p.client_id
          ORDER BY p.created_at DESC`
@@ -640,12 +706,26 @@ async function updateProject(id, updates) {
         : existing.hourlyClientRate;
     const status = updates.status !== undefined ? updates.status : existing.status;
     const startDate = updates.startDate !== undefined ? String(updates.startDate || '').trim() : existing.startDate;
-    if (!startDate) {
-        const err = new Error('startDate cannot be empty');
+    if (!startDate || !isValidDateStr(startDate)) {
+        const err = new Error('startDate must be a valid YYYY-MM-DD date');
         err.status = 400;
         throw err;
     }
-    const endDate = updates.endDate !== undefined ? (updates.endDate || null) : existing.endDate;
+    const endDate = updates.endDate !== undefined
+        ? (updates.endDate !== null && String(updates.endDate).trim() !== '' ? String(updates.endDate).trim() : null)
+        : existing.endDate;
+    if (endDate !== null) {
+        if (!isValidDateStr(endDate)) {
+            const err = new Error('endDate must be a valid YYYY-MM-DD date');
+            err.status = 400;
+            throw err;
+        }
+        if (endDate < startDate) {
+            const err = new Error('endDate cannot be before startDate');
+            err.status = 400;
+            throw err;
+        }
+    }
     const description = updates.description !== undefined ? (updates.description || null) : (existing.description || null);
 
     const { rows } = await db.query(
@@ -1133,7 +1213,7 @@ async function getProjectTeamAndPayouts(projectId) {
              ORDER BY cra.assigned_at ASC`,
             [projectId]
         ),
-        db.query('SELECT * FROM time_logs WHERE project_id = $1', [projectId]),
+        db.query("SELECT * FROM time_logs WHERE project_id = $1 AND status IN ('APPROVED', 'LOCKED')", [projectId]),
         db.query(
             `WITH totals AS (
                  SELECT p.base_revenue_locked::numeric(14,2) AS base_revenue_locked,
@@ -1325,8 +1405,8 @@ async function getEmployeeProjects(employeeId) {
                           FROM change_request_assignments cra
                           JOIN change_requests cr ON cr.id = cra.change_request_id
                           WHERE cr.project_id = p.id AND cra.employee_id = $1), 0)::int AS cr_count,
-                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.employee_id = $1 AND tl.work_type = 'BASELINE'), 0) AS base_hours,
-                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.employee_id = $1 AND tl.work_type = 'CHANGE_REQUEST'), 0) AS cr_hours
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.employee_id = $1 AND tl.work_type = 'BASELINE' AND tl.status IN ('APPROVED', 'LOCKED')), 0) AS base_hours,
+                COALESCE((SELECT SUM(tl.hours_logged) FROM time_logs tl WHERE tl.project_id = p.id AND tl.employee_id = $1 AND tl.work_type = 'CHANGE_REQUEST' AND tl.status IN ('APPROVED', 'LOCKED')), 0) AS cr_hours
          FROM projects p
          JOIN clients c ON c.id = p.client_id
          LEFT JOIN project_assignments pa ON pa.project_id = p.id AND pa.employee_id = $1
@@ -1378,8 +1458,9 @@ async function getEmployeeProjectWorkspace(projectId, employeeId) {
     if (!proj) return null;
 
     const logs = await listTimeLogs({ projectId, employeeId });
-    const baseHoursLogged = round2(logs.filter(l => l.workType === 'BASELINE').reduce((s, l) => s + l.hoursLogged, 0));
-    const crHoursLogged = round2(logs.filter(l => l.workType === 'CHANGE_REQUEST').reduce((s, l) => s + l.hoursLogged, 0));
+    const approvedLogs = logs.filter(l => l.status === 'APPROVED' || l.status === 'LOCKED');
+    const baseHoursLogged = round2(approvedLogs.filter(l => l.workType === 'BASELINE').reduce((s, l) => s + l.hoursLogged, 0));
+    const crHoursLogged = round2(approvedLogs.filter(l => l.workType === 'CHANGE_REQUEST').reduce((s, l) => s + l.hoursLogged, 0));
     const projectBasePay = access.coreAssignment ? toNum(access.coreAssignment.fixed_pay_amount) : 0;
     const crAssignments = access.crAssignments.map(r => ({
         id: r.id,
@@ -1433,28 +1514,38 @@ async function getEmployeeProjectWorkspace(projectId, employeeId) {
 }
 
 async function createTimeLog(input, requestingUser) {
-    const projectId = String(input.projectId || '').trim();
+    const rawProjectId = input.projectId !== undefined && input.projectId !== null
+        ? String(input.projectId).trim()
+        : '';
+    const projectId = (!rawProjectId || rawProjectId.toUpperCase() === 'OTHER') ? null : rawProjectId;
     const employeeId = requestingUser.role === 'ADMIN' && input.employeeId !== undefined && input.employeeId !== null && input.employeeId !== ''
         ? String(input.employeeId).trim()
         : requestingUser.id;
     if (input.workType !== undefined && input.workType !== null && !WORK_TYPES.includes(input.workType)) {
-        const err = new Error('workType must be BASELINE or CHANGE_REQUEST');
+        const err = new Error('workType must be BASELINE, CHANGE_REQUEST, or OTHER');
         err.status = 400;
         throw err;
     }
-    const workType = input.workType !== undefined && input.workType !== null ? input.workType : 'BASELINE';
+    const workType = input.workType !== undefined && input.workType !== null
+        ? input.workType
+        : (projectId ? 'BASELINE' : 'OTHER');
     const rawCrId = input.changeRequestId !== undefined && input.changeRequestId !== null
         ? String(input.changeRequestId).trim()
         : '';
-    if (workType === 'BASELINE' && rawCrId) {
-        const err = new Error('changeRequestId must be omitted when workType is BASELINE');
+    if (workType !== 'CHANGE_REQUEST' && rawCrId) {
+        const err = new Error('changeRequestId must be omitted unless workType is CHANGE_REQUEST');
+        err.status = 400;
+        throw err;
+    }
+    if (!projectId && workType === 'CHANGE_REQUEST') {
+        const err = new Error('changeRequestId requires an assigned project');
         err.status = 400;
         throw err;
     }
     const changeRequestId = workType === 'CHANGE_REQUEST' && rawCrId ? rawCrId : null;
 
     const loggedDate = input.loggedDate === undefined || input.loggedDate === null || input.loggedDate === ''
-        ? new Date().toISOString().slice(0, 10)
+        ? toDateStr(new Date())
         : String(input.loggedDate).trim();
     if (!isValidDateStr(loggedDate)) {
         const err = new Error('loggedDate must be a valid YYYY-MM-DD date');
@@ -1483,33 +1574,33 @@ async function createTimeLog(input, requestingUser) {
     if (!durationMs && hoursLogged > 0) durationMs = Math.round(hoursLogged * 3600000);
     if (!hoursLogged && durationMs > 0) hoursLogged = round2(durationMs / 3600000);
 
-    if (!projectId || hoursLogged <= 0 || hoursLogged > 24) {
-        const err = new Error('Valid projectId and hoursLogged (0 < hours <= 24) are required');
+    if (hoursLogged <= 0 || hoursLogged > 24) {
+        const err = new Error('hoursLogged must be greater than 0 and at most 24');
         err.status = 400;
         throw err;
     }
 
-    const [projRes, empRes] = await Promise.all([
-        db.query('SELECT id FROM projects WHERE id = $1', [projectId]),
-        db.query('SELECT id FROM users WHERE id = $1', [employeeId]),
-    ]);
-    if (projRes.rows.length === 0) {
-        const err = new Error('Project not found');
-        err.status = 404;
-        throw err;
-    }
+    const empRes = await db.query('SELECT id FROM users WHERE id = $1', [employeeId]);
     if (empRes.rows.length === 0) {
         const err = new Error('Employee not found');
         err.status = 404;
         throw err;
     }
 
-    if (requestingUser.role !== 'ADMIN') {
-        const access = await getEmployeeProjectAccess(projectId, employeeId);
-        if (!access.hasAccess) {
-            const err = new Error('You are not assigned to this project');
-            err.status = 403;
+    if (projectId) {
+        const projRes = await db.query('SELECT id FROM projects WHERE id = $1', [projectId]);
+        if (projRes.rows.length === 0) {
+            const err = new Error('Project not found');
+            err.status = 404;
             throw err;
+        }
+        if (requestingUser.role !== 'ADMIN') {
+            const access = await getEmployeeProjectAccess(projectId, employeeId);
+            if (!access.hasAccess) {
+                const err = new Error('You are not assigned to this project');
+                err.status = 403;
+                throw err;
+            }
         }
     }
 
@@ -1530,12 +1621,83 @@ async function createTimeLog(input, requestingUser) {
         }
     }
 
+    const { workCategory, isBillable } = normalizeWorkCategory(input, true);
     const id = newId('tl');
     const source = input.source === 'TIMER' ? 'TIMER' : 'MANUAL';
+    const verificationMode = source === 'TIMER' ? 'AUTO_VERIFIED' : 'REQUIRES_APPROVAL';
+    const nowIso = new Date().toISOString();
+
+    let status = 'APPROVED';
+    if (source === 'TIMER') {
+        // Live timer records are always automatically verified
+        status = 'APPROVED';
+    } else if (requestingUser.role === 'ADMIN' && input.status && TIME_LOG_STATUSES.includes(input.status)) {
+        status = input.status;
+    } else if (requestingUser.role !== 'ADMIN') {
+        // Employee manual entries always require admin approval
+        status = input.status === 'DRAFT' ? 'DRAFT' : 'SUBMITTED';
+    }
+
+    const startTime = input.startTime ? String(input.startTime) : null;
+    const endTime = input.endTime ? String(input.endTime) : null;
+    const submittedAt = status === 'SUBMITTED' ? nowIso : null;
+    const approvedBy = status === 'APPROVED' && source === 'MANUAL' ? requestingUser.id : null;
+    const approvedByName = status === 'APPROVED'
+        ? (source === 'TIMER' ? 'Auto-verified (Live)' : (requestingUser.name || requestingUser.email || 'Admin'))
+        : null;
+    const approvedAt = status === 'APPROVED' ? nowIso : null;
+
+    const rawTaskCatId = input.taskCategoryId !== undefined && input.taskCategoryId !== null
+        ? String(input.taskCategoryId).trim()
+        : '';
+    const taskCategoryId = (!rawTaskCatId || rawTaskCatId.toUpperCase() === 'OTHER') ? null : rawTaskCatId;
+    if (taskCategoryId) {
+        const { rows: catRows } = await db.query(
+            'SELECT id, is_notes_required FROM task_categories WHERE id = $1',
+            [taskCategoryId]
+        );
+        if (catRows.length === 0) {
+            const err = new Error('Unknown taskCategoryId');
+            err.status = 400;
+            throw err;
+        }
+        if (catRows[0].is_notes_required && !String(input.notes || '').trim()) {
+            const err = new Error('Notes are required for the selected task category');
+            err.status = 400;
+            throw err;
+        }
+    }
+
     await db.query(
-        `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, work_type, hours_logged, duration_ms, logged_date, notes, source)
-         VALUES ($1, $2, $3, $4, $5, $6::numeric(8,2), $7, $8, $9, $10)`,
-        [id, projectId, employeeId, changeRequestId, workType, round2(hoursLogged), Math.round(durationMs), loggedDate, input.notes || '', source]
+        `INSERT INTO time_logs (
+            id, project_id, employee_id, change_request_id, task_category_id, work_type, work_category, is_billable,
+            hours_logged, duration_ms, logged_date, start_time, end_time, notes, source, verification_mode,
+            status, submitted_at, approved_by, approved_by_name, approved_at, updated_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::numeric(8,2), $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW())`,
+        [
+            id,
+            projectId,
+            employeeId,
+            changeRequestId,
+            taskCategoryId,
+            workType,
+            workCategory,
+            isBillable,
+            round2(hoursLogged),
+            Math.round(durationMs),
+            loggedDate,
+            startTime,
+            endTime,
+            input.notes || '',
+            source,
+            verificationMode,
+            status,
+            submittedAt,
+            approvedBy,
+            approvedByName,
+            approvedAt,
+        ]
     );
 
     const logs = await listTimeLogs({ id });
@@ -1551,16 +1713,49 @@ async function listTimeLogs(filters = {}) {
         clauses.push(`tl.id = $${params.length}`);
     }
     if (filters.projectId) {
-        params.push(filters.projectId);
-        clauses.push(`tl.project_id = $${params.length}`);
+        if (String(filters.projectId).toUpperCase() === 'OTHER') {
+            clauses.push('tl.project_id IS NULL');
+        } else {
+            params.push(filters.projectId);
+            clauses.push(`tl.project_id = $${params.length}`);
+        }
+    }
+    if (filters.clientId) {
+        params.push(filters.clientId);
+        clauses.push(`p.client_id = $${params.length}`);
     }
     if (filters.employeeId) {
         params.push(filters.employeeId);
         clauses.push(`tl.employee_id = $${params.length}`);
     }
+    if (filters.taskCategoryId) {
+        if (String(filters.taskCategoryId).toUpperCase() === 'OTHER') {
+            clauses.push('tl.task_category_id IS NULL');
+        } else {
+            params.push(filters.taskCategoryId);
+            clauses.push(`tl.task_category_id = $${params.length}`);
+        }
+    }
     if (filters.workType && WORK_TYPES.includes(filters.workType)) {
         params.push(filters.workType);
         clauses.push(`tl.work_type = $${params.length}`);
+    }
+    if (filters.workCategory && WORK_CATEGORIES.includes(String(filters.workCategory).toUpperCase())) {
+        params.push(String(filters.workCategory).toUpperCase());
+        clauses.push(`tl.work_category = $${params.length}`);
+    }
+    if (filters.isBillable !== undefined && filters.isBillable !== null && filters.isBillable !== '') {
+        const flag = filters.isBillable === true || filters.isBillable === 'true' || filters.isBillable === 'BILLABLE';
+        params.push(flag);
+        clauses.push(`tl.is_billable = $${params.length}`);
+    }
+    if (filters.status && TIME_LOG_STATUSES.includes(String(filters.status).toUpperCase())) {
+        params.push(String(filters.status).toUpperCase());
+        clauses.push(`tl.status = $${params.length}`);
+    }
+    if (filters.source && (filters.source === 'MANUAL' || filters.source === 'TIMER')) {
+        params.push(filters.source);
+        clauses.push(`tl.source = $${params.length}`);
     }
     if (filters.startDate) {
         params.push(filters.startDate);
@@ -1576,18 +1771,183 @@ async function listTimeLogs(filters = {}) {
         `SELECT tl.*,
                 p.title AS project_title,
                 p.project_code,
+                p.client_id,
+                c.client_name,
                 u.employee_code,
                 u.name AS employee_name,
-                cr.title AS change_request_title
+                cr.title AS change_request_title,
+                tc.name AS task_category_name
          FROM time_logs tl
-         JOIN projects p ON p.id = tl.project_id
+         LEFT JOIN projects p ON p.id = tl.project_id
+         LEFT JOIN clients c ON c.id = p.client_id
          JOIN users u ON u.id = tl.employee_id
          LEFT JOIN change_requests cr ON cr.id = tl.change_request_id
+         LEFT JOIN task_categories tc ON tc.id = tl.task_category_id
          ${where}
          ORDER BY tl.logged_date DESC, tl.created_at DESC`,
         params
     );
     return rows.map(mapTimeLog);
+}
+
+async function updateTimeLog(id, updates, requestingUser) {
+    const { rows } = await db.query('SELECT * FROM time_logs WHERE id = $1', [id]);
+    if (rows.length === 0) return null;
+    const existing = rows[0];
+    const isAdmin = requestingUser.role === 'ADMIN';
+
+    if (!isAdmin && existing.employee_id !== requestingUser.id) {
+        const err = new Error('You can only update your own time logs');
+        err.status = 403;
+        throw err;
+    }
+    if (!isAdmin && !['DRAFT', 'REJECTED'].includes(existing.status)) {
+        const err = new Error('Only draft or rejected entries can be edited by employees');
+        err.status = 409;
+        throw err;
+    }
+
+    const nowIso = new Date().toISOString();
+    let status = existing.status;
+    let submittedAt = existing.submitted_at;
+    let approvedBy = existing.approved_by;
+    let approvedByName = existing.approved_by_name;
+    let approvedAt = existing.approved_at;
+    let rejectedReason = existing.rejected_reason;
+    let lockedAt = existing.locked_at;
+
+    if (updates.status !== undefined) {
+        const nextStatus = String(updates.status).toUpperCase();
+        if (!TIME_LOG_STATUSES.includes(nextStatus)) {
+            const err = new Error('Invalid status');
+            err.status = 400;
+            throw err;
+        }
+        if (existing.source === 'TIMER' && !['APPROVED', 'LOCKED'].includes(nextStatus)) {
+            const err = new Error('Live timer entries are automatically verified and can only be APPROVED or LOCKED');
+            err.status = 409;
+            throw err;
+        }
+        if (!isAdmin && !['DRAFT', 'SUBMITTED'].includes(nextStatus)) {
+            const err = new Error('Only admins can approve, reject, or lock time logs');
+            err.status = 403;
+            throw err;
+        }
+        status = nextStatus;
+        if (nextStatus === 'SUBMITTED') {
+            submittedAt = nowIso;
+            rejectedReason = null;
+        } else if (nextStatus === 'APPROVED') {
+            approvedBy = requestingUser.id;
+            approvedByName = requestingUser.name || requestingUser.email || 'Admin';
+            approvedAt = nowIso;
+            rejectedReason = null;
+        } else if (nextStatus === 'REJECTED') {
+            approvedBy = requestingUser.id;
+            approvedByName = requestingUser.name || requestingUser.email || 'Admin';
+            approvedAt = nowIso;
+            rejectedReason = updates.rejectedReason ? String(updates.rejectedReason).trim() : (existing.rejected_reason || null);
+        } else if (nextStatus === 'LOCKED') {
+            lockedAt = nowIso;
+            if (!approvedAt) {
+                approvedBy = requestingUser.id;
+                approvedByName = requestingUser.name || requestingUser.email || 'Admin';
+                approvedAt = nowIso;
+            }
+        }
+    }
+
+    const { workCategory, isBillable } = (updates.workCategory !== undefined || updates.isBillable !== undefined)
+        ? normalizeWorkCategory(updates, existing.is_billable)
+        : { workCategory: existing.work_category || (existing.is_billable ? 'BILLABLE' : 'NON_BILLABLE'), isBillable: Boolean(existing.is_billable) };
+
+    const notes = updates.notes !== undefined ? String(updates.notes) : (existing.notes || '');
+    const hoursLogged = updates.hoursLogged !== undefined ? round2(Number(updates.hoursLogged)) : toNum(existing.hours_logged);
+    if (!Number.isFinite(hoursLogged) || hoursLogged <= 0 || hoursLogged > 24) {
+        const err = new Error('hoursLogged must be between 0 and 24');
+        err.status = 400;
+        throw err;
+    }
+    const durationMs = updates.durationMs !== undefined
+        ? Math.round(Number(updates.durationMs))
+        : (updates.hoursLogged !== undefined ? Math.round(hoursLogged * 3600000) : Number(existing.duration_ms || 0));
+
+    await db.query(
+        `UPDATE time_logs
+         SET work_category = $2,
+             is_billable = $3,
+             hours_logged = $4::numeric(8,2),
+             duration_ms = $5,
+             notes = $6,
+             status = $7,
+             submitted_at = $8,
+             approved_by = $9,
+             approved_by_name = $10,
+             approved_at = $11,
+             rejected_reason = $12,
+             locked_at = $13,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [id, workCategory, isBillable, hoursLogged, durationMs, notes, status, submittedAt, approvedBy, approvedByName, approvedAt, rejectedReason, lockedAt]
+    );
+
+    const updated = await listTimeLogs({ id });
+    return updated[0] || null;
+}
+
+async function lockTimeLogsInRange(dateFrom, dateTo, requestingUser) {
+    if (!isValidDateStr(dateFrom) || !isValidDateStr(dateTo)) {
+        const err = new Error('dateFrom and dateTo must be valid YYYY-MM-DD dates');
+        err.status = 400;
+        throw err;
+    }
+    const { rows: lockedRows } = await db.query(
+        `UPDATE time_logs
+         SET status = 'LOCKED', locked_at = NOW(), updated_at = NOW()
+         WHERE logged_date >= $1 AND logged_date <= $2 AND status = 'APPROVED'
+         RETURNING id`,
+        [dateFrom, dateTo]
+    );
+    const { rows: skippedRows } = await db.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM time_logs
+         WHERE logged_date >= $1 AND logged_date <= $2 AND status <> 'LOCKED'`,
+        [dateFrom, dateTo]
+    );
+    return {
+        locked: lockedRows.length,
+        skipped: skippedRows[0] ? skippedRows[0].cnt : 0,
+        lockedBy: requestingUser.name || requestingUser.email,
+    };
+}
+
+async function bulkUpdateTimeLogStatus(ids, nextStatus, requestingUser, reason = null) {
+    if (!Array.isArray(ids) || ids.length === 0) {
+        const err = new Error('ids must be a non-empty array');
+        err.status = 400;
+        throw err;
+    }
+    const status = String(nextStatus || '').toUpperCase();
+    if (!['APPROVED', 'REJECTED', 'LOCKED'].includes(status)) {
+        const err = new Error('status must be APPROVED, REJECTED, or LOCKED');
+        err.status = 400;
+        throw err;
+    }
+    const adminName = requestingUser.name || requestingUser.email || 'Admin';
+    const { rows } = await db.query(
+        `UPDATE time_logs
+         SET status = $2,
+             approved_by = COALESCE(approved_by, $3),
+             approved_by_name = COALESCE(approved_by_name, $4),
+             approved_at = CASE WHEN $2 IN ('APPROVED', 'REJECTED') THEN NOW() ELSE COALESCE(approved_at, NOW()) END,
+             rejected_reason = CASE WHEN $2 = 'REJECTED' THEN $5 ELSE NULL END,
+             locked_at = CASE WHEN $2 = 'LOCKED' THEN NOW() ELSE locked_at END,
+             updated_at = NOW()
+         WHERE id = ANY($1::text[])
+         RETURNING id`,
+        [ids, status, requestingUser.id, adminName, reason || null]
+    );
+    return { updated: rows.length };
 }
 
 async function deleteTimeLog(id, requestingUser) {
@@ -1683,7 +2043,8 @@ async function generateSixMonthAuditReport(startDateStr, endDateStr) {
              FROM time_logs tl
              JOIN users u ON u.id = tl.employee_id
              WHERE tl.project_id = ANY($1::text[])
-               AND tl.logged_date >= $2 AND tl.logged_date <= $3`,
+               AND tl.logged_date >= $2 AND tl.logged_date <= $3
+               AND tl.status IN ('APPROVED', 'LOCKED')`,
             [projectIds, startDateStr, endDateStr]
         ),
     ]);
@@ -1969,6 +2330,9 @@ module.exports = {
     getEmployeeProjectWorkspace,
     createTimeLog,
     listTimeLogs,
+    updateTimeLog,
+    lockTimeLogsInRange,
+    bulkUpdateTimeLogStatus,
     deleteTimeLog,
     generateSixMonthAuditReport,
     listPayoutLedger,

@@ -57,18 +57,23 @@ const RecentEntries: React.FC = () => {
                             {logs.map(log => (
                                 <tr
                                     key={log.id}
-                                    onClick={() => navigate(`/employee/projects/${log.projectId}`)}
-                                    className="cursor-pointer hover:bg-paper-2/60 transition-colors"
+                                    onClick={() => log.projectId && navigate(`/employee/projects/${log.projectId}`)}
+                                    className={log.projectId ? 'cursor-pointer hover:bg-paper-2/60 transition-colors' : ''}
                                 >
                                     <td className="font-mono text-xs text-ink-2 whitespace-nowrap">{log.loggedDate}</td>
                                     <td>
-                                        <div className="text-xs font-mono text-accent">{log.projectCode}</div>
-                                        <div className="font-medium text-ink">{log.projectTitle}</div>
+                                        {log.projectCode && (
+                                            <div className="text-xs font-mono text-accent">{log.projectCode}</div>
+                                        )}
+                                        <div className="font-medium text-ink">{log.projectTitle || 'Other'}</div>
                                         {log.notes && (
                                             <div className="text-xs text-muted-ink truncate max-w-xs">{log.notes}</div>
                                         )}
                                     </td>
                                     <td>
+                                        {log.taskCategoryName && (
+                                            <div className="text-xs font-medium text-ink mb-0.5">{log.taskCategoryName}</div>
+                                        )}
                                         <span
                                             className={`erp-chip ${
                                                 log.workType === 'CHANGE_REQUEST'

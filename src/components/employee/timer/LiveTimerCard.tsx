@@ -8,6 +8,7 @@ interface LiveTimerCardProps {
     elapsedSeconds: number;
     project?: string;
     task?: string;
+    isBillable?: boolean;
     onStart: () => void;
     onPause: () => void;
     onStop: () => void;
@@ -20,6 +21,7 @@ const LiveTimerCard: React.FC<LiveTimerCardProps> = ({
     elapsedSeconds,
     project,
     task,
+    isBillable = true,
     onStart,
     onPause,
     onStop,
@@ -98,7 +100,12 @@ const LiveTimerCard: React.FC<LiveTimerCardProps> = ({
                         <span className="font-semibold">{project || "Select project"}</span>
                         <span className="text-muted-ink">|</span>
                         <span className="text-ink-2">{task || "Select category"}</span>
-                        <span className="text-xs font-medium px-2 py-0.5 bg-success-soft text-success rounded">Billable</span>
+                        <span className={cn(
+                            'text-xs font-medium px-2 py-0.5 rounded',
+                            isBillable ? 'bg-success-soft text-success' : 'bg-paper-3 text-ink-2',
+                        )}>
+                            {isBillable ? 'Billable' : 'Non-billable'}
+                        </span>
                     </div>
                 )}
 

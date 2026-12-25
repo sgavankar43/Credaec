@@ -16,8 +16,12 @@ import type {
     ProjectStatus,
     ProjectTeamPayoutsResponse,
     SixMonthAuditReport,
+    TaskCategory,
     TimeLog,
+    TimeLogStatus,
+    WorkCategory,
     WorkType,
+    ApprovalRequest,
 } from '../types/schema';
 
 export const pmsService = {
@@ -231,18 +235,71 @@ export const pmsService = {
         return apiClient.get<ProjectTeamPayoutsResponse>(`/projects/${encodeURIComponent(projectId)}/team-payouts`);
     },
 
+    // ── Task Categories ──
+    async listTaskCategories(params?: {
+        includeInactive?: boolean;
+        workCategory?: WorkCategory;
+    }): Promise<TaskCategory[]> {
+        const search = new URLSearchParams();
+        if (params?.includeInactive) search.set('includeInactive', 'true');
+        if (params?.workCategory) search.set('workCategory', params.workCategory);
+        const qs = search.toString();
+        return apiClient.get<TaskCategory[]>(`/categories${qs ? `?${qs}` : ''}`);
+    },
+
+    async createTaskCategory(payload: {
+        name: string;
+        workCategory: WorkCategory;
+        isBillable: boolean;
+        isNotesRequired: boolean;
+        defaultRate?: number | null;
+        status?: 'ACTIVE' | 'INACTIVE';
+    }): Promise<TaskCategory> {
+        return apiClient.post<TaskCategory>('/categories', payload);
+    },
+
+    async updateTaskCategory(
+        id: string,
+        payload: Partial<{
+            name: string;
+            workCategory: WorkCategory;
+            isBillable: boolean;
+            isNotesRequired: boolean;
+            defaultRate: number | null;
+            status: 'ACTIVE' | 'INACTIVE';
+        }>,
+    ): Promise<TaskCategory> {
+        return apiClient.put<TaskCategory>(`/categories/${encodeURIComponent(id)}`, payload);
+    },
+
+    async deleteTaskCategory(id: string): Promise<{ success: boolean }> {
+        return apiClient.delete(`/categories/${encodeURIComponent(id)}`);
+    },
+
     // ── Time Logs ──
     async listTimeLogs(params?: {
         projectId?: string;
+        clientId?: string;
         employeeId?: string;
+        taskCategoryId?: string;
         workType?: WorkType;
+        workCategory?: WorkCategory;
+        isBillable?: boolean;
+        status?: TimeLogStatus;
+        source?: 'MANUAL' | 'TIMER';
         startDate?: string;
         endDate?: string;
     }): Promise<TimeLog[]> {
         const search = new URLSearchParams();
         if (params?.projectId) search.set('projectId', params.projectId);
+        if (params?.clientId) search.set('clientId', params.clientId);
         if (params?.employeeId) search.set('employeeId', params.employeeId);
+        if (params?.taskCategoryId) search.set('taskCategoryId', params.taskCategoryId);
         if (params?.workType) search.set('workType', params.workType);
+        if (params?.workCategory) search.set('workCategory', params.workCategory);
+        if (params?.isBillable !== undefined) search.set('isBillable', String(params.isBillable));
+        if (params?.status) search.set('status', params.status);
+        if (params?.source) search.set('source', params.source);
         if (params?.startDate) search.set('startDate', params.startDate);
         if (params?.endDate) search.set('endDate', params.endDate);
         const qs = search.toString();
@@ -250,20 +307,81 @@ export const pmsService = {
     },
 
     async createTimeLog(payload: {
-        projectId: string;
+        projectId?: string | null;
         employeeId?: string;
         changeRequestId?: string | null;
+        taskCategoryId?: string | null;
         workType: WorkType;
+        workCategory?: WorkCategory;
+        isBillable?: boolean;
         hoursLogged: number;
         durationMs?: number;
         loggedDate?: string;
+        startTime?: string | null;
+        endTime?: string | null;
         notes?: string;
+        source?: 'MANUAL' | 'TIMER';
+        status?: TimeLogStatus;
     }): Promise<TimeLog> {
         return apiClient.post<TimeLog>('/time-logs', payload);
     },
 
+    async updateTimeLog(
+        id: string,
+        payload: Partial<{
+            workCategory: WorkCategory;
+            isBillable: boolean;
+            hoursLogged: number;
+            durationMs: number;
+            notes: string;
+            status: TimeLogStatus;
+            rejectedReason: string | null;
+        }>,
+    ): Promise<TimeLog> {
+        return apiClient.put<TimeLog>(`/time-logs/${encodeURIComponent(id)}`, payload);
+    },
+
+    async bulkUpdateTimeLogStatus(
+        ids: string[],
+        status: 'APPROVED' | 'REJECTED' | 'LOCKED',
+        rejectedReason?: string,
+    ): Promise<{ updated: number }> {
+        return apiClient.post<{ updated: number }>('/time-logs/bulk-status', {
+            ids,
+            status,
+            rejectedReason,
+        });
+    },
+
+    async lockTimeLogs(dateFrom: string, dateTo: string): Promise<{ locked: number; skipped: number }> {
+        return apiClient.post<{ locked: number; skipped: number }>('/time-logs/lock', {
+            dateFrom,
+            dateTo,
+        });
+    },
+
     async deleteTimeLog(id: string): Promise<{ success: boolean }> {
         return apiClient.delete(`/time-logs/${encodeURIComponent(id)}`);
+    },
+
+    // ── Timesheet Approvals (manual entries only) ──
+    async listApprovals(): Promise<ApprovalRequest[]> {
+        return apiClient.get<ApprovalRequest[]>('/approvals');
+    },
+
+    async updateApprovalStatus(
+        id: string,
+        payload: {
+            status: 'APPROVED' | 'REJECTED';
+            rejectedReason?: string;
+            entryIds?: string[];
+        },
+    ): Promise<ApprovalRequest> {
+        return apiClient.put<ApprovalRequest>(`/approvals/${encodeURIComponent(id)}`, payload);
+    },
+
+    async sendApprovalReminders(): Promise<{ notified: number; employees: number }> {
+        return apiClient.post<{ notified: number; employees: number }>('/approvals/remind', {});
     },
 
     // ── 6-Month Audits & Payout Ledger ──

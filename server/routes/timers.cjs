@@ -10,7 +10,16 @@ router.use(authenticate);
 
 const isAdmin = req => req.user.role === 'ADMIN';
 const toIso = v => (v instanceof Date ? v.toISOString() : (v ?? null));
-const toDateStr = v => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10));
+const toDateStr = v => {
+    if (!v) return null;
+    if (v instanceof Date) {
+        const y = v.getFullYear();
+        const m = String(v.getMonth() + 1).padStart(2, '0');
+        const d = String(v.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+    return String(v || '').slice(0, 10);
+};
 const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
 
 function targetUserId(req) {
@@ -33,12 +42,16 @@ function presentTimer(row) {
         id: row.id,
         userId: row.user_id,
         userName: row.user_name || row.user_id,
-        projectId: row.project_id,
-        projectTitle: row.project_title || row.project_id,
+        projectId: row.project_id || null,
+        projectTitle: row.project_title || (row.project_id ? row.project_id : 'Other'),
         projectCode: row.project_code || '',
         changeRequestId: row.change_request_id || null,
         changeRequestTitle: row.change_request_title || null,
+        taskCategoryId: row.task_category_id || null,
+        taskCategoryName: row.task_category_name || null,
         workType: row.work_type,
+        workCategory: row.work_category || (row.is_billable === false ? 'NON_BILLABLE' : 'BILLABLE'),
+        isBillable: row.is_billable !== undefined ? Boolean(row.is_billable) : row.work_category !== 'NON_BILLABLE',
         status: row.status,
         date: toDateStr(row.logged_date),
         firstStartedAt: toIso(row.first_started_at),
@@ -54,11 +67,12 @@ function presentTimer(row) {
 
 async function fetchTimerRowByUser(userId, client = db) {
     const { rows } = await client.query(
-        `SELECT t.*, u.name AS user_name, p.title AS project_title, p.project_code, cr.title AS change_request_title
+        `SELECT t.*, u.name AS user_name, p.title AS project_title, p.project_code, cr.title AS change_request_title, tc.name AS task_category_name
          FROM active_timers t
          JOIN users u ON u.id = t.user_id
-         JOIN projects p ON p.id = t.project_id
+         LEFT JOIN projects p ON p.id = t.project_id
          LEFT JOIN change_requests cr ON cr.id = t.change_request_id
+         LEFT JOIN task_categories tc ON tc.id = t.task_category_id
          WHERE t.user_id = $1`,
         [userId]
     );
@@ -77,11 +91,12 @@ router.get('/active/:userId', async (req, res) => {
 // GET /api/timers/active — Admin live team tracking board
 router.get('/active', requireAdmin, async (req, res) => {
     const { rows } = await db.query(
-        `SELECT t.*, u.name AS user_name, p.title AS project_title, p.project_code, cr.title AS change_request_title
+        `SELECT t.*, u.name AS user_name, p.title AS project_title, p.project_code, cr.title AS change_request_title, tc.name AS task_category_name
          FROM active_timers t
          JOIN users u ON u.id = t.user_id
-         JOIN projects p ON p.id = t.project_id
+         LEFT JOIN projects p ON p.id = t.project_id
          LEFT JOIN change_requests cr ON cr.id = t.change_request_id
+         LEFT JOIN task_categories tc ON tc.id = t.task_category_id
          ORDER BY t.first_started_at DESC`
     );
     res.json(rows.map(presentTimer));
@@ -90,12 +105,22 @@ router.get('/active', requireAdmin, async (req, res) => {
 // POST /api/timers/start
 router.post('/start', async (req, res) => {
     const userId = targetUserId(req);
-    const { projectId, workType: rawWorkType, changeRequestId: rawCrId, notes } = req.body || {};
-    const workType = rawWorkType === 'CHANGE_REQUEST' ? 'CHANGE_REQUEST' : 'BASELINE';
+    const { projectId: rawProjectId, workType: rawWorkType, workCategory: rawWorkCategory, isBillable: rawIsBillable, changeRequestId: rawCrId, taskCategoryId: rawTaskCatId, notes } = req.body || {};
+    const trimmedProjectId = rawProjectId !== undefined && rawProjectId !== null ? String(rawProjectId).trim() : '';
+    const projectId = (!trimmedProjectId || trimmedProjectId.toUpperCase() === 'OTHER') ? null : trimmedProjectId;
+    const trimmedTaskCatId = rawTaskCatId !== undefined && rawTaskCatId !== null ? String(rawTaskCatId).trim() : '';
+    const taskCategoryId = (!trimmedTaskCatId || trimmedTaskCatId.toUpperCase() === 'OTHER') ? null : trimmedTaskCatId;
+    const workType = ['BASELINE', 'CHANGE_REQUEST', 'OTHER'].includes(rawWorkType)
+        ? rawWorkType
+        : (projectId ? 'BASELINE' : 'OTHER');
+    const isBillable = rawWorkCategory
+        ? String(rawWorkCategory).toUpperCase() !== 'NON_BILLABLE'
+        : (rawIsBillable !== undefined ? Boolean(rawIsBillable) : true);
+    const workCategory = isBillable ? 'BILLABLE' : 'NON_BILLABLE';
     const changeRequestId = workType === 'CHANGE_REQUEST' && rawCrId ? String(rawCrId) : null;
 
-    if (!projectId) {
-        return res.status(400).json({ error: 'projectId is required' });
+    if (!projectId && workType === 'CHANGE_REQUEST') {
+        return res.status(400).json({ error: 'Change requests require an assigned project' });
     }
 
     const { rows: userRows } = await db.query('SELECT id, name FROM users WHERE id = $1', [userId]);
@@ -104,16 +129,19 @@ router.post('/start', async (req, res) => {
     }
     const user = userRows[0];
 
-    const { rows: projRows } = await db.query('SELECT id, title FROM projects WHERE id = $1', [projectId]);
-    if (projRows.length === 0) {
-        return res.status(400).json({ error: 'Unknown projectId' });
-    }
-    const project = projRows[0];
+    let projectTitle = 'Other';
+    if (projectId) {
+        const { rows: projRows } = await db.query('SELECT id, title FROM projects WHERE id = $1', [projectId]);
+        if (projRows.length === 0) {
+            return res.status(400).json({ error: 'Unknown projectId' });
+        }
+        projectTitle = projRows[0].title;
 
-    if (!isAdmin(req)) {
-        const access = await pmsService.getEmployeeProjectAccess(projectId, userId);
-        if (!access.hasAccess) {
-            return res.status(403).json({ error: 'You are not assigned to this project' });
+        if (!isAdmin(req)) {
+            const access = await pmsService.getEmployeeProjectAccess(projectId, userId);
+            if (!access.hasAccess) {
+                return res.status(403).json({ error: 'You are not assigned to this project' });
+            }
         }
     }
 
@@ -124,6 +152,19 @@ router.post('/start', async (req, res) => {
         const { rows: crRows } = await db.query('SELECT id FROM change_requests WHERE id = $1 AND project_id = $2', [changeRequestId, projectId]);
         if (crRows.length === 0) {
             return res.status(400).json({ error: 'Change request does not belong to this project' });
+        }
+    }
+
+    if (taskCategoryId) {
+        const { rows: catRows } = await db.query(
+            'SELECT id, is_notes_required FROM task_categories WHERE id = $1',
+            [taskCategoryId]
+        );
+        if (catRows.length === 0) {
+            return res.status(400).json({ error: 'Unknown taskCategoryId' });
+        }
+        if (catRows[0].is_notes_required && !String(notes || '').trim()) {
+            return res.status(400).json({ error: 'Notes are required for the selected task category' });
         }
     }
 
@@ -139,20 +180,22 @@ router.post('/start', async (req, res) => {
             if (existingMs >= 1000) {
                 const logId = `tl_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
                 const hours = round2(existingMs / 3600000) || 0.01;
+                const existingBillable = existing.is_billable !== undefined ? Boolean(existing.is_billable) : existing.work_category !== 'NON_BILLABLE';
+                const existingCategory = existing.work_category || (existingBillable ? 'BILLABLE' : 'NON_BILLABLE');
                 await client.query(
-                    `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, work_type, hours_logged, duration_ms, logged_date, notes, source)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'TIMER')`,
-                    [logId, existing.project_id, userId, existing.change_request_id, existing.work_type, hours, Math.round(existingMs), toDateStr(existing.logged_date), existing.notes || '']
+                    `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, task_category_id, work_type, work_category, is_billable, hours_logged, duration_ms, logged_date, notes, source, verification_mode, status, approved_by_name, approved_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'TIMER', 'AUTO_VERIFIED', 'APPROVED', 'Auto-verified (Live)', NOW())`,
+                    [logId, existing.project_id, userId, existing.change_request_id, existing.task_category_id || null, existing.work_type, existingCategory, existingBillable, hours, Math.round(existingMs), toDateStr(existing.logged_date), existing.notes || '']
                 );
-                finalizedLog = { id: logId, projectId: existing.project_id, hoursLogged: hours, workType: existing.work_type };
+                finalizedLog = { id: logId, projectId: existing.project_id, taskCategoryId: existing.task_category_id || null, hoursLogged: hours, workType: existing.work_type, workCategory: existingCategory, isBillable: existingBillable };
             }
         }
 
         const timerId = `timer_${userId}_${Date.now()}`;
         await client.query(
-            `INSERT INTO active_timers (id, user_id, project_id, change_request_id, work_type, status, first_started_at, start_time, accumulated_ms, logged_date, notes)
-             VALUES ($1, $2, $3, $4, $5, 'RUNNING', $6, $6, 0, $7, $8)`,
-            [timerId, userId, projectId, changeRequestId, workType, nowIso, today, notes || '']
+            `INSERT INTO active_timers (id, user_id, project_id, change_request_id, task_category_id, work_type, work_category, is_billable, status, first_started_at, start_time, accumulated_ms, logged_date, notes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'RUNNING', $9, $9, 0, $10, $11)`,
+            [timerId, userId, projectId, changeRequestId, taskCategoryId, workType, workCategory, isBillable, nowIso, today, notes || '']
         );
     });
 
@@ -161,8 +204,8 @@ router.post('/start', async (req, res) => {
         req,
         module: 'TIME_LOGS',
         action: 'CREATE',
-        target: { type: 'TIMER', id: created.id, name: `${user.name} · ${project.title} (${workType})` },
-        summary: `Started ${workType} timer on ${project.title}`,
+        target: { type: 'TIMER', id: created.id, name: `${user.name} · ${projectTitle} (${workType})` },
+        summary: `Started ${workType} timer on ${projectTitle}`,
     });
 
     res.json({ ...presentTimer(created), finalizedLog });
@@ -193,6 +236,19 @@ router.post('/resume', async (req, res) => {
         return res.status(404).json({ error: 'No paused timer found' });
     }
 
+    if (taskCategoryId) {
+        const { rows: catRows } = await db.query(
+            'SELECT id, is_notes_required FROM task_categories WHERE id = $1',
+            [taskCategoryId]
+        );
+        if (catRows.length === 0) {
+            return res.status(400).json({ error: 'Unknown taskCategoryId' });
+        }
+        if (catRows[0].is_notes_required && !String(notes || '').trim()) {
+            return res.status(400).json({ error: 'Notes are required for the selected task category' });
+        }
+    }
+
     const nowIso = new Date().toISOString();
     await db.query(
         "UPDATE active_timers SET start_time = $2, status = 'RUNNING' WHERE user_id = $1",
@@ -221,10 +277,12 @@ router.post('/stop', async (req, res) => {
     const logId = `tl_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
     await db.withTransaction(async (client) => {
+        const existingBillable = existing.is_billable !== undefined ? Boolean(existing.is_billable) : existing.work_category !== 'NON_BILLABLE';
+        const existingCategory = existing.work_category || (existingBillable ? 'BILLABLE' : 'NON_BILLABLE');
         await client.query(
-            `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, work_type, hours_logged, duration_ms, logged_date, notes, source)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'TIMER')`,
-            [logId, existing.project_id, userId, existing.change_request_id, existing.work_type, hoursLogged, totalMs, toDateStr(existing.logged_date), notes]
+            `INSERT INTO time_logs (id, project_id, employee_id, change_request_id, task_category_id, work_type, work_category, is_billable, hours_logged, duration_ms, logged_date, notes, source, verification_mode, status, approved_by_name, approved_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'TIMER', 'AUTO_VERIFIED', 'APPROVED', 'Auto-verified (Live)', NOW())`,
+            [logId, existing.project_id, userId, existing.change_request_id, existing.task_category_id || null, existing.work_type, existingCategory, existingBillable, hoursLogged, totalMs, toDateStr(existing.logged_date), notes]
         );
         await client.query('DELETE FROM active_timers WHERE user_id = $1', [userId]);
     });

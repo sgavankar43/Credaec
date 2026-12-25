@@ -1,20 +1,28 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import type { WorkType } from '../../../types/schema';
+import type { WorkCategory, WorkType } from '../../../types/schema';
 
 interface QuickStartItem {
     id: string;
-    projectId: string;
+    projectId: string | null;
     projectTitle: string;
     workType: WorkType;
+    workCategory: WorkCategory;
+    taskCategoryId: string | null;
     changeRequestId: string | null;
     label: string;
 }
 
 interface QuickStartCardProps {
     recents: QuickStartItem[];
-    onQuickStart: (projectId: string, workType: WorkType, changeRequestId: string | null) => void;
+    onQuickStart: (
+        projectId: string | null,
+        workType: WorkType,
+        changeRequestId: string | null,
+        workCategory: WorkCategory,
+        taskCategoryId: string | null,
+    ) => void;
 }
 
 const QuickStartCard: React.FC<QuickStartCardProps> = ({ recents, onQuickStart }) => {
@@ -29,7 +37,7 @@ const QuickStartCard: React.FC<QuickStartCardProps> = ({ recents, onQuickStart }
                         <button
                             key={item.id}
                             type="button"
-                            onClick={() => onQuickStart(item.projectId, item.workType, item.changeRequestId)}
+                            onClick={() => onQuickStart(item.projectId, item.workType, item.changeRequestId, item.workCategory, item.taskCategoryId)}
                             className="w-full flex items-center justify-between p-3 rounded-input border border-rule hover:border-accent/40 hover:bg-accent-soft/50 transition-colors group text-left"
                         >
                             <div className="min-w-0">

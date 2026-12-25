@@ -1,5 +1,5 @@
 import { apiClient } from './apiClient';
-import type { ActiveTimer, TimeLog, WorkType } from '../types/schema';
+import type { ActiveTimer, TimeLog, WorkCategory, WorkType } from '../types/schema';
 
 export type { ActiveTimer, TimeLog };
 
@@ -13,15 +13,26 @@ export const timerService = {
     },
 
     async startTimer(params: {
-        projectId: string;
+        projectId?: string | null;
         workType?: WorkType;
+        workCategory?: WorkCategory;
+        isBillable?: boolean;
         changeRequestId?: string | null;
+        taskCategoryId?: string | null;
         notes?: string;
     }): Promise<ActiveTimer> {
+        const isBillable = params.workCategory
+            ? params.workCategory === 'BILLABLE'
+            : (params.isBillable ?? true);
+        const normalizedProjectId = !params.projectId || params.projectId === 'OTHER' ? null : params.projectId;
+        const normalizedTaskCategoryId = !params.taskCategoryId || params.taskCategoryId === 'OTHER' ? null : params.taskCategoryId;
         return apiClient.post<ActiveTimer>('/timers/start', {
-            projectId: params.projectId,
-            workType: params.workType || 'BASELINE',
+            projectId: normalizedProjectId,
+            workType: params.workType || (normalizedProjectId ? 'BASELINE' : 'OTHER'),
+            workCategory: isBillable ? 'BILLABLE' : 'NON_BILLABLE',
+            isBillable,
             changeRequestId: params.changeRequestId || null,
+            taskCategoryId: normalizedTaskCategoryId,
             notes: params.notes || '',
         });
     },

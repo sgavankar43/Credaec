@@ -29,11 +29,11 @@ const StatsGrid: React.FC = () => {
             ]);
 
             const totalRevenue = projects.reduce(
-                (acc, p) => acc + Number(p.totalRevenueBase ?? p.baseRevenueLocked ?? 0),
+                (acc, p) => acc + Number(p.totalRevenueBase ?? 0),
                 0,
             );
-            const totalPayouts = projects.reduce((acc, p) => acc + Number(p.totalPayouts || 0), 0);
-            const netProfit = totalRevenue - totalPayouts;
+            const totalPayouts = projects.reduce((acc, p) => acc + Number(p.totalPayouts ?? 0), 0);
+            const netProfit = projects.reduce((acc, p) => acc + Number(p.netProfit ?? 0), 0);
             const marginPercent = totalRevenue > 0 ? (netProfit / totalRevenue) * 100 : 0;
             const activeProjects = projects.filter(p => p.status === 'ACTIVE').length;
             const totalCRs = projects.reduce((acc, p) => acc + Number(p.crCount || 0), 0);

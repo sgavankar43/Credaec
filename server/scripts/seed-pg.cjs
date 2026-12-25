@@ -159,22 +159,22 @@ async function main() {
             rateOrFlatFee: 12000,
         });
 
-        // Baseline & Change Request Time Logs (valid daily logs <= 24h)
+        // Baseline & Change Request Time Logs (valid daily logs <= 24h, categorized as live/auto-verified timer records)
         const adminActor = { id: 'TESTADM/01-26', role: 'ADMIN' };
         for (const d of ['2026-11-10', '2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14', '2026-11-17', '2026-11-18', '2026-11-19']) {
-            await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'TESTUSR/01-26', workType: 'BASELINE', hoursLogged: 8, loggedDate: d, notes: 'Primary gravity model & slab check' }, adminActor);
+            await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'TESTUSR/01-26', workType: 'BASELINE', source: 'TIMER', hoursLogged: 8, loggedDate: d, notes: 'Primary gravity model & slab check' }, adminActor);
         }
-        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'TESTUSR/01-26', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', hoursLogged: 7.5, loggedDate: '2026-12-03', notes: 'Canopy finite-element stress check' }, adminActor);
-        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'TESTUSR/01-26', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', hoursLogged: 6.5, loggedDate: '2026-12-04', notes: 'Canopy deflection verification' }, adminActor);
+        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'TESTUSR/01-26', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', source: 'TIMER', hoursLogged: 7.5, loggedDate: '2026-12-03', notes: 'Canopy finite-element stress check' }, adminActor);
+        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'TESTUSR/01-26', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', source: 'TIMER', hoursLogged: 6.5, loggedDate: '2026-12-04', notes: 'Canopy deflection verification' }, adminActor);
 
         for (const d of ['2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14', '2026-11-18', '2026-11-19', '2026-11-20']) {
-            await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED004/08-22', workType: 'BASELINE', hoursLogged: 8.5, loggedDate: d, notes: 'Seismic shear wall review' }, adminActor);
+            await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED004/08-22', workType: 'BASELINE', source: 'TIMER', hoursLogged: 8.5, loggedDate: d, notes: 'Seismic shear wall review' }, adminActor);
         }
-        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED006/02-24', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', hoursLogged: 9, loggedDate: '2026-12-05', notes: 'Canopy steel connection drawings' }, adminActor);
-        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED006/02-24', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', hoursLogged: 9, loggedDate: '2026-12-06', notes: 'Canopy fabrication details' }, adminActor);
-        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED007/05-24', changeRequestId: cr2.id, workType: 'CHANGE_REQUEST', hoursLogged: 8, loggedDate: '2026-12-06', notes: 'Re-exported BIM sheets' }, adminActor);
+        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED006/02-24', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', source: 'TIMER', hoursLogged: 9, loggedDate: '2026-12-05', notes: 'Canopy steel connection drawings' }, adminActor);
+        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED006/02-24', changeRequestId: cr1.id, workType: 'CHANGE_REQUEST', source: 'TIMER', hoursLogged: 9, loggedDate: '2026-12-06', notes: 'Canopy fabrication details' }, adminActor);
+        await pmsService.createTimeLog({ projectId: p1.id, employeeId: 'CRED007/05-24', changeRequestId: cr2.id, workType: 'CHANGE_REQUEST', source: 'TIMER', hoursLogged: 8, loggedDate: '2026-12-06', notes: 'Re-exported BIM sheets' }, adminActor);
         for (const d of ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27']) {
-            await pmsService.createTimeLog({ projectId: p2.id, employeeId: 'CRED006/02-24', workType: 'BASELINE', hoursLogged: 8, loggedDate: d, notes: 'Modular splice plate detailing' }, adminActor);
+            await pmsService.createTimeLog({ projectId: p2.id, employeeId: 'CRED006/02-24', workType: 'BASELINE', source: 'TIMER', hoursLogged: 8, loggedDate: d, notes: 'Modular splice plate detailing' }, adminActor);
         }
     }
 

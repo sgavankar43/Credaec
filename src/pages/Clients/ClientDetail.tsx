@@ -199,6 +199,9 @@ export const ClientDetail: React.FC = () => {
                                         <td>
                                             <div className="text-xs font-mono text-accent">{p.projectCode}</div>
                                             <div className="font-semibold text-ink">{p.title}</div>
+                                            <div className="text-[11px] font-mono text-muted-ink">
+                                                {p.startDate || 'TBD'} → {p.endDate || 'Ongoing'}
+                                            </div>
                                         </td>
                                         <td>
                                             <span

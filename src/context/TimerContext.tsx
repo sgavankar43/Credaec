@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { timerService, type ActiveTimer, type TimeLog } from '../services/timerService';
-import type { WorkType } from '../types/schema';
+import type { WorkCategory, WorkType } from '../types/schema';
 
 interface TimerState {
     isActive: boolean;
@@ -15,16 +15,23 @@ interface TimerState {
     projectName: string;
     clientName: string;
     workType: WorkType;
+    workCategory: WorkCategory;
+    isBillable: boolean;
     changeRequestId: string | null;
     changeTitle: string | null;
+    taskCategoryId: string | null;
+    taskCategoryName: string | null;
     startTime: string | null;
     accumulatedSeconds: number;
 }
 
 interface StartTimerArgs {
-    projectId: string;
+    projectId: string | null;
     workType?: WorkType;
+    workCategory?: WorkCategory;
+    isBillable?: boolean;
     changeRequestId?: string | null;
+    taskCategoryId?: string | null;
     notes?: string;
 }
 
@@ -50,8 +57,12 @@ const IDLE_STATE: TimerState = {
     projectName: '',
     clientName: '',
     workType: 'BASELINE',
+    workCategory: 'BILLABLE',
+    isBillable: true,
     changeRequestId: null,
     changeTitle: null,
+    taskCategoryId: null,
+    taskCategoryName: null,
     startTime: null,
     accumulatedSeconds: 0,
 };
@@ -76,13 +87,17 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             elapsedSeconds: Math.floor(baseElapsedMs / 1000),
             baseElapsedMs,
             syncedAtMs: Date.now(),
-            projectId: timer.projectId || '',
+            projectId: timer.projectId || 'OTHER',
             projectCode: timer.projectCode || '',
-            projectName: timer.projectTitle || timer.projectId || '',
+            projectName: timer.projectTitle || (timer.projectId ? timer.projectId : 'Other'),
             clientName: timer.clientName || '',
             workType: timer.workType || 'BASELINE',
+            workCategory: timer.workCategory || (timer.isBillable === false ? 'NON_BILLABLE' : 'BILLABLE'),
+            isBillable: timer.isBillable !== undefined ? Boolean(timer.isBillable) : timer.workCategory !== 'NON_BILLABLE',
             changeRequestId: timer.changeRequestId || null,
             changeTitle: timer.changeRequestTitle ?? timer.changeTitle ?? null,
+            taskCategoryId: timer.taskCategoryId || null,
+            taskCategoryName: timer.taskCategoryName || null,
             startTime: timer.startTime || null,
             accumulatedSeconds: timer.accumulatedSeconds || 0,
         };
@@ -129,24 +144,36 @@ export const TimerProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const start = useCallback(async (args: StartTimerArgs): Promise<ActiveTimer | null> => {
         if (!user) return null;
-        const workType = args.workType || 'BASELINE';
+        const normalizedProjectId = !args.projectId || args.projectId === 'OTHER' ? null : args.projectId;
+        const workType = args.workType || (normalizedProjectId ? 'BASELINE' : 'OTHER');
+        const isBillable = args.workCategory
+            ? args.workCategory === 'BILLABLE'
+            : (args.isBillable ?? true);
+        const workCategory: WorkCategory = isBillable ? 'BILLABLE' : 'NON_BILLABLE';
         const changeRequestId = workType === 'CHANGE_REQUEST' ? (args.changeRequestId || null) : null;
+        const normalizedTaskCategoryId = !args.taskCategoryId || args.taskCategoryId === 'OTHER' ? null : args.taskCategoryId;
         const current = stateRef.current;
 
         try {
             let updated: ActiveTimer;
+            const currentNormProjectId = !current.projectId || current.projectId === 'OTHER' ? null : current.projectId;
             if (
                 current.isPaused &&
-                current.projectId === args.projectId &&
+                currentNormProjectId === normalizedProjectId &&
                 current.workType === workType &&
-                (current.changeRequestId || null) === changeRequestId
+                current.workCategory === workCategory &&
+                (current.changeRequestId || null) === changeRequestId &&
+                (current.taskCategoryId || null) === normalizedTaskCategoryId
             ) {
                 updated = await timerService.resumeTimer(user.id);
             } else {
                 updated = await timerService.startTimer({
-                    projectId: args.projectId,
+                    projectId: normalizedProjectId,
                     workType,
+                    workCategory,
+                    isBillable,
                     changeRequestId,
+                    taskCategoryId: normalizedTaskCategoryId,
                     notes: args.notes,
                 });
             }

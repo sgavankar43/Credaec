@@ -75,7 +75,8 @@ const GlobalSearch: React.FC = () => {
             { id: 'page_clients', type: 'PAGE', title: t('Clients', 'Clients'), path: '/admin/clients', icon: <Building2 className="h-4 w-4" /> },
             { id: 'page_projects', type: 'PAGE', title: t('Projects', 'Projects'), path: '/admin/projects', icon: <Briefcase className="h-4 w-4" /> },
             { id: 'page_team', type: 'PAGE', title: t('Team & Onboarding', 'Team & Onboarding'), path: '/admin/team', icon: <UserIcon className="h-4 w-4" /> },
-            { id: 'page_audits', type: 'PAGE', title: t('6-Month Audits', '6-Month Audits'), path: '/admin/audits', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_audits', type: 'PAGE', title: t('Audit Report', 'Audit Report'), path: '/admin/audits', icon: <FileText className="h-4 w-4" /> },
+            { id: 'page_categories', type: 'PAGE', title: t('Task Categories', 'Task Categories'), path: '/admin/categories', icon: <FileText className="h-4 w-4" /> },
             { id: 'page_settings', type: 'PAGE', title: t('Settings', 'Settings'), path: '/admin/settings', icon: <FileText className="h-4 w-4" /> },
         ];
     }, [t, isAdmin]);

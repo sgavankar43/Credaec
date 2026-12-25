@@ -105,6 +105,7 @@ function startServer(port) {
             PG_SCHEMA: SCHEMA_NAME,
             TS_DISABLE_RATE_LIMIT: '1',
             SMTP_HOST: '',
+            TZ: 'Asia/Kolkata',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -185,6 +186,21 @@ async function main() {
         check('admin creates international client', cRes.status === 201 && cRes.data.defaultCurrency === 'USD', cRes.data);
         const clientId = cRes.data.id;
 
+        const badDateRange = await api('POST', '/projects', {
+            token: adminToken,
+            body: {
+                clientId,
+                projectCode: 'ACME-BAD-DATE',
+                title: 'Inverted Dates',
+                currencyCode: 'USD',
+                manualProjectCost: 500,
+                manualExchangeRate: 84,
+                startDate: '2026-12-31',
+                endDate: '2026-10-01',
+            },
+        });
+        check('POST /projects rejects endDate < startDate with 400', badDateRange.status === 400, badDateRange.data);
+
         const pRes = await api('POST', '/projects', {
             token: adminToken,
             body: {
@@ -203,7 +219,15 @@ async function main() {
         });
         check('project locks baseRevenueLocked = manualProjectCost * manualExchangeRate (1554000)',
             pRes.status === 201 && pRes.data.baseRevenueLocked === 1554000, pRes.data);
+        check('project preserves exact startDate/endDate without IST/UTC shift',
+            pRes.data.startDate === '2026-10-01' && pRes.data.endDate === '2026-12-31', pRes.data);
         const projectId = pRes.data.id;
+
+        const putBadDate = await api('PUT', `/projects/${projectId}`, {
+            token: adminToken,
+            body: { startDate: '2026-12-31', endDate: '2026-10-01' },
+        });
+        check('PUT /projects/:id rejects endDate < startDate with 400', putBadDate.status === 400, putBadDate.data);
 
         const lockedSetup = await api('PUT', `/projects/${projectId}`, {
             token: adminToken,
@@ -429,9 +453,32 @@ async function main() {
             body: { employeeId: 'QAEMP/03', payModel: 'FLAT', rateOrFlatFee: 0 },
         });
 
+        // IST/UTC boundary check: project starting exactly on H2 start date (2026-07-01)
+        const boundaryClient = await api('POST', '/clients', {
+            token: adminToken,
+            body: { clientName: 'Boundary Date Client', country: 'India', defaultCurrency: 'INR' },
+        });
+        const boundaryProj = await api('POST', '/projects', {
+            token: adminToken,
+            body: {
+                clientId: boundaryClient.data.id,
+                projectCode: 'BND-26-0701',
+                title: 'H2 Boundary Project',
+                currencyCode: 'INR',
+                manualProjectCost: 50000,
+                manualExchangeRate: 1,
+                startDate: '2026-07-01',
+                endDate: '2026-07-31',
+            },
+        });
+        check('TZ=Asia/Kolkata project on 2026-07-01 returns exact YYYY-MM-DD dates',
+            boundaryProj.status === 201 && boundaryProj.data.startDate === '2026-07-01' && boundaryProj.data.endDate === '2026-07-31',
+            boundaryProj.data);
+
         const audit = await api('GET', '/audits/six-month?startDate=2026-07-01&endDate=2026-12-31', { token: adminToken });
         const acmeAudit = audit.data.clientReport.find(c => c.clientId === clientId);
         const zeroAudit = audit.data.clientReport.find(c => c.clientId === zeroClient.data.id);
+        const boundaryAudit = audit.data.clientReport.find(c => c.clientId === boundaryClient.data.id);
         const emp1Audit = audit.data.employeeReport.find(e => e.employeeId === 'QAEMP/01');
         const emp2Audit = audit.data.employeeReport.find(e => e.employeeId === 'QAEMP/02');
         const emp3Audit = audit.data.employeeReport.find(e => e.employeeId === 'QAEMP/03');
@@ -441,6 +488,9 @@ async function main() {
         const expectedEmp1EffRate = Number((175000 / expectedEmp1TotalHrs).toFixed(2));
         const expectedEmp1AccRatio = Number((100 / expectedEmp1BaseHrs).toFixed(2));
 
+        check('H2 audit includes base_revenue_locked for project starting on 2026-07-01 in Asia/Kolkata',
+            boundaryAudit && boundaryAudit.totalRevenueBase === 50000 && boundaryAudit.netProfit === 50000,
+            boundaryAudit);
         check('6-month client audit calculates unbilled CR ratio = 50% and exact profit margin parity',
             acmeAudit && acmeAudit.totalChangeRequests === 2 && acmeAudit.unbilledChangeRequests === 1 &&
             acmeAudit.unbilledChangeRatioPercent === 50 && acmeAudit.totalCost === 190000 &&
@@ -452,7 +502,9 @@ async function main() {
             zeroAudit.unbilledChangeRatioPercent === 100 && zeroCr.data.extraRevenueBase === 0,
             zeroAudit);
         check('clientReport sorted by netProfit descending',
-            audit.data.clientReport.length === 2 && audit.data.clientReport[0].netProfit >= audit.data.clientReport[1].netProfit,
+            audit.data.clientReport.length === 3 &&
+            audit.data.clientReport[0].netProfit >= audit.data.clientReport[1].netProfit &&
+            audit.data.clientReport[1].netProfit >= audit.data.clientReport[2].netProfit,
             audit.data.clientReport);
         check('6-month employee audit computes accuracy ratio & effective hourly cost with exact rounding parity',
             emp1Audit && emp1Audit.basePayEarned === 150000 && emp1Audit.changeRequestPayEarned === 25000 &&

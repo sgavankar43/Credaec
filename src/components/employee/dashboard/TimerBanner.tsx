@@ -36,11 +36,19 @@ const TimerBanner: React.FC = () => {
                 <div className="flex items-center gap-2 text-sm min-w-0 truncate">
                     <span className="font-medium text-rail-ink truncate">
                         {timer.projectCode ? `${timer.projectCode}: ` : ''}
-                        {timer.projectName || timer.projectId}
+                        {timer.projectName || 'Other'}
                     </span>
                     <span className="text-xs px-2 py-0.5 rounded bg-rail-hover text-rail-muted shrink-0">
+                        {timer.taskCategoryName ? `${timer.taskCategoryName} · ` : ''}
                         {timer.workType}
                         {timer.changeTitle ? ` (${timer.changeTitle})` : ''}
+                    </span>
+                    <span
+                        className={`text-xs px-2 py-0.5 rounded shrink-0 ${
+                            timer.isBillable ? 'bg-success-soft text-success' : 'bg-rail-hover text-rail-muted'
+                        }`}
+                    >
+                        {timer.isBillable ? 'Billable' : 'Non-billable'}
                     </span>
                 </div>
 

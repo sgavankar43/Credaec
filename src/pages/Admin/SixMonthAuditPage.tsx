@@ -1,5 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Calendar, Download, FileSpreadsheet, ShieldCheck, Users } from 'lucide-react';
+import {
+    Bar,
+    BarChart,
+    CartesianGrid,
+    Legend,
+    ResponsiveContainer,
+    Tooltip,
+    XAxis,
+    YAxis,
+} from 'recharts';
 import type { PayoutLedgerEntry, SixMonthAuditReport } from '../../types/schema';
 import { pmsService } from '../../services/pmsService';
 import { useToast } from '../../hooks/useToast';
@@ -149,7 +159,7 @@ export const SixMonthAuditPage: React.FC = () => {
         <div className="erp-page">
             <div className="erp-page-header">
                 <div>
-                    <h1 className="erp-page-title">6-Month Profitability &amp; Payout Audits</h1>
+                    <h1 className="erp-page-title">Audit Report</h1>
                     <p className="erp-page-subtitle">
                         Semi-annual financial reconciliation across client FX revenue, goodwill scope creep, and team
                         effective hourly ROI.
@@ -256,6 +266,119 @@ export const SixMonthAuditPage: React.FC = () => {
                             {report.summary.unbilledChangeRequests} / {report.summary.totalChangeRequests}
                         </div>
                         <span className="text-xs text-muted-ink">Unbilled CRs out of total CRs</span>
+                    </div>
+                </div>
+            )}
+
+            {report && !loading && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="erp-panel p-5 h-80 flex flex-col">
+                        <div className="mb-3 pb-2 border-b border-rule">
+                            <h2 className="text-sm font-semibold text-ink">Client Revenue, Cost &amp; Net Profit</h2>
+                            <p className="text-xs text-muted-ink">Server-computed totals in INR for selected window</p>
+                        </div>
+                        {report.clientReport.length === 0 ? (
+                            <div className="flex-1 flex items-center justify-center text-xs text-muted-ink">
+                                No client profitability data in this window.
+                            </div>
+                        ) : (
+                            <div className="flex-1 min-h-0 w-full">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart
+                                        data={report.clientReport.map(c => ({
+                                            name: c.clientName.length > 18 ? `${c.clientName.slice(0, 17)}…` : c.clientName,
+                                            revenue: c.totalRevenueBase,
+                                            cost: c.totalPayoutCost,
+                                            netProfit: c.netProfit,
+                                        }))}
+                                        margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                                    >
+                                        <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" />
+                                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                                        <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                                        <Tooltip formatter={value => formatCurrency(Number(value || 0), 'INR', 0)} />
+                                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                                        <Bar dataKey="revenue" name="Revenue" fill="var(--color-accent)" radius={[2, 2, 0, 0]} />
+                                        <Bar dataKey="cost" name="Delivery Cost" fill="var(--color-signal)" radius={[2, 2, 0, 0]} />
+                                        <Bar dataKey="netProfit" name="Net Profit" fill="var(--color-success)" radius={[2, 2, 0, 0]} />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="erp-panel p-5 h-80 flex flex-col">
+                        <div className="mb-3 pb-2 border-b border-rule">
+                            <h2 className="text-sm font-semibold text-ink">Employee Pay Mix (Base + Change Pay)</h2>
+                            <p className="text-xs text-muted-ink">Stacked INR compensation with hourly ROI tooltip</p>
+                        </div>
+                        {report.employeeReport.length === 0 ? (
+                            <div className="flex-1 flex items-center justify-center text-xs text-muted-ink">
+                                No employee compensation data in this window.
+                            </div>
+                        ) : (
+                            <div className="flex-1 min-h-0 w-full">
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <BarChart
+                                        data={report.employeeReport.map(emp => ({
+                                            name: emp.fullName.length > 16 ? `${emp.fullName.slice(0, 15)}…` : emp.fullName,
+                                            fullName: emp.fullName,
+                                            basePay: emp.basePayEarned,
+                                            changePay: emp.changeRequestPayEarned,
+                                            effectiveHourlyCost: emp.effectiveHourlyCost,
+                                            totalHours: emp.totalHoursWorked,
+                                        }))}
+                                        margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+                                    >
+                                        <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" />
+                                        <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                                        <YAxis tick={{ fontSize: 11, fill: 'var(--color-muted)' }} />
+                                        <Tooltip
+                                            content={({ active, payload }) => {
+                                                if (!active || !payload?.length) return null;
+                                                const row = payload[0].payload as {
+                                                    fullName: string;
+                                                    basePay: number;
+                                                    changePay: number;
+                                                    effectiveHourlyCost: number;
+                                                    totalHours: number;
+                                                };
+                                                return (
+                                                    <div className="bg-paper border border-rule rounded p-2.5 text-xs shadow-sm space-y-0.5">
+                                                        <div className="font-semibold text-ink">{row.fullName}</div>
+                                                        <div className="text-ink-2">
+                                                            Base Pay: {formatCurrency(row.basePay, 'INR', 0)}
+                                                        </div>
+                                                        <div className="text-ink-2">
+                                                            Change Pay: {formatCurrency(row.changePay, 'INR', 0)}
+                                                        </div>
+                                                        <div className="text-muted-ink pt-1 border-t border-rule">
+                                                            Hours: {Number(row.totalHours).toFixed(1)}h · Eff. Rate:{' '}
+                                                            {formatCurrency(row.effectiveHourlyCost, 'INR', 0)}/hr
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }}
+                                        />
+                                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                                        <Bar
+                                            dataKey="basePay"
+                                            stackId="pay"
+                                            name="Base Pay"
+                                            fill="var(--color-accent)"
+                                            radius={[0, 0, 0, 0]}
+                                        />
+                                        <Bar
+                                            dataKey="changePay"
+                                            stackId="pay"
+                                            name="Change Pay"
+                                            fill="var(--color-signal)"
+                                            radius={[2, 2, 0, 0]}
+                                        />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

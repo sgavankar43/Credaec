@@ -59,10 +59,10 @@ const ActiveProjectsTable: React.FC = () => {
                             </tr>
                         ) : (
                             projects.map(project => {
-                                const rev = Number(project.totalRevenueBase ?? project.baseRevenueLocked ?? 0);
-                                const payouts = Number(project.totalPayouts || 0);
-                                const profit = Number(project.netProfit ?? rev - payouts);
-                                const margin = Number(project.marginPercent || 0);
+                                const rev = Number(project.totalRevenueBase ?? 0);
+                                const payouts = Number(project.totalPayouts ?? 0);
+                                const profit = Number(project.netProfit ?? 0);
+                                const margin = Number(project.marginPercent ?? 0);
                                 const logged = Number(project.hoursLogged || 0);
                                 const pct =
                                     project.estimatedHours > 0
@@ -77,6 +77,9 @@ const ActiveProjectsTable: React.FC = () => {
                                         <td>
                                             <div className="text-xs font-mono text-accent">{project.projectCode}</div>
                                             <div className="font-medium text-ink">{project.title}</div>
+                                            <div className="text-[11px] font-mono text-muted-ink">
+                                                {project.startDate || 'TBD'} → {project.endDate || 'Ongoing'}
+                                            </div>
                                         </td>
                                         <td className="text-ink-2">{project.clientName}</td>
                                         <td className="text-right font-mono tabular-nums text-ink">
