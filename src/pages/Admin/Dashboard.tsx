@@ -5,6 +5,7 @@ import StatsGrid from '../../components/dashboard/StatsGrid';
 import HoursTrendChart from '../../components/dashboard/HoursTrendChart';
 import LiveStatusTable from '../../components/dashboard/LiveStatusTable';
 import ActiveProjectsTable from '../../components/dashboard/ActiveProjectsTable';
+import { CompanyCalendar } from '../../components/calendar/CompanyCalendar';
 
 const AdminDashboard: React.FC = () => {
     return (
@@ -36,6 +37,8 @@ const AdminDashboard: React.FC = () => {
             </div>
 
             <ActiveProjectsTable />
+
+            <CompanyCalendar compact />
         </div>
     );
 };

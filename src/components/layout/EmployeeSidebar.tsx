@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { FolderOpen, LayoutDashboard, Timer, X } from 'lucide-react';
+import { CalendarDays, FolderOpen, LayoutDashboard, Timer, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useAuth } from '../../hooks/useAuth';
 import { useLanguage } from '../../hooks/useLanguage';
@@ -19,6 +19,7 @@ const EmployeeSidebar: React.FC<EmployeeSidebarProps> = ({ mobileOpen = false, o
         { name: t('My Dashboard', 'My Dashboard'), path: '/employee/dashboard', icon: LayoutDashboard },
         { name: t('My Projects', 'My Projects'), path: '/employee/projects', icon: FolderOpen },
         { name: t('Live Timer', 'Live Timer'), path: '/employee/timer', icon: Timer },
+        { name: t('Calendar', 'Calendar'), path: '/employee/calendar', icon: CalendarDays },
     ];
 
     const railContent = (

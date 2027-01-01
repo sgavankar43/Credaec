@@ -5,6 +5,7 @@ import TimerBanner from '../../components/employee/dashboard/TimerBanner';
 import KPIStats from '../../components/employee/dashboard/KPIStats';
 import RecentEntries from '../../components/employee/dashboard/RecentEntries';
 import { MyProjectsCard, NotificationsCard } from '../../components/employee/dashboard/RightSidebarComponents';
+import { CompanyCalendar } from '../../components/calendar/CompanyCalendar';
 import { useAuth } from '../../hooks/useAuth';
 
 const EmployeeDashboard: React.FC = () => {
@@ -44,6 +45,8 @@ const EmployeeDashboard: React.FC = () => {
                     <NotificationsCard />
                 </div>
             </div>
+
+            <CompanyCalendar compact readOnly />
         </div>
     );
 };

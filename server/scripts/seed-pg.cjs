@@ -178,6 +178,31 @@ async function main() {
         }
     }
 
+    const { rows: existingEvents } = await db.query('SELECT COUNT(*)::int AS cnt FROM calendar_events');
+    if (existingEvents[0].cnt === 0) {
+        const { rows: seedProjs } = await db.query('SELECT id, project_code FROM projects ORDER BY created_at ASC LIMIT 2');
+        const p1Id = seedProjs[0]?.id || null;
+        const p2Id = seedProjs[1]?.id || null;
+        const now = new Date();
+        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        const events = [
+            ['evt_seed_1', 'Q1 Engineering Kickoff', 'Review delivery milestones, FX targets, and core team allocations across active client projects.', `${ym}-04`, '10:00:00', '11:30:00', false, 'COMPANY', 'Main Conference Room / Zoom', null],
+            ['evt_seed_2', 'BIM Coordination Standup', 'Weekly clash detection sync for Northbridge Tower structural & MEP sheets.', `${ym}-04`, '14:30:00', '15:15:00', false, 'MEETING', 'Room B · MS Teams', p1Id],
+            ['evt_seed_3', 'Canopy Wind-Load Submission', 'Final PDF & IFC model handoff for Cantilever Canopy change request.', `${ym}-12`, '17:00:00', '18:00:00', false, 'DEADLINE', 'Client Portal Upload', p1Id],
+            ['evt_seed_4', 'Client Design Review', 'Walk through updated Revit sheet revisions and sign off milestone acceptance.', `${ym}-12`, '11:00:00', '12:00:00', false, 'MEETING', 'Teams Link', p1Id],
+            ['evt_seed_5', 'Modular Podium Milestone', 'Complete fabrication drawings for splice plate package.', `${ym}-19`, null, null, true, 'MILESTONE', 'Engineering Floor', p2Id],
+            ['evt_seed_6', 'Republic Day', 'Office closed for national holiday.', `${ym}-26`, null, null, true, 'HOLIDAY', 'All Offices', null],
+        ];
+        for (const [id, title, description, eventDate, startTime, endTime, isAllDay, eventType, location, projectId] of events) {
+            await db.query(
+                `INSERT INTO calendar_events (id, title, description, event_date, start_time, end_time, is_all_day, event_type, location, project_id, created_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'TESTADM/01-26')
+                 ON CONFLICT (id) DO NOTHING`,
+                [id, title, description, eventDate, startTime, endTime, isAllDay, eventType, location, projectId]
+            );
+        }
+    }
+
     const { rows: counts } = await db.query(`
         SELECT
             (SELECT COUNT(*)::int FROM users WHERE role = 'ADMIN') AS admins,

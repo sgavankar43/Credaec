@@ -487,3 +487,24 @@ export interface Notification {
     createdAt: string;
     link?: string;
 }
+
+export type CalendarEventType = 'MEETING' | 'DEADLINE' | 'MILESTONE' | 'HOLIDAY' | 'COMPANY' | 'OTHER';
+
+export interface CalendarEvent {
+    id: string;
+    title: string;
+    description: string;
+    eventDate: string;
+    startTime: string | null;
+    endTime: string | null;
+    isAllDay: boolean;
+    eventType: CalendarEventType;
+    location: string;
+    projectId: string | null;
+    projectCode: string | null;
+    projectTitle: string | null;
+    createdBy: string | null;
+    createdByName: string | null;
+    createdAt?: string | null;
+    updatedAt?: string | null;
+}

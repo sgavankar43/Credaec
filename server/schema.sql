@@ -239,3 +239,22 @@ CREATE TABLE IF NOT EXISTS settings (
     value JSONB NOT NULL DEFAULT '{}'::jsonb,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- 10. Company Calendar Events (Admin-managed, visible to both Admin and Employee)
+CREATE TABLE IF NOT EXISTS calendar_events (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT,
+    event_date DATE NOT NULL,
+    start_time TIME,
+    end_time TIME,
+    is_all_day BOOLEAN NOT NULL DEFAULT FALSE,
+    event_type TEXT NOT NULL DEFAULT 'MEETING' CHECK (event_type IN ('MEETING', 'DEADLINE', 'MILESTONE', 'HOLIDAY', 'COMPANY', 'OTHER')),
+    location TEXT,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (is_all_day = TRUE OR end_time IS NULL OR (start_time IS NOT NULL AND end_time > start_time))
+);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_date ON calendar_events (event_date ASC, start_time ASC NULLS FIRST);

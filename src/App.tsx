@@ -17,6 +17,7 @@ import TimesheetsPage from './pages/Admin/TimesheetsPage';
 import ApprovalsPage from './pages/Admin/ApprovalsPage';
 import TaskCategoriesPage from './pages/Admin/TaskCategoriesPage';
 import { SixMonthAuditPage } from './pages/Admin/SixMonthAuditPage';
+import CalendarPage from './pages/Calendar/CalendarPage';
 import SettingsPage from './pages/Admin/Settings/SettingsPage';
 
 import EmployeeDashboard from './pages/Employee/Dashboard';
@@ -63,6 +64,7 @@ function App() {
                                 <Route path="categories" element={<TaskCategoriesPage />} />
                                 <Route path="team" element={<TeamPage />} />
                                 <Route path="audits" element={<SixMonthAuditPage />} />
+                                <Route path="calendar" element={<CalendarPage />} />
                                 <Route path="settings" element={<SettingsPage />} />
                             </Route>
 
@@ -79,6 +81,7 @@ function App() {
                                 <Route path="projects" element={<MyProjectsPage />} />
                                 <Route path="projects/:id" element={<EmployeeProjectDetail />} />
                                 <Route path="timer" element={<TimerPage />} />
+                                <Route path="calendar" element={<CalendarPage />} />
                             </Route>
 
                             <Route path="*" element={<Navigate to="/login" replace />} />
