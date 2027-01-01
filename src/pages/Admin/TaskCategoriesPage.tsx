@@ -291,7 +291,7 @@ const TaskCategoriesPage: React.FC = () => {
                     </table>
                 </div>
                 <div className="px-4 py-3 bg-paper-2 border-t border-rule text-xs text-muted-ink">
-                    Only administrators can manage task categories. Employees see active categories matching their selected billing category in timer and manual entry forms.
+                    Only administrators can manage task categories. Employees select active categories from this list across Live Timer, Manual Entry, and Project Workspace dropdowns, and each category&apos;s billing classification and notes requirement are enforced automatically.
                 </div>
             </div>
 

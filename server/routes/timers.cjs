@@ -113,10 +113,11 @@ router.post('/start', async (req, res) => {
     const workType = ['BASELINE', 'CHANGE_REQUEST', 'OTHER'].includes(rawWorkType)
         ? rawWorkType
         : (projectId ? 'BASELINE' : 'OTHER');
-    const isBillable = rawWorkCategory
+    const isBillableInput = rawWorkCategory
         ? String(rawWorkCategory).toUpperCase() !== 'NON_BILLABLE'
         : (rawIsBillable !== undefined ? Boolean(rawIsBillable) : true);
-    const workCategory = isBillable ? 'BILLABLE' : 'NON_BILLABLE';
+    let isBillable = isBillableInput;
+    let workCategory = isBillable ? 'BILLABLE' : 'NON_BILLABLE';
     const changeRequestId = workType === 'CHANGE_REQUEST' && rawCrId ? String(rawCrId) : null;
 
     if (!projectId && workType === 'CHANGE_REQUEST') {
@@ -157,19 +158,25 @@ router.post('/start', async (req, res) => {
 
     if (taskCategoryId) {
         const { rows: catRows } = await db.query(
-            'SELECT id, is_notes_required FROM task_categories WHERE id = $1',
+            'SELECT id, name, work_category, is_billable, is_notes_required, status FROM task_categories WHERE id = $1',
             [taskCategoryId]
         );
         if (catRows.length === 0) {
             return res.status(400).json({ error: 'Unknown taskCategoryId' });
         }
-        if (catRows[0].is_notes_required && !String(notes || '').trim()) {
+        const cat = catRows[0];
+        if (cat.status !== 'ACTIVE') {
+            return res.status(400).json({ error: `Task category "${cat.name}" is inactive and cannot be used for new timers` });
+        }
+        if (cat.is_notes_required && !String(notes || '').trim()) {
             return res.status(400).json({ error: 'Notes are required for the selected task category' });
         }
+        isBillable = cat.is_billable !== undefined ? Boolean(cat.is_billable) : cat.work_category !== 'NON_BILLABLE';
+        workCategory = isBillable ? 'BILLABLE' : 'NON_BILLABLE';
     }
 
     const nowIso = new Date().toISOString();
-    const today = nowIso.slice(0, 10);
+    const today = toDateStr(new Date());
     let finalizedLog = null;
 
     await db.withTransaction(async (client) => {
@@ -234,19 +241,6 @@ router.post('/resume', async (req, res) => {
     const existing = await fetchTimerRowByUser(userId);
     if (!existing || existing.status !== 'PAUSED') {
         return res.status(404).json({ error: 'No paused timer found' });
-    }
-
-    if (taskCategoryId) {
-        const { rows: catRows } = await db.query(
-            'SELECT id, is_notes_required FROM task_categories WHERE id = $1',
-            [taskCategoryId]
-        );
-        if (catRows.length === 0) {
-            return res.status(400).json({ error: 'Unknown taskCategoryId' });
-        }
-        if (catRows[0].is_notes_required && !String(notes || '').trim()) {
-            return res.status(400).json({ error: 'Notes are required for the selected task category' });
-        }
     }
 
     const nowIso = new Date().toISOString();

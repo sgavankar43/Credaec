@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Clock, GitPullRequest, Pause, Play, Plus, Square } from 'lucide-react';
+import { format } from 'date-fns';
 import { pmsService } from '../../services/pmsService';
 import { useTimer } from '../../hooks/useTimer';
 import { useToast } from '../../hooks/useToast';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { formatCurrency } from '../../lib/currency';
 import { cn } from '../../lib/utils';
-import type { EmployeeProjectWorkspace, WorkType } from '../../types/schema';
+import type { EmployeeProjectWorkspace, TaskCategory, WorkType } from '../../types/schema';
 
 function formatClock(totalSeconds: number): string {
     const secs = Math.max(0, Math.floor(totalSeconds));
@@ -23,17 +25,32 @@ const EmployeeProjectDetail: React.FC = () => {
     const { success, error } = useToast();
 
     const [workspace, setWorkspace] = useState<EmployeeProjectWorkspace | null>(null);
+    const [categories, setCategories] = useState<TaskCategory[]>([]);
     const [loading, setLoading] = useState(true);
 
     const [workType, setWorkType] = useState<WorkType>('BASELINE');
     const [changeRequestId, setChangeRequestId] = useState<string>('');
+    const [timerTaskCategoryId, setTimerTaskCategoryId] = useState<string>('');
     const [timerNotes, setTimerNotes] = useState('');
 
     // Manual time log
+    const [manualTaskCategoryId, setManualTaskCategoryId] = useState<string>('');
     const [manualHours, setManualHours] = useState('');
-    const [manualDate, setManualDate] = useState(new Date().toISOString().slice(0, 10));
+    const [manualDate, setManualDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
     const [manualNotes, setManualNotes] = useState('');
     const [savingLog, setSavingLog] = useState(false);
+
+    const loadCategories = useCallback(async () => {
+        try {
+            const list = await pmsService.listTaskCategories();
+            const rows = Array.isArray(list) ? list : [];
+            setCategories(rows);
+            setTimerTaskCategoryId((prev) => (prev && prev !== 'OTHER' && !rows.some((c) => c.id === prev) ? '' : prev));
+            setManualTaskCategoryId((prev) => (prev && prev !== 'OTHER' && !rows.some((c) => c.id === prev) ? '' : prev));
+        } catch {
+            setCategories([]);
+        }
+    }, []);
 
     const loadWorkspace = useCallback(async (initializeDefaults = false) => {
         if (!id) return;
@@ -58,7 +75,10 @@ const EmployeeProjectDetail: React.FC = () => {
 
     useEffect(() => {
         void loadWorkspace(true);
-    }, [loadWorkspace]);
+        void loadCategories();
+    }, [loadWorkspace, loadCategories]);
+
+    useRefreshOnFocus(loadCategories);
 
     if (loading) {
         return (
@@ -72,16 +92,34 @@ const EmployeeProjectDetail: React.FC = () => {
 
     const { project, coreAssignment, crAssignments, compensation, hours, timeLogs } = workspace;
     const isTimerOnThisProject = timer.isActive && timer.projectId === id;
+    const billableCategories = categories.filter((c) => c.workCategory === 'BILLABLE');
+    const nonBillableCategories = categories.filter((c) => c.workCategory === 'NON_BILLABLE');
+    const selectedTimerCat = categories.find((c) => c.id === timerTaskCategoryId);
+    const selectedManualCat = categories.find((c) => c.id === manualTaskCategoryId);
+    const timerNotesRequired = Boolean(selectedTimerCat?.isNotesRequired);
+    const manualNotesRequired = Boolean(selectedManualCat?.isNotesRequired);
 
     const handleStart = async () => {
         if (!id) return;
+        if (!timerTaskCategoryId) {
+            error('Select a task category before starting the timer.');
+            return;
+        }
+        if (timerNotesRequired && !timerNotes.trim()) {
+            error(`Notes are required for "${selectedTimerCat?.name}".`);
+            return;
+        }
         if (workType === 'CHANGE_REQUEST' && !changeRequestId) {
             error('Select which Change Request you are working on.');
             return;
         }
+        const resolvedWorkCategory = selectedTimerCat ? selectedTimerCat.workCategory : 'BILLABLE';
         const started = await timer.start({
             projectId: id,
             workType,
+            workCategory: resolvedWorkCategory,
+            isBillable: resolvedWorkCategory === 'BILLABLE',
+            taskCategoryId: timerTaskCategoryId === 'OTHER' ? null : timerTaskCategoryId,
             changeRequestId: workType === 'CHANGE_REQUEST' ? changeRequestId : null,
             notes: timerNotes,
         });
@@ -104,6 +142,14 @@ const EmployeeProjectDetail: React.FC = () => {
     const handleManualLog = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!id) return;
+        if (!manualTaskCategoryId) {
+            error('Select a task category.');
+            return;
+        }
+        if (manualNotesRequired && !manualNotes.trim()) {
+            error(`Notes are required for "${selectedManualCat?.name}".`);
+            return;
+        }
         const hrs = Number(manualHours);
         if (!Number.isFinite(hrs) || hrs <= 0) {
             error('Enter valid hours greater than 0.');
@@ -113,17 +159,22 @@ const EmployeeProjectDetail: React.FC = () => {
             error('Select the Change Request for this manual log.');
             return;
         }
+        const resolvedWorkCategory = selectedManualCat ? selectedManualCat.workCategory : 'BILLABLE';
         setSavingLog(true);
         try {
             await pmsService.createTimeLog({
                 projectId: id,
+                taskCategoryId: manualTaskCategoryId === 'OTHER' ? null : manualTaskCategoryId,
+                workCategory: resolvedWorkCategory,
+                isBillable: resolvedWorkCategory === 'BILLABLE',
                 workType,
                 changeRequestId: workType === 'CHANGE_REQUEST' ? changeRequestId : null,
                 hoursLogged: hrs,
                 loggedDate: manualDate,
                 notes: manualNotes.trim(),
+                source: 'MANUAL',
             });
-            success(`Logged ${hrs}h to ${workType}.`);
+            success(`Submitted ${hrs}h manual entry for admin approval.`);
             setManualHours('');
             setManualNotes('');
             await loadWorkspace();
@@ -214,11 +265,55 @@ const EmployeeProjectDetail: React.FC = () => {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label className="block text-xs font-medium text-ink-2 mb-1">Work Stream</label>
+                            <div className="flex items-center justify-between mb-1">
+                                <label htmlFor="pd-timer-task-cat" className="block text-xs font-medium text-ink-2">
+                                    Task Category <span className="text-error">*</span>
+                                </label>
+                                {selectedTimerCat && (
+                                    <span className={`erp-chip ${selectedTimerCat.isBillable ? 'erp-chip-success' : 'erp-chip-neutral'}`}>
+                                        {selectedTimerCat.isBillable ? 'Billable' : 'Non-billable'}
+                                    </span>
+                                )}
+                            </div>
                             <select
+                                id="pd-timer-task-cat"
+                                value={timerTaskCategoryId}
+                                disabled={isTimerOnThisProject}
+                                onChange={e => setTimerTaskCategoryId(e.target.value)}
+                                className="erp-select w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                <option value="">Select task category…</option>
+                                {billableCategories.length > 0 && (
+                                    <optgroup label="Billable">
+                                        {billableCategories.map(c => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.name}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                {nonBillableCategories.length > 0 && (
+                                    <optgroup label="Non-billable">
+                                        {nonBillableCategories.map(c => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.name}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                <option value="OTHER">Other (uncategorized)</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="pd-timer-stream" className="block text-xs font-medium text-ink-2 mb-1">
+                                Work Stream
+                            </label>
+                            <select
+                                id="pd-timer-stream"
                                 value={workType}
                                 onChange={e => setWorkType(e.target.value as WorkType)}
-                                className="erp-select w-full"
+                                className="erp-select w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
                                 {coreAssignment && <option value="BASELINE">Baseline Scope</option>}
                                 {crAssignments.length > 0 && (
@@ -228,12 +323,15 @@ const EmployeeProjectDetail: React.FC = () => {
                         </div>
 
                         {workType === 'CHANGE_REQUEST' && (
-                            <div>
-                                <label className="block text-xs font-medium text-ink-2 mb-1">Change Request</label>
+                            <div className="sm:col-span-2">
+                                <label htmlFor="pd-timer-cr" className="block text-xs font-medium text-ink-2 mb-1">
+                                    Change Request
+                                </label>
                                 <select
+                                    id="pd-timer-cr"
                                     value={changeRequestId}
                                     onChange={e => setChangeRequestId(e.target.value)}
-                                    className="erp-select w-full"
+                                    className="erp-select w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                 >
                                     {crAssignments.map(cr => (
                                         <option key={cr.changeRequestId} value={cr.changeRequestId}>
@@ -246,13 +344,21 @@ const EmployeeProjectDetail: React.FC = () => {
                     </div>
 
                     <div>
-                        <label className="block text-xs font-medium text-ink-2 mb-1">Session Notes</label>
+                        <label htmlFor="pd-timer-notes" className="block text-xs font-medium text-ink-2 mb-1">
+                            Session Notes {timerNotesRequired && <span className="text-error">*</span>}
+                        </label>
                         <input
+                            id="pd-timer-notes"
                             type="text"
+                            required={timerNotesRequired}
                             value={timerNotes}
                             onChange={e => setTimerNotes(e.target.value)}
-                            placeholder="Drawing sheet, clash model zone, or revision tag…"
-                            className="erp-input w-full"
+                            placeholder={
+                                timerNotesRequired
+                                    ? 'Notes are required for this task category…'
+                                    : 'Drawing sheet, clash model zone, or revision tag…'
+                            }
+                            className="erp-input w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         />
                     </div>
 
@@ -305,10 +411,51 @@ const EmployeeProjectDetail: React.FC = () => {
                         </p>
                     </div>
                     <form onSubmit={handleManualLog} className="space-y-4">
+                        <div>
+                            <div className="flex items-center justify-between mb-1">
+                                <label htmlFor="pd-manual-task-cat" className="block text-xs font-medium text-ink-2">
+                                    Task Category <span className="text-error">*</span>
+                                </label>
+                                {selectedManualCat && (
+                                    <span className={`erp-chip ${selectedManualCat.isBillable ? 'erp-chip-success' : 'erp-chip-neutral'}`}>
+                                        {selectedManualCat.isBillable ? 'Billable' : 'Non-billable'}
+                                    </span>
+                                )}
+                            </div>
+                            <select
+                                id="pd-manual-task-cat"
+                                required
+                                value={manualTaskCategoryId}
+                                onChange={e => setManualTaskCategoryId(e.target.value)}
+                                className="erp-select w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            >
+                                <option value="">Select task category…</option>
+                                {billableCategories.length > 0 && (
+                                    <optgroup label="Billable">
+                                        {billableCategories.map(c => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.name}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                {nonBillableCategories.length > 0 && (
+                                    <optgroup label="Non-billable">
+                                        {nonBillableCategories.map(c => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.name}
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                <option value="OTHER">Other (uncategorized)</option>
+                            </select>
+                        </div>
                         <div className="grid grid-cols-2 gap-4">
                             <div>
-                                <label className="block text-xs font-medium text-ink-2 mb-1">Hours Worked</label>
+                                <label htmlFor="pd-manual-hours" className="block text-xs font-medium text-ink-2 mb-1">Hours Worked</label>
                                 <input
+                                    id="pd-manual-hours"
                                     type="number"
                                     step="0.25"
                                     min="0.25"
@@ -316,31 +463,40 @@ const EmployeeProjectDetail: React.FC = () => {
                                     value={manualHours}
                                     onChange={e => setManualHours(e.target.value)}
                                     placeholder="e.g. 2.5"
-                                    className="erp-input w-full font-mono"
+                                    className="erp-input w-full font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                 />
                             </div>
                             <div>
-                                <label className="block text-xs font-medium text-ink-2 mb-1">Work Date</label>
+                                <label htmlFor="pd-manual-date" className="block text-xs font-medium text-ink-2 mb-1">Work Date</label>
                                 <input
+                                    id="pd-manual-date"
                                     type="date"
                                     required
                                     value={manualDate}
                                     onChange={e => setManualDate(e.target.value)}
-                                    className="erp-input w-full"
+                                    className="erp-input w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                 />
                             </div>
                         </div>
                         <div>
-                            <label className="block text-xs font-medium text-ink-2 mb-1">Notes</label>
+                            <label htmlFor="pd-manual-notes" className="block text-xs font-medium text-ink-2 mb-1">
+                                Notes {manualNotesRequired && <span className="text-error">*</span>}
+                            </label>
                             <input
+                                id="pd-manual-notes"
                                 type="text"
+                                required={manualNotesRequired}
                                 value={manualNotes}
                                 onChange={e => setManualNotes(e.target.value)}
-                                placeholder="Summary of deliverable work…"
-                                className="erp-input w-full"
+                                placeholder={
+                                    manualNotesRequired
+                                        ? 'Notes are required for this task category…'
+                                        : 'Summary of deliverable work…'
+                                }
+                                className="erp-input w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             />
                         </div>
-                        <button type="submit" disabled={savingLog} className="erp-btn erp-btn-secondary">
+                        <button type="submit" disabled={savingLog || !manualTaskCategoryId} className="erp-btn erp-btn-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 disabled:cursor-not-allowed">
                             <Plus className="w-4 h-4" />
                             {savingLog ? 'Logging…' : `Log Hours to ${workType}`}
                         </button>
@@ -403,6 +559,7 @@ const EmployeeProjectDetail: React.FC = () => {
                             <thead>
                                 <tr>
                                     <th>Date</th>
+                                    <th>Task Category</th>
                                     <th>Work Stream</th>
                                     <th>Notes</th>
                                     <th className="text-right">Hours</th>
@@ -412,6 +569,18 @@ const EmployeeProjectDetail: React.FC = () => {
                                 {timeLogs.map(log => (
                                     <tr key={log.id}>
                                         <td className="font-mono text-xs text-ink-2">{log.loggedDate}</td>
+                                        <td>
+                                            <div className="text-xs font-medium text-ink">
+                                                {log.taskCategoryName || 'Other'}
+                                            </div>
+                                            <span
+                                                className={`erp-chip mt-0.5 ${
+                                                    log.isBillable ? 'erp-chip-success' : 'erp-chip-neutral'
+                                                }`}
+                                            >
+                                                {log.isBillable ? 'Billable' : 'Non-billable'}
+                                            </span>
+                                        </td>
                                         <td>
                                             <span
                                                 className={`erp-chip ${

@@ -1621,7 +1621,7 @@ async function createTimeLog(input, requestingUser) {
         }
     }
 
-    const { workCategory, isBillable } = normalizeWorkCategory(input, true);
+    let { workCategory, isBillable } = normalizeWorkCategory(input, true);
     const id = newId('tl');
     const source = input.source === 'TIMER' ? 'TIMER' : 'MANUAL';
     const verificationMode = source === 'TIMER' ? 'AUTO_VERIFIED' : 'REQUIRES_APPROVAL';
@@ -1653,7 +1653,7 @@ async function createTimeLog(input, requestingUser) {
     const taskCategoryId = (!rawTaskCatId || rawTaskCatId.toUpperCase() === 'OTHER') ? null : rawTaskCatId;
     if (taskCategoryId) {
         const { rows: catRows } = await db.query(
-            'SELECT id, is_notes_required FROM task_categories WHERE id = $1',
+            'SELECT id, name, work_category, is_billable, is_notes_required, status FROM task_categories WHERE id = $1',
             [taskCategoryId]
         );
         if (catRows.length === 0) {
@@ -1661,11 +1661,19 @@ async function createTimeLog(input, requestingUser) {
             err.status = 400;
             throw err;
         }
-        if (catRows[0].is_notes_required && !String(input.notes || '').trim()) {
+        const cat = catRows[0];
+        if (cat.status !== 'ACTIVE') {
+            const err = new Error(`Task category "${cat.name}" is inactive and cannot be used for new time logs`);
+            err.status = 400;
+            throw err;
+        }
+        if (cat.is_notes_required && !String(input.notes || '').trim()) {
             const err = new Error('Notes are required for the selected task category');
             err.status = 400;
             throw err;
         }
+        isBillable = cat.is_billable !== undefined ? Boolean(cat.is_billable) : cat.work_category !== 'NON_BILLABLE';
+        workCategory = isBillable ? 'BILLABLE' : 'NON_BILLABLE';
     }
 
     await db.query(

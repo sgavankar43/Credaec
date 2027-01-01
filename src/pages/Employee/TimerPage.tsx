@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { format } from 'date-fns';
 import { useAuth } from '../../hooks/useAuth';
 import { useTimer } from '../../hooks/useTimer';
 import { useToast } from '../../hooks/useToast';
+import { useRefreshOnFocus } from '../../hooks/useRefreshOnFocus';
 import { pmsService } from '../../services/pmsService';
 import type {
     EmployeeProjectSummary,
@@ -19,7 +21,7 @@ import QuickStartCard from '../../components/employee/timer/QuickStartCard';
 import TodaySummaryCard from '../../components/employee/timer/TodaySummaryCard';
 import RecentHistoryCard from '../../components/employee/timer/RecentHistoryCard';
 import StopTimerModal from '../../components/employee/timer/StopTimerModal';
-import EmployeeManualEntryModal from '../../components/employee/timer/EmployeeManualEntryModal';
+import EmployeeManualEntryForm from '../../components/employee/timer/EmployeeManualEntryForm';
 
 const WORK_STREAM_LABELS: Record<WorkType, string> = {
     BASELINE: 'Baseline',
@@ -44,28 +46,44 @@ const TimerPage: React.FC = () => {
     const [selectedCrId, setSelectedCrId] = useState<string>(timer.changeRequestId || '');
     const [notes, setNotes] = useState('');
     const [showStopModal, setShowStopModal] = useState(false);
-    const [showManualModal, setShowManualModal] = useState(false);
+    const [entryMode, setEntryMode] = useState<'LIVE' | 'MANUAL'>('LIVE');
+
+    const fetchCategories = useCallback(async () => {
+        if (!user) return;
+        const catList = await pmsService.listTaskCategories().catch(() => []);
+        setCategories(Array.isArray(catList) ? catList : []);
+    }, [user]);
+
+    useEffect(() => {
+        if (timer.isActive || !selectedTaskCategoryId || selectedTaskCategoryId === 'OTHER') return;
+        const match = categories.find((c) => c.id === selectedTaskCategoryId);
+        if (!match) {
+            setSelectedTaskCategoryId('');
+            setWorkCategory('');
+        } else if (match.workCategory !== workCategory) {
+            setWorkCategory(match.workCategory);
+        }
+    }, [categories, selectedTaskCategoryId, workCategory, timer.isActive]);
 
     useEffect(() => {
         if (!user) return;
         let cancelled = false;
-        Promise.all([
-            pmsService.listEmployeeProjects().catch(() => []),
-            pmsService.listTaskCategories().catch(() => []),
-        ]).then(([list, catList]) => {
+        pmsService.listEmployeeProjects().catch(() => []).then((list) => {
             if (cancelled) return;
             const rows = Array.isArray(list) ? list : [];
             setProjects(rows);
-            setCategories(Array.isArray(catList) ? catList : []);
             const navState = location.state as { projectId?: string } | null;
             if (navState?.projectId) {
                 setSelectedProject((prev) => prev || navState.projectId || '');
             }
         });
+        void fetchCategories();
         return () => {
             cancelled = true;
         };
-    }, [user, location.state]);
+    }, [user, location.state, fetchCategories]);
+
+    useRefreshOnFocus(fetchCategories);
 
     useEffect(() => {
         if (!selectedProject || selectedProject === 'OTHER') {
@@ -109,7 +127,7 @@ const TimerPage: React.FC = () => {
 
     const fetchTodayLogs = useCallback(() => {
         if (!user) return;
-        const today = new Date().toISOString().slice(0, 10);
+        const today = format(new Date(), 'yyyy-MM-dd');
         pmsService
             .listTimeLogs({ employeeId: user.id, startDate: today, endDate: today })
             .then((rows) => setTodayLogs(Array.isArray(rows) ? rows : []))
@@ -137,11 +155,6 @@ const TimerPage: React.FC = () => {
         overrideCategory?: WorkCategory,
         overrideTaskCategoryId?: string | null,
     ) => {
-        const category = overrideCategory || workCategory;
-        if (!category) {
-            error('Select a billing category first.');
-            return;
-        }
         const taskCatId = overrideTaskCategoryId !== undefined
             ? (overrideTaskCategoryId || 'OTHER')
             : selectedTaskCategoryId;
@@ -150,6 +163,11 @@ const TimerPage: React.FC = () => {
             return;
         }
         const catMeta = categories.find((c) => c.id === taskCatId);
+        const category = catMeta ? catMeta.workCategory : (overrideCategory || workCategory);
+        if (!category) {
+            error('Select a billing category first.');
+            return;
+        }
         if (catMeta?.isNotesRequired && !notes.trim()) {
             error(`Notes are required for "${catMeta.name}".`);
             return;
@@ -190,7 +208,7 @@ const TimerPage: React.FC = () => {
         const saved = await timer.stop(notes);
         setNotes('');
         if (saved) {
-            success(`Saved ${saved.hoursLogged.toFixed(2)}h (${WORK_STREAM_LABELS[saved.workType]}).`);
+            success(`Saved ${saved.hoursLogged.toFixed(2)}h live session (auto-approved & open for review).`);
         }
         fetchTodayLogs();
     };
@@ -222,8 +240,11 @@ const TimerPage: React.FC = () => {
                     ? `${l.projectCode ? `${l.projectCode}: ` : ''}${l.projectTitle || l.projectId}`
                     : 'Other',
                 workType: l.workType,
+                taskCategoryName: l.taskCategoryName || null,
                 changeTitle: l.changeRequestTitle ?? l.changeTitle,
                 durationSeconds: Math.round(Number(l.hoursLogged || 0) * 3600),
+                source: l.source,
+                status: l.status,
             })),
         [todayLogs],
     );
@@ -287,56 +308,69 @@ const TimerPage: React.FC = () => {
 
     return (
         <div className="erp-page">
-            <TimerHeader onOpenManualEntry={() => setShowManualModal(true)} />
+            <TimerHeader activeMode={entryMode} onModeChange={setEntryMode} />
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2">
-                    <LiveTimerCard
-                        isRunning={timer.isRunning}
-                        isPaused={timer.isPaused}
-                        elapsedSeconds={timer.elapsedSeconds}
-                        project={displayProject}
-                        task={displayTask}
-                        isBillable={timer.isActive ? timer.isBillable : workCategory === 'BILLABLE'}
-                        onStart={() => handleStart()}
-                        onPause={() => timer.pause()}
-                        onStop={() => setShowStopModal(true)}
-                        disabled={!timer.isActive && (!workCategory || !selectedProject)}
-                    />
+                <div className="lg:col-span-2 space-y-6">
+                    {entryMode === 'LIVE' ? (
+                        <>
+                            <LiveTimerCard
+                                isRunning={timer.isRunning}
+                                isPaused={timer.isPaused}
+                                elapsedSeconds={timer.elapsedSeconds}
+                                project={displayProject}
+                                task={displayTask}
+                                isBillable={timer.isActive ? timer.isBillable : workCategory === 'BILLABLE'}
+                                onStart={() => handleStart()}
+                                onPause={() => timer.pause()}
+                                onStop={() => setShowStopModal(true)}
+                                disabled={!timer.isActive && (!selectedTaskCategoryId || !workCategory || !selectedProject)}
+                            />
 
-                    <TimerForm
-                        projects={projects}
-                        workspace={workspace}
-                        categories={categories}
-                        workCategory={workCategory}
-                        selectedTaskCategoryId={selectedTaskCategoryId}
-                        selectedProject={selectedProject}
-                        workType={workType}
-                        selectedChangeRequestId={selectedCrId}
-                        notes={notes}
-                        onWorkCategoryChange={(cat) => {
-                            setWorkCategory(cat);
-                            setSelectedTaskCategoryId('');
-                            if (!cat) {
-                                setSelectedProject('');
-                                setWorkType('OTHER');
-                                setSelectedCrId('');
-                            }
-                        }}
-                        onTaskCategoryChange={setSelectedTaskCategoryId}
-                        onProjectChange={(val) => {
-                            setSelectedProject(val);
-                            setSelectedCrId('');
-                            if (val === 'OTHER') {
-                                setWorkType('OTHER');
-                            }
-                        }}
-                        onWorkTypeChange={setWorkType}
-                        onChangeRequestChange={setSelectedCrId}
-                        onNotesChange={setNotes}
-                        onStart={timer.isActive ? undefined : () => handleStart()}
-                        readOnly={timer.isActive}
-                    />
+                            <TimerForm
+                                projects={projects}
+                                workspace={workspace}
+                                categories={categories}
+                                workCategory={workCategory}
+                                selectedTaskCategoryId={selectedTaskCategoryId}
+                                selectedProject={selectedProject}
+                                workType={workType}
+                                selectedChangeRequestId={selectedCrId}
+                                notes={notes}
+                                onWorkCategoryChange={setWorkCategory}
+                                onTaskCategoryChange={(nextId) => {
+                                    setSelectedTaskCategoryId(nextId);
+                                    const nextCat = categories.find((c) => c.id === nextId);
+                                    if (nextCat) {
+                                        setWorkCategory(nextCat.workCategory);
+                                    } else if (!nextId) {
+                                        setWorkCategory('');
+                                    }
+                                }}
+                                onProjectChange={(val) => {
+                                    setSelectedProject(val);
+                                    setSelectedCrId('');
+                                    if (val === 'OTHER') {
+                                        setWorkType('OTHER');
+                                    }
+                                }}
+                                onWorkTypeChange={setWorkType}
+                                onChangeRequestChange={setSelectedCrId}
+                                onNotesChange={setNotes}
+                                onStart={timer.isActive ? undefined : () => handleStart()}
+                                readOnly={timer.isActive}
+                            />
+                        </>
+                    ) : (
+                        <EmployeeManualEntryForm
+                            projects={projects}
+                            categories={categories}
+                            defaultProjectId={selectedProject}
+                            onSuccess={fetchTodayLogs}
+                            onSwitchToLive={() => setEntryMode('LIVE')}
+                            isTimerRunning={timer.isActive}
+                        />
+                    )}
                 </div>
 
                 <div>
@@ -360,15 +394,6 @@ const TimerPage: React.FC = () => {
                 isOpen={showStopModal}
                 onClose={() => setShowStopModal(false)}
                 onConfirm={handleConfirmStop}
-            />
-
-            <EmployeeManualEntryModal
-                isOpen={showManualModal}
-                onClose={() => setShowManualModal(false)}
-                onSuccess={fetchTodayLogs}
-                projects={projects}
-                categories={categories}
-                defaultProjectId={selectedProject}
             />
         </div>
     );
